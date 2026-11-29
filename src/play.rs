@@ -17,6 +17,8 @@ use crate::Ctx;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayKind {
     Campaign(Skill, usize),
+    /// Écran du tutoriel (0 à 6).
+    Tutorial(u8),
 }
 
 /// Ce que l'écran demande au menu.
@@ -80,7 +82,13 @@ struct Refusal {
 pub struct Play {
     pub kind: PlayKind,
     pub level: Level,
-    board: Board,
+    pub board: Board,
+    /// Cases qui pulsent doucement (tutoriel).
+    pub pulse: regions::puzzle::Bits,
+    /// Cases éclairées (tutoriel).
+    pub glow: regions::puzzle::Bits,
+    /// Tutoriel : la grille de cet écran est finie.
+    pub tutorial_won: bool,
     elapsed: f32,
     /// Temps depuis l'ouverture (animations).
     t: f32,
@@ -119,7 +127,10 @@ pub fn fmt_time(secs: u32) -> String {
 
 impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
-        let PlayKind::Campaign(skill, i) = kind;
+        let (skill, i, tutorial) = match kind {
+            PlayKind::Campaign(s, i) => (s, i, false),
+            PlayKind::Tutorial(_) => (Skill::Easy, 0, true),
+        };
         let lucifer = skill == Skill::Lucifer;
         let auto = ctx.save.auto_cross && !lucifer;
         let n = level.p.n as usize;
@@ -127,7 +138,10 @@ impl Play {
         Play {
             colors,
             kind,
-            board: Board::new(&level.p, auto),
+            board: Board::new(&level.p, auto && !tutorial),
+            pulse: 0,
+            glow: 0,
+            tutorial_won: false,
             level,
             elapsed: 0.0,
             t: 0.0,
@@ -143,13 +157,13 @@ impl Play {
             sched: Vec::new(),
             lives: if lucifer { Some(3) } else { None },
             hints_free: skill == Skill::Easy,
-            hints_allowed: !lucifer,
-            best_before: ctx.save.level_best(skill, i),
-            tuto: skill == Skill::Easy && i == 0 && !ctx.save.tip_seen("tuto_tap"),
+            hints_allowed: !lucifer && !tutorial,
+            best_before: if tutorial { 0 } else { ctx.save.level_best(skill, i) },
+            tuto: false,
         }
     }
 
-    fn cell_at(&self, p: Vec2) -> Option<usize> {
+    pub fn cell_at(&self, p: Vec2) -> Option<usize> {
         let r = board_rect();
         if !r.contains(p) {
             return None;
@@ -165,7 +179,7 @@ impl Play {
         }
     }
 
-    fn cell_center(&self, i: usize) -> Vec2 {
+    pub fn cell_center(&self, i: usize) -> Vec2 {
         let r = board_rect();
         let n = self.board.n();
         let s = r.w / n as f32;
@@ -187,9 +201,18 @@ impl Play {
             Tap::Won => {
                 self.placed_at[i] = self.t;
                 ctx.audio.place(ctx.universe, i / self.board.n());
-                self.finish(true, ctx);
+                if matches!(self.kind, PlayKind::Tutorial(k) if k < 6) {
+                    self.tutorial_won = true;
+                } else {
+                    self.finish(true, ctx);
+                }
             }
             Tap::Wrong => {
+                if matches!(self.kind, PlayKind::Tutorial(_)) {
+                    // Le tutoriel ne compte pas d'erreur, et la case n'est pas barrée.
+                    self.board.errors = 0;
+                    self.board.wrong &= !bit(i);
+                }
                 let (conflict, zone) = self.conflict_with(i);
                 self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
                 ctx.audio.play(Sfx::Wrong);
@@ -212,6 +235,23 @@ impl Play {
             Tap::Nothing => {}
         }
         self.hint = None;
+    }
+
+    /// Tutoriel : montre le refus d'une pièce en `i` (sans erreur ni marque).
+    pub fn demo_refuse(&mut self, i: usize, ctx: &Ctx) {
+        let (conflict, zone) = self.conflict_with(i);
+        self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
+        ctx.audio.play(Sfx::Wrong);
+    }
+
+    /// Tutoriel : la case `i` reçoit une pièce, avec son animation.
+    pub fn demo_place(&mut self, i: usize, ctx: &Ctx) {
+        self.placed_at[i] = self.t;
+        ctx.audio.place(ctx.universe, i / self.board.n());
+    }
+
+    pub fn time(&self) -> f32 {
+        self.t
     }
 
     /// La pièce posée avec laquelle une pièce en `i` serait en conflit visible, et la zone du conflit.
@@ -266,10 +306,11 @@ impl Play {
             if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
                 self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
             }
-            let PlayKind::Campaign(skill, i) = self.kind;
-            ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
-            if self.tuto {
-                ctx.save.mark_tip("tuto_tap");
+            match self.kind {
+                PlayKind::Campaign(skill, i) => {
+                    ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
+                }
+                PlayKind::Tutorial(_) => ctx.save.mark_tip("tuto_done"),
             }
             ctx.save.store();
             let u = &univers::UNIVERSES[ctx.universe];
@@ -344,7 +385,7 @@ impl Play {
         self.elapsed += dt;
 
         // En-tête : pause.
-        if ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0) {
+        if !matches!(self.kind, PlayKind::Tutorial(_)) && ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0) {
             ctx.audio.play(Sfx::Click);
             self.paused = true;
             return PlayAction::None;
@@ -479,7 +520,9 @@ impl Play {
         univers::draw_background(u, view, self.t);
         self.draw_header(ctx, u, inp);
         self.draw_board(ctx, u);
-        self.draw_tools(ctx, u, inp);
+        if !matches!(self.kind, PlayKind::Tutorial(_)) {
+            self.draw_tools(ctx, u, inp);
+        }
         self.draw_hint_text(ctx, u);
         if self.tuto && self.outcome.is_none() {
             self.draw_tuto(ctx, u);
@@ -508,8 +551,22 @@ impl Play {
 
     fn draw_header(&self, ctx: &Ctx, u: &Universe, inp: &Input) {
         let f = &ctx.fonts.main;
+        let (skill, i) = match self.kind {
+            PlayKind::Campaign(skill, i) => (skill, i),
+            PlayKind::Tutorial(step) => {
+                // Tutoriel : sept points, celui de l'écran en cours plus gros.
+                for k in 0..7u8 {
+                    let c = vec2(V_W * 0.5 + (k as f32 - 3.0) * 34.0, 120.0);
+                    if k == step {
+                        draw_circle(c.x, c.y, 11.0, u.accent);
+                    } else {
+                        draw_circle(c.x, c.y, 7.0, alpha(u.ink, if k < step { 0.6 } else { 0.2 }));
+                    }
+                }
+                return;
+            }
+        };
         ui::round_button(inp, vec2(64.0, 70.0), 40.0, u.panel, |c| icon_pause(c, 18.0, u.ink));
-        let PlayKind::Campaign(skill, i) = self.kind;
         let title = format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()]));
         text_c(f, &title, V_W * 0.5 + 20.0, 70.0, fit_size(f, &title, 44.0, 520.0), u.ink);
         // Ligne d'infos : chrono, erreurs ou vies.
@@ -529,7 +586,7 @@ impl Play {
             let txt = fill(tr(ctx.lang, T::Errors), &[&e.to_string()]);
             draw_text_right(f, &txt, V_W - 40.0, y, 34.0, if e > 0 { rgb(200, 60, 60) } else { alpha(u.ink, 0.7) });
         }
-        // Pièces restantes : petites gemmes.
+        // Pièces restantes.
         let left = self.board.remaining();
         let n = self.board.solution.count_ones();
         let w = if n > 11 { 14.0 } else { 22.0 };
@@ -652,6 +709,12 @@ impl Play {
                 let c = self.cell_center(*p);
                 draw_circle_lines(c.x, c.y, s * 0.36, 5.0, alpha(u.accent, 0.5 + 0.5 * pulse));
             }
+        }
+        // Tutoriel : cases qui pulsent, cases éclairées.
+        for i in cells(self.pulse | self.glow) {
+            let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
+            let a = if self.glow & bit(i) != 0 { 0.35 } else { 0.18 + 0.22 * pulse };
+            draw_rectangle(x, y, s, s, alpha(WHITE, a));
         }
         // Refus : zone du conflit en rouge pâle, fil rouge vers la pièce en conflit.
         if let Some(rf) = &self.refusal {

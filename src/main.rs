@@ -5,6 +5,7 @@ mod gfx;
 mod i18n;
 mod play;
 mod save;
+mod tuto;
 mod sfx;
 mod ui;
 mod univers;
@@ -53,6 +54,7 @@ enum Screen {
     Credits,
     Universes,
     Play(Box<Play>),
+    Tuto(Box<tuto::Tuto>),
 }
 
 fn window_conf() -> Conf {
@@ -100,7 +102,8 @@ async fn main() {
     let universe = univers::by_id(&save.universe);
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
     let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, universe, toast: None };
-    let mut screen = Screen::Home;
+    // Premier lancement : le tutoriel.
+    let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
     let mut press_pos = Vec2::ZERO;
     let mut t = 0.0f32;
     let mut last_mouse_y: Option<f32> = None;
@@ -140,19 +143,28 @@ async fn main() {
                 p.draw(&ctx, &inp, view);
                 match action {
                     PlayAction::None => None,
-                    PlayAction::Home => Some(Screen::Levels { skill: match p.kind { PlayKind::Campaign(s, _) => s }, page: 0 }),
-                    PlayAction::Replay => {
-                        let PlayKind::Campaign(s, i) = p.kind;
-                        Some(start_level(&ctx, s, i))
-                    }
-                    PlayAction::Next => {
-                        let PlayKind::Campaign(s, i) = p.kind;
-                        if i + 1 < ctx.campaigns[s.index()].len() {
-                            Some(start_level(&ctx, s, i + 1))
-                        } else {
-                            Some(Screen::Levels { skill: s, page: 0 })
-                        }
-                    }
+                    PlayAction::Home => match p.kind {
+                        PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
+                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                    },
+                    PlayAction::Replay => match p.kind {
+                        PlayKind::Campaign(s, i) => Some(start_level(&ctx, s, i)),
+                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                    },
+                    PlayAction::Next => match p.kind {
+                        PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&ctx, s, i + 1)),
+                        PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
+                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                    },
+                }
+            }
+            Screen::Tuto(tu) => {
+                let action = tu.update(&mut ctx, &inp);
+                tu.draw(&ctx, &inp, view);
+                match action {
+                    tuto::TutoAction::None => None,
+                    tuto::TutoAction::Next(k) => Some(Screen::Tuto(Box::new(tuto::Tuto::new(k, &ctx)))),
+                    tuto::TutoAction::Home => Some(Screen::Home),
                 }
             }
             Screen::Home => home(&mut ctx, &inp, view, t, &u),
@@ -422,6 +434,11 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
     if ui::text_button(inp, ctx, cr, tr(ctx.lang, T::Credits), u.panel, u.ink) {
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Credits);
+    }
+    let tr_rect = Rect::new(40.0, y + 124.0, V_W - 80.0, 100.0);
+    if ui::text_button(inp, ctx, tr_rect, tr(ctx.lang, T::Tutorial), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::Tuto(Box::new(tuto::Tuto::new(0, ctx))));
     }
     next
 }

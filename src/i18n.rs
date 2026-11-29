@@ -110,6 +110,7 @@ table! {
     PatternsDesc => ["Pour distinguer les régions sans les couleurs.", "To tell regions apart without colours.", "Per distinguere le regioni senza i colori.", "Para distinguir las regiones sin los colores.", "Per a distingir les regions sense els colors.", "Chun na réigiúin a aithint óna chéile gan dathanna."],
     On => ["oui", "on", "sì", "sí", "sí", "air"],
     Off => ["non", "off", "no", "no", "no", "as"],
+    Tutorial => ["Tutoriel", "Tutorial", "Tutorial", "Tutorial", "Tutorial", "Treoir"],
     Credits => ["Crédits", "Credits", "Crediti", "Créditos", "Crèdits", "Creidiúintí"],
     Dedication => ["Pour Marie, Gilles et Lucie.", "For Marie, Gilles and Lucie.", "", "", "", ""],
     CreditsBody => ["Un jeu de Guiwald. Code libre (licence MIT). Police Lilita One (SIL OFL).", "A game by Guiwald. Open source (MIT licence). Lilita One font (SIL OFL).", "Un gioco di Guiwald. Codice libero (licenza MIT). Font Lilita One (SIL OFL).", "Un juego de Guiwald. Código libre (licencia MIT). Fuente Lilita One (SIL OFL).", "Un joc de Guiwald. Codi lliure (llicència MIT). Tipografia Lilita One (SIL OFL).", "Cluiche le Guiwald. Foinse oscailte (ceadúnas MIT). Cló Lilita One (SIL OFL)."],
