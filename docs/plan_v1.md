@@ -209,8 +209,12 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
 
 ## Où reprendre (29/11/2026, 23 h)
 
-- **v0.4.0** : voir « Versions publiées ». Après la publication : vérifier l'APK de la Release et le web,
-  envoyer le compte rendu.
+- **v0.4.0 publiée et vérifiée** (tag `v0.4.0`, commit `eee75be`) : APK de la Release (versionName 0.4.0,
+  versionCode 15, signature `88:59:…:E3:01`), installée par-dessus la v0.3.0 sur l'émulateur avec la
+  progression gardée ; web à jour (service worker `0.4.0-…`) ; compte rendu envoyé.
+- **Recherche rogue-like** (demande de Guillaume du 29/11/2026, pour une version future) : brief dans
+  `docs/idees/roguelike/brief.md` ; deux chercheurs (Gemini par `agy-perso`, un agent Claude), puis un juge à
+  l'aveugle qui tranche en un plan (`docs/idees/roguelike/verdict.md`).
 - **v1.0** : repasser la liste « zéro fuite », une relecture finale de tout le diff depuis la v0.1.1, le tag
   `v1.0.0`, la Release, le web, l'état de la session.
 - **Œufs de Pâques** (demande de Guillaume du 29/11/2026) : la recherche est faite, les propositions sont dans
