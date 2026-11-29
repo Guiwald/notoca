@@ -24,8 +24,9 @@ pub struct SaveData {
     pub auto_cross: bool,
     /// Chrono affiché pendant la partie.
     pub show_timer: bool,
-    /// Motifs dans les régions, en plus des couleurs.
-    pub patterns: bool,
+    /// Motifs dans les régions, en plus des couleurs : 0 discrets, 1 standard, 2 forts.
+    #[nserde(default)]
+    pub pattern_level: u8,
     /// Difficulté choisie (indice de `Skill`).
     pub skill: u8,
     /// Par difficulté : meilleures étoiles de chaque niveau (0 : pas encore fini).
@@ -63,7 +64,7 @@ impl Default for SaveData {
             sound: true,
             auto_cross: false,
             show_timer: true,
-            patterns: false,
+            pattern_level: 0,
             skill: 0,
             stars: vec![Vec::new(); SKILLS],
             best: vec![Vec::new(); SKILLS],

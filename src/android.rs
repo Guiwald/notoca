@@ -2,8 +2,9 @@
 //! Ailleurs, ces fonctions ne font rien (le web passe par `web/regions_storage.js`).
 
 #[cfg(target_os = "android")]
+#[allow(dead_code)]
 mod imp {
-    use miniquad::native::android::{attach_jni_env, ndk_sys, ndk_utils, ACTIVITY};
+    use macroquad::miniquad::native::android::{attach_jni_env, ndk_sys, ndk_utils, ACTIVITY};
     use std::ffi::CString;
 
     unsafe fn clear_exception(env: *mut ndk_sys::JNIEnv) -> bool {
@@ -80,6 +81,7 @@ mod imp {
 }
 
 #[cfg(not(target_os = "android"))]
+#[allow(dead_code)]
 mod imp {
     pub fn locale() -> Option<String> {
         None
@@ -90,4 +92,5 @@ mod imp {
     }
 }
 
+#[allow(unused_imports)]
 pub use imp::{locale, share};

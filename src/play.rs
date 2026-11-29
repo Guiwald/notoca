@@ -32,6 +32,15 @@ struct Drag {
     erase: bool,
     moved: bool,
     last: usize,
+    /// Cases changées pendant ce glissé (le tic monte d'un cran à chacune).
+    count: usize,
+}
+
+/// Un son programmé : une note de ligne, ou un effet.
+#[derive(Clone, Copy)]
+enum Ev {
+    Note(usize),
+    Fx(Sfx),
 }
 
 struct Outcome {
@@ -50,6 +59,18 @@ struct Particle {
     life: f32,
     col: Color,
     r: f32,
+    /// Feuille qui tourbillonne (sinon un rond).
+    leaf: bool,
+}
+
+/// Une pièce refusée : la case, l'instant, et la pièce avec laquelle elle entre en conflit (s'il y en a une
+/// visible : même ligne, colonne, région, ou voisine).
+struct Refusal {
+    cell: usize,
+    t: f32,
+    conflict: Option<usize>,
+    /// Les cases de la contrainte en conflit (ligne, colonne ou région), ou les deux cases voisines.
+    zone: regions::puzzle::Bits,
 }
 
 pub struct Play {
@@ -62,13 +83,17 @@ pub struct Play {
     /// Instant de pose de chaque pièce (pour l'animation d'apparition).
     placed_at: Vec<f32>,
     /// Case refusée qui tremble, et depuis quand.
-    shake: Option<(usize, f32)>,
+    refusal: Option<Refusal>,
     drag: Option<Drag>,
     hint: Option<(Hint, f32)>,
     paused: bool,
     outcome: Option<Outcome>,
     particles: Vec<Particle>,
+    /// Sons programmés (instant, son).
+    sched: Vec<(f32, Ev)>,
     lives: Option<u32>,
+    /// Couleur de chaque région (indice dans les couleurs de l'univers).
+    colors: Vec<usize>,
     hints_free: bool,
     hints_allowed: bool,
     best_before: u32,
@@ -90,19 +115,22 @@ impl Play {
         let lucifer = skill == Skill::Lucifer;
         let auto = ctx.save.auto_cross && !lucifer;
         let n = level.p.n as usize;
+        let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[ctx.universe]);
         Play {
+            colors,
             kind,
             board: Board::new(&level.p, auto),
             level,
             elapsed: 0.0,
             t: 0.0,
             placed_at: vec![-1.0; n * n],
-            shake: None,
+            refusal: None,
             drag: None,
             hint: None,
             paused: false,
             outcome: None,
             particles: Vec::new(),
+            sched: Vec::new(),
             lives: if lucifer { Some(3) } else { None },
             hints_free: skill == Skill::Easy,
             hints_allowed: !lucifer,
@@ -143,17 +171,26 @@ impl Play {
             Tap::Crossed => ctx.audio.play(Sfx::Cross),
             Tap::Placed => {
                 self.placed_at[i] = self.t;
-                ctx.audio.place(ctx.universe, self.board.stars.count_ones() as usize - 1);
+                ctx.audio.place(ctx.universe, i / self.board.n());
                 self.burst(i, 8, ctx);
             }
             Tap::Won => {
                 self.placed_at[i] = self.t;
-                ctx.audio.place(ctx.universe, self.board.stars.count_ones() as usize - 1);
+                ctx.audio.place(ctx.universe, i / self.board.n());
                 self.finish(true, ctx);
             }
             Tap::Wrong => {
-                self.shake = Some((i, self.t));
+                let (conflict, zone) = self.conflict_with(i);
+                self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
                 ctx.audio.play(Sfx::Wrong);
+                // Pas de conflit visible : la pose respectait les règles, mais n'est pas la solution. En
+                // Facile, l'indice se propose de lui-même.
+                if conflict.is_none() && self.hints_free {
+                    if let Some(h) = self.board.take_hint() {
+                        self.hint = Some((h, self.t));
+                        return;
+                    }
+                }
                 if let Some(l) = &mut self.lives {
                     *l = l.saturating_sub(1);
                     if *l == 0 {
@@ -166,6 +203,24 @@ impl Play {
         self.hint = None;
     }
 
+    /// La pièce posée avec laquelle une pièce en `i` serait en conflit visible, et la zone du conflit.
+    fn conflict_with(&self, i: usize) -> (Option<usize>, regions::puzzle::Bits) {
+        let g = &self.board.g;
+        let k = g.k;
+        for j in cells(self.board.stars) {
+            if g.nbr[i] & bit(j) != 0 {
+                return (Some(j), bit(i) | bit(j));
+            }
+        }
+        for u in [Unit::Row(g.row_of(i) as u8), Unit::Col(g.col_of(i) as u8), Unit::Region(g.region_of[i])] {
+            let m = g.mask(u);
+            if (m & self.board.stars).count_ones() >= k {
+                return (cells(m & self.board.stars).next(), m);
+            }
+        }
+        (None, 0)
+    }
+
     fn burst(&mut self, i: usize, count: usize, ctx: &Ctx) {
         let c = self.cell_center(i);
         let u = &univers::UNIVERSES[ctx.universe];
@@ -176,8 +231,9 @@ impl Play {
                 p: c,
                 v: vec2(a.cos(), a.sin()) * sp,
                 life: rand::gen_range(0.35, 0.6),
-                col: shade(u.regions[self.board.g.region_of[i] as usize % 11], 0.8),
+                col: shade(u.regions[self.colors[self.board.g.region_of[i] as usize]], 0.8),
                 r: rand::gen_range(3.0, 7.0),
+                leaf: false,
             });
         }
     }
@@ -189,27 +245,55 @@ impl Play {
         let stars = if won { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
         let record = won && (self.best_before == 0 || secs < self.best_before);
         if won {
-            ctx.audio.play(Sfx::Win);
+            // La grille joue sa mélodie, colonne par colonne : la note de la ligne de chaque pièce.
+            let n = self.board.n();
+            for c in 0..n {
+                for i in cells(self.board.stars & self.board.g.cols[c]) {
+                    self.sched.push((self.t + c as f32 * 0.09, Ev::Note(i / n)));
+                }
+            }
+            if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
+                self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
+            }
             let PlayKind::Campaign(skill, i) = self.kind;
             ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
             if self.tuto {
                 ctx.save.mark_tip("tuto_tap");
             }
             ctx.save.store();
-            // Confettis aux couleurs des régions.
             let u = &univers::UNIVERSES[ctx.universe];
-            for k in 0..90 {
-                let x = rand::gen_range(0.0, V_W);
-                self.particles.push(Particle {
-                    p: vec2(x, rand::gen_range(-200.0, 0.0)),
-                    v: vec2(rand::gen_range(-60.0, 60.0), rand::gen_range(200.0, 420.0)),
-                    life: rand::gen_range(1.6, 3.0),
-                    col: u.regions[k % 11],
-                    r: rand::gen_range(5.0, 10.0),
-                });
+            if u.piece == univers::Piece::Hedgehog {
+                // Douze feuilles qui tourbillonnent au-dessus du plateau.
+                let r = board_rect();
+                for k in 0..12 {
+                    self.particles.push(Particle {
+                        p: vec2(r.x + r.w * (k as f32 + 0.5) / 12.0, r.y + rand::gen_range(0.0, r.h * 0.6)),
+                        v: vec2(rand::gen_range(-80.0, 80.0), rand::gen_range(-260.0, -140.0)),
+                        life: rand::gen_range(1.1, 1.6),
+                        col: [univers::hex(0x86B67A), univers::hex(0xC5913A), univers::hex(0xC7CA62)][k % 3],
+                        r: rand::gen_range(9.0, 14.0),
+                        leaf: true,
+                    });
+                }
+            } else {
+                // Confettis aux couleurs des régions.
+                for k in 0..90 {
+                    let x = rand::gen_range(0.0, V_W);
+                    self.particles.push(Particle {
+                        p: vec2(x, rand::gen_range(-200.0, 0.0)),
+                        v: vec2(rand::gen_range(-60.0, 60.0), rand::gen_range(200.0, 420.0)),
+                        life: rand::gen_range(1.6, 3.0),
+                        col: u.regions[k % 11],
+                        r: rand::gen_range(5.0, 10.0),
+                        leaf: false,
+                    });
+                }
             }
         } else {
             ctx.audio.play(Sfx::Lose);
+        }
+        for k in 0..stars {
+            self.sched.push((self.t + 1.7 + k as f32 * 0.3, Ev::Fx(Sfx::Star)));
         }
         self.outcome = Some(Outcome { won, stars, secs, errors, record, under, t: self.t });
     }
@@ -217,9 +301,24 @@ impl Play {
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let dt = get_frame_time().min(0.1);
         self.t += dt;
+        // Sons programmés.
+        let now = self.t;
+        let due: Vec<Ev> = self.sched.iter().filter(|(t, _)| *t <= now).map(|(_, e)| *e).collect();
+        self.sched.retain(|(t, _)| *t > now);
+        for e in due {
+            match e {
+                Ev::Note(row) => ctx.audio.place(ctx.universe, row),
+                Ev::Fx(f) => ctx.audio.play(f),
+            }
+        }
         for p in &mut self.particles {
             p.p += p.v * dt;
-            p.v.y += 500.0 * dt;
+            if p.leaf {
+                p.v.y += 260.0 * dt;
+                p.v.x += (p.life * 9.0).sin() * 400.0 * dt;
+            } else {
+                p.v.y += 500.0 * dt;
+            }
             p.life -= dt;
         }
         self.particles.retain(|p| p.life > 0.0);
@@ -262,7 +361,7 @@ impl Play {
         // Gestes sur le plateau.
         if inp.pressed {
             if let Some(i) = self.cell_at(inp.pos) {
-                self.drag = Some(Drag { start: i, erase: self.board.is_cross(i), moved: false, last: i });
+                self.drag = Some(Drag { start: i, erase: self.board.is_cross(i), moved: false, last: i, count: 0 });
             }
         }
         if inp.down {
@@ -273,17 +372,19 @@ impl Play {
                         if !d.moved {
                             d.moved = true;
                             if self.board.paint(d.start, d.erase) {
-                                sound = Some(d.erase);
+                                d.count += 1;
+                                sound = Some(d.count);
                             }
                         }
                         if self.board.paint(i, d.erase) {
-                            sound = Some(d.erase);
+                            d.count += 1;
+                            sound = Some(d.count);
                         }
                         d.last = i;
                     }
                 }
-                if let Some(erase) = sound {
-                    ctx.audio.play(if erase { Sfx::Erase } else { Sfx::Cross });
+                if let Some(step) = sound {
+                    ctx.audio.tick(step - 1);
                     self.hint = None;
                 }
             }
@@ -317,7 +418,7 @@ impl Play {
 
     fn update_outcome(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let o = self.outcome.as_ref().unwrap();
-        if self.t - o.t < 0.6 {
+        if self.t - o.t < if o.won { 1.0 } else { 0.6 } {
             return PlayAction::None;
         }
         let (a, b, c) = outcome_rects();
@@ -359,7 +460,14 @@ impl Play {
         }
         for p in &self.particles {
             let a = (p.life * 2.0).min(1.0);
-            draw_circle(p.p.x, p.p.y, p.r, alpha(p.col, a));
+            if p.leaf {
+                let rot = p.life * 7.0 + p.r;
+                draw_ellipse(p.p.x, p.p.y, p.r, p.r * 0.45, rot.to_degrees(), alpha(p.col, a));
+                let d = vec2(rot.cos(), rot.sin()) * p.r;
+                draw_line(p.p.x - d.x, p.p.y - d.y, p.p.x + d.x, p.p.y + d.y, 1.5, alpha(shade(p.col, 0.6), a));
+            } else {
+                draw_circle(p.p.x, p.p.y, p.r, alpha(p.col, a));
+            }
         }
         if self.paused {
             self.draw_pause(ctx, u, inp, view);
@@ -425,7 +533,8 @@ impl Play {
         for i in 0..n * n {
             let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
             let reg = g.region_of[i] as usize;
-            let mut col = u.regions[reg % 11];
+            let ci = self.colors[reg];
+            let mut col = u.regions[ci];
             if focus != 0 && focus & bit(i) == 0 {
                 // Hors de l'indice : couleur éteinte (grisée et un peu plus sombre).
                 let l = 0.3 * col.r + 0.59 * col.g + 0.11 * col.b;
@@ -453,9 +562,7 @@ impl Play {
             if flash > 0.0 {
                 draw_rectangle(x, y, s + 0.5, s + 0.5, alpha(WHITE, flash));
             }
-            if ctx.save.patterns {
-                univers::draw_pattern(reg, x, y, s, u.border);
-            }
+            univers::draw_pattern(ci, x, y, s, u.border, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
             // Relief : lumière en haut à gauche, ombre en bas à droite, le long des frontières.
             let (row, c) = (i / n, i % n);
             let same = |j: Option<usize>| j.map_or(false, |j| g.region_of[j] as usize == reg);
@@ -492,11 +599,12 @@ impl Play {
         // Fines lignes de grille.
         for k in 1..n {
             let o = k as f32 * s;
-            draw_line(r.x + o, r.y, r.x + o, r.bottom(), 1.0, alpha(u.border, 0.22));
-            draw_line(r.x, r.y + o, r.right(), r.y + o, 1.0, alpha(u.border, 0.22));
+            let gt = (s * 0.015).max(1.0);
+            draw_line(r.x + o, r.y, r.x + o, r.bottom(), gt, alpha(u.border, 0.18));
+            draw_line(r.x, r.y + o, r.right(), r.y + o, gt, alpha(u.border, 0.18));
         }
         // Frontières des régions.
-        let th = (s * 0.075).clamp(3.0, 6.0);
+        let th = (s * 0.055).max(3.0);
         for row in 0..n {
             for c in 0..n {
                 let i = row * n + c;
@@ -520,28 +628,59 @@ impl Play {
                 draw_circle_lines(c.x, c.y, s * 0.36, 5.0, alpha(u.accent, 0.5 + 0.5 * pulse));
             }
         }
+        // Refus : zone du conflit en rouge pâle, fil rouge vers la pièce en conflit.
+        if let Some(rf) = &self.refusal {
+            let age = self.t - rf.t;
+            if age < 1.6 {
+                let a = 1.0 - age / 1.6;
+                for i in cells(rf.zone) {
+                    let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
+                    draw_rectangle(x, y, s, s, Color::new(0.85, 0.15, 0.15, 0.16 * a));
+                }
+                if let Some(j) = rf.conflict {
+                    let (p0, p1) = (self.cell_center(rf.cell), self.cell_center(j));
+                    draw_line(p0.x, p0.y, p1.x, p1.y, (s * 0.06).max(3.0), Color::new(0.86, 0.12, 0.14, 0.85 * a));
+                    draw_circle(p0.x, p0.y, s * 0.06, Color::new(0.86, 0.12, 0.14, 0.85 * a));
+                    draw_circle(p1.x, p1.y, s * 0.06, Color::new(0.86, 0.12, 0.14, 0.85 * a));
+                }
+            }
+        }
         // Croix et pièces.
         for i in 0..n * n {
-            let mut c = self.cell_center(i);
-            if let Some((si, t0)) = self.shake {
-                if si == i && self.t - t0 < 0.4 {
-                    c.x += (self.t - t0) * 0.0 + ((self.t - t0) * 60.0).sin() * 8.0 * (1.0 - (self.t - t0) / 0.4);
+            let c = self.cell_center(i);
+            let mut fx = univers::PieceFx::default();
+            // Refus : les deux pièces se hérissent et sursautent.
+            if let Some(rf) = &self.refusal {
+                let age = self.t - rf.t;
+                if (rf.cell == i || rf.conflict == Some(i)) && age < 0.45 {
+                    let k = 1.0 - age / 0.45;
+                    fx.bristle = k;
+                    fx.lift = 0.06 * (age / 0.45 * std::f32::consts::PI).sin();
                 }
             }
             if self.board.is_star(i) {
-                // Victoire : les pièces sautent en vague, ligne après ligne.
+                // Victoire : les pièces sautent en vague, de gauche à droite, à 60 ms d'écart.
                 if let Some(o) = &self.outcome {
                     if o.won {
-                        let d = self.t - o.t - (i / n) as f32 * 0.07 - (i % n) as f32 * 0.02;
-                        if (0.0..0.4).contains(&d) {
-                            c.y -= (d / 0.4 * std::f32::consts::PI).sin() * s * 0.3;
+                        let d = self.t - o.t - (i % n) as f32 * 0.06;
+                        if (0.0..0.35).contains(&d) {
+                            fx.lift = (d / 0.35 * std::f32::consts::PI).sin() * 0.15;
                         }
                     }
                 }
                 let pop = ((self.t - self.placed_at[i]) / 0.28).clamp(0.0, 1.0);
-                univers::draw_piece(u, c, s, if self.placed_at[i] < 0.0 { 1.0 } else { pop }, self.t + i as f32);
+                univers::draw_piece_fx(u, c, s, if self.placed_at[i] < 0.0 { 1.0 } else { pop }, self.t + i as f32, fx);
             } else if self.board.is_wrong(i) {
-                univers::draw_cross(u, c, s, false, true);
+                let ghost = self.refusal.as_ref().map_or(false, |rf| rf.cell == i && self.t - rf.t < 0.45);
+                if ghost {
+                    // La pièce refusée apparaît un instant, hérissée, avant de devenir une croix rouge.
+                    univers::draw_piece_fx(u, c, s, 1.0, self.t, fx);
+                    if self.refusal.as_ref().map_or(false, |rf| rf.conflict.is_none()) {
+                        text_c(&ctx.fonts.main, "?", c.x + s * 0.3, c.y - s * 0.35, s * 0.4, rgb(214, 48, 49));
+                    }
+                } else {
+                    univers::draw_cross(u, c, s, false, true);
+                }
             } else if self.board.is_cross(i) {
                 univers::draw_cross(u, c, s, self.board.auto & bit(i) != 0, false);
             }
@@ -662,7 +801,8 @@ impl Play {
 
     fn draw_outcome(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect, o: &Outcome) {
         let f = &ctx.fonts.main;
-        let k = ((self.t - o.t - 0.3) / 0.5).clamp(0.0, 1.0);
+        let delay = if o.won { 1.3 } else { 0.3 };
+        let k = ((self.t - o.t - delay) / 0.5).clamp(0.0, 1.0);
         if k <= 0.0 {
             return;
         }
@@ -676,7 +816,7 @@ impl Play {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
             // Trois étoiles qui apparaissent l'une après l'autre.
             for s in 0..3 {
-                let ts = ((self.t - o.t - 0.7 - s as f32 * 0.25) / 0.35).clamp(0.0, 1.0);
+                let ts = ((self.t - o.t - 1.7 - s as f32 * 0.3) / 0.35).clamp(0.0, 1.0);
                 let c = vec2(cx + (s as f32 - 1.0) * 130.0, card.y + 200.0 - if s == 1 { 18.0 } else { 0.0 });
                 icon_star(c, 52.0, rgb(230, 230, 236));
                 if (s as u8) < o.stars && ts > 0.0 {

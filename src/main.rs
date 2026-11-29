@@ -406,8 +406,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         ctx.save.store();
     }
     y += 130.0;
-    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), Some(tr(ctx.lang, T::PatternsDesc)), ctx.save.patterns) {
-        ctx.save.patterns = !ctx.save.patterns;
+    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), Some(tr(ctx.lang, T::PatternsDesc)), ctx.save.pattern_level > 0) {
+        ctx.save.pattern_level = (ctx.save.pattern_level + 1) % 3;
         ctx.save.store();
     }
     y += 150.0;

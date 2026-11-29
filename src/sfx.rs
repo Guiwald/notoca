@@ -10,6 +10,10 @@ const RATE: u32 = 22050;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sfx {
     Cross,
+    /// Reniflement du hérisson (victoire du Pré).
+    Sniff,
+    /// Une étoile qui s'affiche.
+    Star,
     Erase,
     Wrong,
     Win,
@@ -23,7 +27,8 @@ pub enum Sfx {
 /// Le timbre d'un univers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timbre {
-    /// 0 : sinus doux, 1 : triangle, 2 : carré feutré, 3 : cloche (FM).
+    /// 0 : sinus doux, 1 : triangle, 2 : carré feutré, 3 : cloche (FM), 4 : corde pincée boisée
+    /// (Karplus-Strong).
     pub wave: u8,
     /// Note de base (Hz) de la gamme des pièces.
     pub base: f32,
@@ -33,20 +38,24 @@ pub struct Timbre {
 
 pub struct Audio {
     sounds: Vec<(Sfx, Sound)>,
-    /// Notes de pose, par univers : une gamme de 12 degrés.
+    /// Notes de pose, par univers : 15 notes pentatoniques sur trois octaves.
     scales: Vec<Vec<Sound>>,
+    /// Tics du glissé, de plus en plus aigus (7 crans).
+    ticks: Vec<Sound>,
     pub enabled: bool,
 }
 
 impl Audio {
     pub fn silent() -> Audio {
-        Audio { sounds: Vec::new(), scales: Vec::new(), enabled: false }
+        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), enabled: false }
     }
 
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
         let mut sounds = Vec::new();
         for (kind, samples) in [
-            (Sfx::Cross, synth_tap(1500.0, 0.035, 0.25)),
+            (Sfx::Cross, synth_rustle()),
+            (Sfx::Sniff, synth_sniff()),
+            (Sfx::Star, synth_star()),
             (Sfx::Erase, synth_tap(900.0, 0.04, 0.2)),
             (Sfx::Wrong, synth_wrong()),
             (Sfx::Win, synth_win()),
@@ -64,7 +73,7 @@ impl Audio {
         for t in &timbres {
             let mut v = Vec::new();
             // Gamme pentatonique majeure : toutes les notes vont bien ensemble.
-            let steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26];
+            let steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
             for &st in &steps {
                 let f = t.base * 2f32.powf(st as f32 / 12.0);
                 if let Ok(s) = load_sound_from_bytes(&wav(&synth_note(*t, f))).await {
@@ -73,7 +82,13 @@ impl Audio {
             }
             scales.push(v);
         }
-        Audio { sounds, scales, enabled: true }
+        let mut ticks = Vec::new();
+        for k in 0..7 {
+            if let Ok(snd) = load_sound_from_bytes(&wav(&synth_tap(1100.0 * 2f32.powf(k as f32 * 2.0 / 12.0), 0.03, 0.22))).await {
+                ticks.push(snd);
+            }
+        }
+        Audio { sounds, scales, ticks, enabled: true }
     }
 
     pub fn play(&self, kind: Sfx) {
@@ -89,7 +104,14 @@ impl Audio {
         }
     }
 
-    /// La note de la `degree`-ième pièce posée, dans le timbre de l'univers `u`.
+    /// Tic du glissé : `step` monte d'un cran par case (7 crans au plus).
+    pub fn tick(&self, step: usize) {
+        if self.enabled && !self.ticks.is_empty() {
+            play_sound(&self.ticks[step.min(self.ticks.len() - 1)], PlaySoundParams { looped: false, volume: 0.6 });
+        }
+    }
+
+    /// La note de la ligne `degree` (chaque ligne a sa note), dans le timbre de l'univers `u`.
     pub fn place(&self, u: usize, degree: usize) {
         if !self.enabled {
             return;
@@ -162,6 +184,9 @@ fn soft_sq(p: f32) -> f32 {
 }
 
 fn synth_note(t: Timbre, f: f32) -> Vec<f32> {
+    if t.wave == 4 {
+        return synth_pluck(f, t.dur);
+    }
     let dur = t.dur;
     let mut ph = 0.0f32;
     let mut ph_m = 0.0f32;
@@ -196,21 +221,78 @@ fn synth_tap(f: f32, dur: f32, vol: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Erreur : petit glissando de 900 à 600 Hz en 120 ms.
 fn synth_wrong() -> Vec<f32> {
-    let dur = 0.26;
+    let dur = 0.12;
     let mut ph = 0.0f32;
-    let mut lp = 0.0f32;
-    let mut noise = Noise(99);
     (0..n(dur))
         .map(|i| {
             let t = i as f32 / RATE as f32;
-            let f = 180.0 - 60.0 * (t / dur);
+            let f = 900.0 - 300.0 * (t / dur);
             ph += f / RATE as f32;
-            let raw = soft_sq(ph) + 0.15 * noise.next();
-            lp += (raw - lp) * 0.3;
-            lp * env(t, 0.005, dur) * 0.4
+            (tri(ph) * 0.8 + (ph * TAU).sin() * 0.2) * env(t, 0.004, dur) * 0.4
         })
         .collect()
+}
+
+/// Corde pincée boisée (Karplus-Strong) : un bruit de 8 ms dans une ligne à retard filtrée.
+fn synth_pluck(f: f32, dur: f32) -> Vec<f32> {
+    let len = ((RATE as f32 / f).round() as usize).max(2);
+    let mut noise = Noise(1234 + f as u32);
+    let mut buf: Vec<f32> = (0..len).map(|i| if i < n(0.008).max(len) { noise.next() } else { 0.0 }).collect();
+    // Amortissement : la note s'éteint en `dur` environ.
+    let decay = (0.001f32).powf(1.0 / (dur * f)).min(0.9995);
+    let mut out = Vec::with_capacity(n(dur));
+    let mut idx = 0;
+    let mut lp = 0.0f32;
+    for i in 0..n(dur) {
+        let a = buf[idx];
+        let b = buf[(idx + 1) % len];
+        let v = 0.5 * (a + b) * decay;
+        buf[idx] = v;
+        idx = (idx + 1) % len;
+        // Un peu de corps boisé : passe-bas doux.
+        lp += (a - lp) * 0.6;
+        let t = i as f32 / RATE as f32;
+        let fade = if t > dur - 0.03 { ((dur - t) / 0.03).max(0.0) } else { 1.0 };
+        out.push(lp * 0.55 * fade);
+    }
+    out
+}
+
+/// Bruit filtré en passe-bande (deux filtres d'un pôle), enveloppe courte.
+fn band_noise(seed: u32, lo: f32, hi: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let mut noise = Noise(seed);
+    let a_hi = 1.0 - (-TAU * hi / RATE as f32).exp();
+    let a_lo = 1.0 - (-TAU * lo / RATE as f32).exp();
+    let (mut lp1, mut lp2) = (0.0f32, 0.0f32);
+    (0..n(dur))
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let x = noise.next();
+            lp1 += (x - lp1) * a_hi;
+            lp2 += (lp1 - lp2) * a_lo;
+            (lp1 - lp2) * env(t, 0.004, dur) * vol
+        })
+        .collect()
+}
+
+/// Croix : froissement (bruit en passe-bande de 2 à 4 kHz, 40 ms).
+fn synth_rustle() -> Vec<f32> {
+    band_noise(77, 2000.0, 4000.0, 0.04, 1.6)
+}
+
+/// Reniflement : deux bouffées de bruit autour de 3 kHz, 50 ms chacune.
+fn synth_sniff() -> Vec<f32> {
+    let mut v = band_noise(31, 2400.0, 3600.0, 0.05, 1.4);
+    v.extend(std::iter::repeat(0.0).take(n(0.04)));
+    v.extend(band_noise(32, 2400.0, 3600.0, 0.05, 1.4));
+    v
+}
+
+fn synth_star() -> Vec<f32> {
+    let c = 1046.5;
+    notes(&[(c, 1.0), (c * 1.5, 2.5)], 0.06, 0.35)
 }
 
 fn notes(seq: &[(f32, f32)], note_dur: f32, vol: f32) -> Vec<f32> {
