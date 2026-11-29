@@ -399,6 +399,14 @@ pub fn icon_sound(c: Vec2, s: f32, col: Color, on: bool) {
     }
 }
 
+/// La baguette des croix automatiques (🪄) : un bâton en biais, une étoile au bout. `s` : demi-hauteur.
+pub fn icon_wand(c: Vec2, s: f32, col: Color) {
+    let a = c + vec2(-s * 0.8, s * 0.8);
+    let b = c + vec2(s * 0.35, -s * 0.35);
+    draw_line(a.x, a.y, b.x, b.y, (s * 0.22).max(2.0), col);
+    icon_star(c + vec2(s * 0.5, -s * 0.5), s * 0.55, rgb(255, 196, 40));
+}
+
 pub fn icon_star(c: Vec2, r: f32, col: Color) {
     let mut pts = Vec::with_capacity(10);
     for i in 0..10 {

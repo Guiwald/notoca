@@ -122,3 +122,15 @@ Un document en français, structuré, d'environ 3 000 à 5 000 mots :
 6. **Questions ouvertes** pour le propriétaire.
 
 Être honnête : dire ce qui est vérifié, ce qui est supposé, et ce qui serait une mauvaise idée.
+
+## Retours du propriétaire (29/11/2026 au soir, après un test avec une joueuse débutante)
+
+Ces retours sont arrivés après le brief ; ils comptent autant que lui.
+
+- **Le tutoriel muet n'a pas suffi** : la joueuse n'a pas compris ce qu'il fallait faire, ni la règle « une par
+  couleur ». Chaque étape d'un apprentissage doit expliquer exactement un élément, de façon évidente ; une
+  phrase courte est permise. Il sera refait pour la v1.0 (une règle par étape, puis les premières déductions).
+- **Les croix automatiques sont vécues comme un « mode triche ».** Les scores faits avec et sans elles ne se
+  mélangent jamais (records et médailles à part, marqués 🪄). Certains chemins de progression peuvent les
+  accepter, d'autres seulement les parties sans elles.
+- **Pour le rogue-like** : utiliser ces deux façons de jouer pour des « événements » différents.

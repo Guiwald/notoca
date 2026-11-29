@@ -109,6 +109,8 @@ enum Ev {
 
 struct Outcome {
     won: bool,
+    /// Gagnée avec les croix automatiques (🪄) : ni étoiles ni record à la main, un tableau à part.
+    wand: bool,
     stars: u8,
     secs: u32,
     errors: u32,
@@ -271,19 +273,24 @@ impl Play {
         };
         // Épreuve et Porte : une erreur perd la grille, aucun indice.
         let trial = matches!(kind, PlayKind::Trial(_) | PlayKind::Gate(_));
+        let chrono_kind = matches!(kind, PlayKind::Chrono(..));
         let gate = matches!(kind, PlayKind::Gate(_));
         let chrono = matches!(kind, PlayKind::Chrono(..));
         let campaign = matches!(kind, PlayKind::Campaign(..) | PlayKind::Reserve(..));
         let variant = variant_of(&level.p);
-        let mut look = crate::current_look(ctx);
+        // Le tutoriel se joue toujours dans le Pré, avec ses hérissons (ses phrases en parlent).
+        let uk = if tutorial { 0 } else { ctx.universe };
+        let mut look = crate::current_look_of(ctx, uk);
         if level.p.knight && look.piece == univers::Piece::Hedgehog {
             look.piece = univers::Piece::Porcupine;
         }
         let lucifer = skill == Skill::Lucifer;
-        // Pas de croix automatiques en Lucifer ni à la Porte.
-        let auto = ctx.save.auto_cross && !lucifer && !gate;
+        // Pas de croix automatiques en Lucifer, à l'Épreuve, à la Porte ni au Chrono : ces chemins se font à la
+        // main.
+        let auto = ctx.save.auto_cross && !lucifer && !trial && !chrono_kind;
+        let _ = gate;
         let n = level.p.n as usize;
-        let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[ctx.universe]);
+        let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[uk]);
         let mut play = Play {
             colors,
             kind,
@@ -312,6 +319,7 @@ impl Play {
             lesson: if variant != 0 && !tutorial && !ctx.save.tip_seen(lesson_tip(variant)) { Some(0.0) } else { None },
             look,
             best_before: match kind {
+                PlayKind::Campaign(s, i) if auto => ctx.save.level_auto_best(s, i),
                 PlayKind::Campaign(s, i) => ctx.save.level_best(s, i),
                 _ => 0,
             },
@@ -394,7 +402,7 @@ impl Play {
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
                 ctx.audio.place(ctx.universe, i / self.board.n());
-                if matches!(self.kind, PlayKind::Tutorial(k) if k < 6) {
+                if matches!(self.kind, PlayKind::Tutorial(k) if k + 1 < crate::tuto::STEPS) {
                     self.tutorial_won = true;
                 } else if matches!(self.kind, PlayKind::Chrono(..)) {
                     // Chrono : la manche continue ; la grille saute, puis la suivante arrive.
@@ -576,7 +584,10 @@ impl Play {
         let secs = self.elapsed.round() as u32;
         let errors = self.errors_total();
         let under = secs <= self.level.target_secs();
-        let stars = if won { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
+        // Les croix automatiques (🪄) : la grille compte comme finie, mais sans étoiles ; ses temps vont dans un
+        // tableau à part.
+        let wand = self.auto_used || self.board.auto != 0;
+        let stars = if won && !wand { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
         let record = won && matches!(self.kind, PlayKind::Campaign(..)) && (self.best_before == 0 || secs < self.best_before);
         if won {
             // La grille joue sa mélodie, colonne par colonne : la note de la ligne de chaque pièce.
@@ -600,6 +611,9 @@ impl Play {
                 _ => true,
             };
             match self.kind {
+                PlayKind::Campaign(skill, i) if wand => {
+                    ctx.save.campaign_won_auto(skill, i, secs);
+                }
                 PlayKind::Campaign(skill, i) => {
                     ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
                     if self.board.errors == 0 && self.board.hints == 0 {
@@ -640,7 +654,7 @@ impl Play {
                     let won = &mut ctx.save.reserve_won[s.index()];
                     *won = (*won).max(k + 1);
                     ctx.save.solved_total += 1;
-                    if errors == 0 {
+                    if errors == 0 && !wand {
                         ctx.save.perfect_total += 1;
                     }
                 }
@@ -654,7 +668,8 @@ impl Play {
             if !matches!(self.kind, PlayKind::Tutorial(_)) {
                 // La patine, le Carnet, puis ce qui est mérité ; une seule cérémonie par écran de fin, après
                 // les étoiles (l'aube de Lucifer d'abord).
-                crate::collection::on_grid_won(ctx, &self.level, self.board.hints, first);
+                // Le Carnet ne compte que les grilles faites à la main.
+                crate::collection::on_grid_won(ctx, &self.level, self.board.hints, first && !wand);
                 crate::collection::grant(ctx);
                 let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
@@ -698,11 +713,11 @@ impl Play {
             }
             ctx.save.store();
         }
-        self.outcome = Some(Outcome { won, stars, secs, errors, record, under, t: self.t });
+        self.outcome = Some(Outcome { won, wand: won && wand, stars, secs, errors, record, under, t: self.t });
     }
 
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
-        let dt = get_frame_time().min(0.1);
+        let dt = get_frame_time().clamp(0.0, 0.1);
         self.t += dt;
         // Sons programmés.
         let now = self.t;
@@ -923,6 +938,9 @@ impl Play {
                 // partagé ne ment pas), le rideau se rebaisse.
                 self.board.clear();
                 self.ghosts = 0;
+                self.hint = None;
+                self.hint_stage = 0;
+                self.refusal = None;
                 self.paused = false;
                 self.curtain = Some(None);
                 self.persist(ctx);
@@ -1165,9 +1183,10 @@ impl Play {
             PlayKind::Chrono(tier, _) => format!("{} · {}", tr(ctx.lang, T::Chrono), tier + 1),
             PlayKind::Reserve(skill, k) => format!("{} · +{}", tr(ctx.lang, crate::skill_name(skill)), k + 1),
             PlayKind::Tutorial(step) => {
-                // Tutoriel : sept points, celui de l'écran en cours plus gros.
-                for k in 0..7u8 {
-                    let c = vec2(V_W * 0.5 + (k as f32 - 3.0) * 34.0, 120.0);
+                // Tutoriel : un point par écran, celui de l'écran en cours plus gros.
+                let mid = (crate::tuto::STEPS - 1) as f32 * 0.5;
+                for k in 0..crate::tuto::STEPS {
+                    let c = vec2(V_W * 0.5 + (k as f32 - mid) * 34.0, 120.0);
                     if k == step {
                         draw_circle(c.x, c.y, 11.0, u.accent);
                     } else {
@@ -1202,7 +1221,11 @@ impl Play {
         } else {
             let e = self.errors_total();
             let txt = fill(tr(ctx.lang, T::Errors), &[&e.to_string()]);
-            draw_text_right(f, &txt, V_W - 40.0, y, 34.0, if e > 0 { rgb(200, 60, 60) } else { alpha(u.ink, 0.7) });
+            // Le compteur ne doit pas mordre sur les pièces restantes (jusqu'à 22 en « Deux par ligne »).
+            let n = self.board.solution.count_ones() as f32;
+            let w = if n > 11.0 { 14.0 } else { 22.0 };
+            let room = V_W - 40.0 - (V_W * 0.5 + (n - 1.0) * w * 0.5 + 24.0);
+            draw_text_right(f, &txt, V_W - 40.0, y, fit_size(f, &txt, 34.0, room), if e > 0 { rgb(200, 60, 60) } else { alpha(u.ink, 0.7) });
         }
         // Pièces restantes.
         let left = self.board.remaining();
@@ -1344,11 +1367,16 @@ impl Play {
                 draw_circle_lines(c.x, c.y, s * 0.36, 5.0, alpha(u.accent, 0.5 + 0.5 * pulse));
             }
         }
-        // Tutoriel : cases qui pulsent, cases éclairées.
+        // Tutoriel : la règle en jeu pulse doucement ; les cases du geste attendu (encore libres) s'éclairent
+        // et portent un liseré qui bat, bien visible sur les couleurs claires.
         for i in cells(self.pulse | self.glow) {
             let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
-            let a = if self.glow & bit(i) != 0 { 0.35 } else { 0.18 + 0.22 * pulse };
+            let todo = self.glow & bit(i) != 0 && (self.board.crosses | self.board.stars) & bit(i) == 0;
+            let a = if todo { 0.28 + 0.14 * pulse } else { 0.14 + 0.18 * pulse };
             draw_rectangle(x, y, s, s, alpha(WHITE, a));
+            if todo {
+                draw_rectangle_lines(x + 5.0, y + 5.0, s - 10.0, s - 10.0, 6.0, alpha(u.accent, 0.55 + 0.4 * pulse));
+            }
         }
         // Piquants longs : à chaque pose, les cases de cavalier s'allument une seconde, en pointillé.
         if g.knight && self.show_jumps {
@@ -1464,7 +1492,20 @@ impl Play {
             draw_rectangle(x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84, alpha(u.regions[self.colors[g.region_of[i] as usize]], 0.5));
             draw_circle_lines(c.x, c.y, s * 0.38, 2.0, alpha(u.border, 0.5));
         }
-        // Défi du jour : le rideau, baissé tant qu'on ne l'a pas touché, puis qui se lève.
+        // Indice, 3e étape : les marques qui découlent du raisonnement.
+        if self.hint_stage >= 3 {
+            if let Some((Hint::Step(st), _)) = &self.hint {
+                for i in cells((st.crosses | self.board.implied()) & !self.board.crosses & !self.board.stars) {
+                    univers::draw_cross(u, self.cell_center(i), s, true, false);
+                }
+                for i in cells(st.stars) {
+                    let c = self.cell_center(i);
+                    draw_circle_lines(c.x, c.y, s * 0.3, 4.0, alpha(u.accent, 0.5 + 0.5 * pulse));
+                }
+            }
+        }
+        // Défi du jour : le rideau, baissé tant qu'on ne l'a pas touché, puis qui se lève (dessiné après les
+        // marques de l'indice : rideau baissé, rien de la grille ne se voit).
         let lift = match self.curtain {
             Some(None) => Some(0.0),
             Some(Some(t0)) if self.t - t0 < 0.5 => Some((self.t - t0) / 0.5),
@@ -1487,18 +1528,6 @@ impl Play {
                 draw_circle(c.x, c.y, 70.0, alpha(WHITE, 0.25 + 0.1 * (self.t * 3.0).sin()));
                 icon_play(c, 34.0, WHITE);
                 text_wrap_c(&ctx.fonts.main, tr(ctx.lang, T::CurtainHint), c.x, c.y + 110.0, 30.0, r.w - 80.0, WHITE);
-            }
-        }
-        // Indice, 3e étape : les marques qui découlent du raisonnement.
-        if self.hint_stage >= 3 {
-            if let Some((Hint::Step(st), _)) = &self.hint {
-                for i in cells((st.crosses | self.board.implied()) & !self.board.crosses & !self.board.stars) {
-                    univers::draw_cross(u, self.cell_center(i), s, true, false);
-                }
-                for i in cells(st.stars) {
-                    let c = self.cell_center(i);
-                    draw_circle_lines(c.x, c.y, s * 0.3, 4.0, alpha(u.accent, 0.5 + 0.5 * pulse));
-                }
             }
         }
     }
@@ -1966,6 +1995,14 @@ impl Play {
                 (o.errors == 0, tr(ctx.lang, T::NoMistake).to_string()),
                 (o.under, fill(tr(ctx.lang, T::UnderTime), &[&fmt_time(self.level.target_secs())])),
             ];
+            // Croix automatiques : à la place des étoiles, la baguette et une phrase ; le temps compte dans
+            // le tableau 🪄, à part.
+            let lines: Vec<(bool, String)> = if o.wand { Vec::new() } else { lines.to_vec() };
+            if o.wand {
+                icon_wand(vec2(card.x + 96.0, card.y + 318.0), 22.0, u.ink);
+                let txt = tr(ctx.lang, T::AutoNoStars);
+                text_wrap_c(f, txt, cx + 30.0, card.y + 290.0, 30.0, card.w - 200.0, u.ink);
+            }
             match self.kind {
                 PlayKind::Trial(_) => text_c(f, tr(ctx.lang, T::TrialWon), cx, card.y + 270.0, 40.0, u.accent),
                 PlayKind::Gate(_) => text_c(f, tr(ctx.lang, T::GateWon), cx, card.y + 270.0, 40.0, u.accent),
@@ -1993,8 +2030,15 @@ impl Play {
                 // Médaille de temps, et son nom.
                 let my = card.y + 480.0;
                 icon_medal(vec2(card.x + 110.0, my + 6.0), 26.0, medal);
-                draw_text_left(f, tr(ctx.lang, [T::MedalBronze, T::MedalSilver, T::MedalGold][medal as usize - 1]), card.x + 152.0, my, 34.0, shade(medal_color(medal), 0.7));
-                draw_text_right(f, &t_line, card.right() - 50.0, my, 30.0, if o.record { u.accent } else { u.ink });
+                if o.wand {
+                    // Une médaille du tableau 🪄 : elle ne compte pas avec celles faites à la main.
+                    icon_wand(vec2(card.x + 66.0, my + 4.0), 14.0, u.ink);
+                }
+                let name = tr(ctx.lang, [T::MedalBronze, T::MedalSilver, T::MedalGold][medal as usize - 1]);
+                draw_text_left(f, name, card.x + 152.0, my, 34.0, shade(medal_color(medal), 0.7));
+                // Le temps et « record » tiennent dans ce qui reste à droite du nom de la médaille.
+                let room = card.right() - 50.0 - (card.x + 152.0 + text_size(f, name, 34.0).x + 18.0);
+                draw_text_right(f, &t_line, card.right() - 50.0, my, fit_size(f, &t_line, 30.0, room), if o.record { u.accent } else { u.ink });
             } else {
                 text_c(f, &t_line, cx, card.y + 490.0, 34.0, if o.record { u.accent } else { u.ink });
             }

@@ -149,6 +149,9 @@ pub struct SaveData {
     /// Grilles de campagne gagnées au moins une fois sans erreur ni indice (`difficulté × 10 000 + grille`),
     /// pour l'insigne « 50 sans faute ».
     pub flawless: Vec<u32>,
+    /// Meilleurs temps des grilles de campagne gagnées avec les croix automatiques (🪄), par difficulté : un
+    /// tableau à part, jamais mêlé aux records ni aux étoiles des parties à la main.
+    pub auto_best: Vec<Vec<u32>>,
     /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
     pub vitrine_seen: u32,
     /// La réserve libre (après la dernière grille de chaque campagne) : grilles déjà gagnées, par difficulté,
@@ -172,6 +175,8 @@ fn json_values_complete(text: &str) -> bool {
     let mut in_str = false;
     let mut esc = false;
     let mut after_colon = false;
+    // Crochets et accolades ouverts (nanoserde tourne sans fin sur `{"x":[1` dans un champ inconnu).
+    let mut open: Vec<char> = Vec::new();
     for c in text.chars() {
         if in_str {
             if esc {
@@ -192,10 +197,13 @@ fn json_values_complete(text: &str) -> bool {
         match c {
             '"' => in_str = true,
             ':' => after_colon = true,
+            '[' | '{' => open.push(c),
+            ']' if open.pop() != Some('[') => return false,
+            '}' if open.pop() != Some('{') => return false,
             _ => {}
         }
     }
-    !in_str && !after_colon
+    !in_str && !after_colon && open.is_empty()
 }
 
 /// La clé d'une grille de la réserve libre dans les reprises : difficulté × 100 000 + rang.
@@ -251,6 +259,7 @@ impl Default for SaveData {
             carnet: Vec::new(),
             carnet_open: 0,
             flawless: Vec::new(),
+            auto_best: Vec::new(),
             vitrine_seen: 0,
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
@@ -314,10 +323,16 @@ impl SaveData {
         let mut changed = false;
         self.stars.resize(SKILLS, Vec::new());
         self.best.resize(SKILLS, Vec::new());
+        self.auto_best.resize(SKILLS, Vec::new());
         self.campaign_ver.resize(SKILLS, 1);
         self.skill = self.skill.min(SKILLS as u8 - 1);
         // La v0.1 ouvrait Expert après 25 grilles Difficiles quelconques : qui l'avait garde son accès.
         if self.campaign_ver[Skill::Expert.index()] < 2 && self.done_count(Skill::Hard) >= 25 && self.give(OWN_TRIAL) {
+            changed = true;
+        }
+        // Et Lucifer après 20 grilles Expert quelconques : les étoiles d'Expert vont être effacées (nouvelle
+        // campagne), l'accès reste.
+        if self.campaign_ver[Skill::Expert.index()] < 2 && self.campaign_ver[Skill::Lucifer.index()] < 2 && self.done_count(Skill::Expert) >= 20 && self.give(OWN_GATE) {
             changed = true;
         }
         for sk in 0..SKILLS {
@@ -325,6 +340,7 @@ impl SaveData {
                 // Les niveaux ont changé : leurs étoiles ne valent plus, mais le total gagné reste.
                 self.stars[sk].clear();
                 self.best[sk].clear();
+                self.auto_best[sk].clear();
                 self.campaign_ver[sk] = CAMPAIGN_VERSION[sk];
                 // Une grille en cours de cette campagne n'est plus la même grille.
                 if self.current.as_ref().map_or(false, |r| r.mode == 0 && r.skill as usize == sk) {
@@ -359,9 +375,20 @@ impl SaveData {
         self.best[skill.index()].get(i).copied().unwrap_or(0)
     }
 
+    /// Le meilleur temps 🪄 (croix automatiques) d'une grille, 0 s'il n'y en a pas.
+    pub fn level_auto_best(&self, skill: Skill, i: usize) -> u32 {
+        self.auto_best.get(skill.index()).and_then(|v| v.get(i)).copied().unwrap_or(0)
+    }
+
+    /// Une grille est finie, à la main (elle a des étoiles) ou avec les croix automatiques (sans étoiles) :
+    /// les deux ouvrent la suite de la campagne.
+    pub fn level_done(&self, skill: Skill, i: usize) -> bool {
+        self.level_stars(skill, i) > 0 || self.level_auto_best(skill, i) > 0
+    }
+
     /// Niveaux finis dans une campagne.
     pub fn done_count(&self, skill: Skill) -> usize {
-        self.stars[skill.index()].iter().filter(|&&s| s > 0).count()
+        (0..skill.levels()).filter(|&i| self.level_done(skill, i)).count()
     }
 
     /// Étoiles de la campagne.
@@ -371,7 +398,7 @@ impl SaveData {
 
     /// Premier niveau pas encore fini (le niveau suivant à jouer), ou le dernier.
     pub fn next_level(&self, skill: Skill, count: usize) -> usize {
-        (0..count).find(|&i| self.level_stars(skill, i) == 0).unwrap_or(count.saturating_sub(1))
+        (0..count).find(|&i| !self.level_done(skill, i)).unwrap_or(count.saturating_sub(1))
     }
 
     /// Un niveau est ouvert si tous les précédents sont finis, à trois niveaux d'avance près (on peut
@@ -402,6 +429,25 @@ impl SaveData {
         gained
     }
 
+    /// Une grille de campagne gagnée avec les croix automatiques : ni étoiles ni record « à la main », mais
+    /// son meilleur temps 🪄 et le compte des grilles gagnées. Rend vrai si c'est un nouveau record 🪄.
+    pub fn campaign_won_auto(&mut self, skill: Skill, i: usize, secs: u32) -> bool {
+        let sk = skill.index();
+        if self.auto_best.len() <= sk {
+            self.auto_best.resize(SKILLS, Vec::new());
+        }
+        let v = &mut self.auto_best[sk];
+        if v.len() <= i {
+            v.resize(i + 1, 0);
+        }
+        let record = v[i] == 0 || secs < v[i];
+        if record {
+            v[i] = secs;
+        }
+        self.solved_total += 1;
+        record
+    }
+
     /// Note une grille de campagne gagnée sans erreur ni indice.
     pub fn mark_flawless(&mut self, skill: Skill, i: usize) {
         let key = skill.index() as u32 * 10_000 + i as u32;
@@ -416,7 +462,7 @@ impl SaveData {
 
     /// Les `count` premières grilles d'une campagne sont toutes finies.
     pub fn first_done(&self, skill: Skill, count: usize) -> bool {
-        (0..count).all(|i| self.level_stars(skill, i) > 0)
+        (0..count).all(|i| self.level_done(skill, i))
     }
 
     /// Expert s'ouvre avec les chapitres D1 à D3 finis, ou l'Épreuve d'entrée réussie ; Lucifer avec les
@@ -478,7 +524,7 @@ impl SaveData {
 
     /// La campagne est finie jusqu'à sa dernière grille : la réserve libre s'ouvre.
     pub fn reserve_open(&self, skill: Skill) -> bool {
-        self.level_stars(skill, skill.levels() - 1) > 0
+        self.level_done(skill, skill.levels() - 1)
     }
 
     pub fn reserve_count(&self, skill: Skill) -> u32 {
@@ -606,11 +652,31 @@ mod tests {
         }
     }
 
+    /// Les croix automatiques : la grille est finie (la campagne avance), sans étoiles, et son temps va dans le
+    /// tableau 🪄, sans toucher au record à la main.
+    #[test]
+    fn auto_cross_wins_are_kept_apart() {
+        let mut s = SaveData::default();
+        s.campaign_won(Skill::Easy, 0, 3, 40, true);
+        assert!(s.campaign_won_auto(Skill::Easy, 0, 12));
+        assert!(s.campaign_won_auto(Skill::Easy, 1, 20));
+        assert!(!s.campaign_won_auto(Skill::Easy, 1, 25));
+        assert_eq!((s.level_stars(Skill::Easy, 0), s.level_best(Skill::Easy, 0)), (3, 40));
+        assert_eq!(s.level_auto_best(Skill::Easy, 0), 12);
+        assert_eq!((s.level_stars(Skill::Easy, 1), s.level_best(Skill::Easy, 1), s.level_auto_best(Skill::Easy, 1)), (0, 0, 20));
+        assert!(s.level_done(Skill::Easy, 1));
+        assert_eq!(s.done_count(Skill::Easy), 2);
+        assert_eq!(s.next_level(Skill::Easy, 50), 2);
+        assert_eq!(s.skill_stars(Skill::Easy), 3);
+    }
+
     /// Un JSON trafiqué est refusé sans faire tomber le jeu.
     #[test]
     fn crafted_json_is_refused() {
         assert!(SaveData::parse(r#"{"zz":}"#).is_none());
         assert!(SaveData::parse(r#"{"zz":,"lang":"fr"}"#).is_none());
+        assert!(SaveData::parse(r#"{"lang":"fr","zz":[1"#).is_none());
+        assert!(SaveData::parse(r#"{"lang":"fr","zz":[1}"#).is_none());
         assert!(SaveData::parse(r#"{"lang":"a:}\"b"}"#).is_some());
         assert!(SaveData::parse(r#"{"lang":"fr","stars":[[1,2]]}"#).is_some());
     }
@@ -631,6 +697,18 @@ mod tests {
         assert!(s.skill_open(Skill::Expert), "Expert, ouvert en v0.1.1, doit le rester");
         assert_eq!(s.sk(), Skill::Expert);
         // La campagne Expert a changé : ses étoiles repartent de zéro, mais l'accès reste.
+        assert!(s.stars[Skill::Expert.index()].is_empty());
+    }
+
+    /// Un joueur de la v0.1.1 qui avait ouvert Lucifer (20 grilles Expert quelconques) le garde.
+    #[test]
+    fn v011_lucifer_unlock_survives() {
+        let mut s = SaveData::parse(&v011_expert()).expect("lisible");
+        s.campaign_ver = vec![1, 1, 1, 1, 1];
+        s.stars[Skill::Expert.index()] = (0..22).map(|i| if i == 3 { 0 } else { 2 }).collect();
+        assert!(!s.first_done(Skill::Expert, LUCIFER_AFTER));
+        s.upgrade();
+        assert!(s.skill_open(Skill::Lucifer), "Lucifer, ouvert en v0.1.1, doit le rester");
         assert!(s.stars[Skill::Expert.index()].is_empty());
     }
 

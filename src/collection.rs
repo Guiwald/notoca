@@ -43,7 +43,8 @@ pub fn stats(ctx: &Ctx) -> Stats {
             }
         }
     }
-    let daily_golds = s.daily.iter().filter(|r| r.medal == 3).count() as u32;
+    // Les médailles d'or du défi ne comptent que faites à la main (pas avec les croix automatiques).
+    let daily_golds = s.daily.iter().filter(|r| r.medal == 3 && !r.auto_cross).count() as u32;
     // Colliers complets : les mois du premier défi à aujourd'hui.
     let res: Vec<(u32, u8, bool)> = s.daily.iter().map(|r| (r.day, r.medal, r.late())).collect();
     let mut necklaces = 0;
@@ -77,7 +78,7 @@ pub fn stats(ctx: &Ctx) -> Stats {
         solved: s.solved_total,
         expert_e1: s.first_done(Skill::Expert, 10),
         expert_e2: s.first_done(Skill::Expert, 20),
-        expert_e4: (30..40).all(|i| s.level_stars(Skill::Expert, i) > 0),
+        expert_e4: (30..40).all(|i| s.level_done(Skill::Expert, i)),
         daily_golds,
     }
 }

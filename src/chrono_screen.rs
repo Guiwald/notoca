@@ -122,7 +122,7 @@ impl Run {
         let grids = chrono::run_grids(reserve, tier, n);
         let budget = chrono::budget(tier, &grids);
         let play = Box::new(Play::new(grids[0].clone(), PlayKind::Chrono(tier, 0), ctx));
-        Run { tier, budget, left: budget as f32, play, grids, idx: 0, paid: 0, between: None, pace: Vec::new(), pieces_before: 0, over: None, ceremony: None, auto: ctx.save.auto_cross, t: 0.0 }
+        Run { tier, budget, left: budget as f32, play, grids, idx: 0, paid: 0, between: None, pace: Vec::new(), pieces_before: 0, over: None, ceremony: None, auto: false, t: 0.0 }
     }
 
     /// Le rythme du record (temps de la manche à chaque pièce), selon le réglage des croix automatiques.
@@ -144,7 +144,7 @@ impl Run {
     }
 
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input, view: Rect) -> RunAction {
-        let dt = get_frame_time().min(0.1);
+        let dt = get_frame_time().clamp(0.0, 0.1);
         self.t += dt;
         if let Some(end) = self.over {
             return self.update_end(ctx, inp, view, end);

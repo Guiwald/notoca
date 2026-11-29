@@ -1,8 +1,10 @@
-//! Le tutoriel muet, en sept écrans, dans le Pré (verdict du juge, §8.2). Une main fantôme montre chaque
-//! geste une fois, puis le joueur le refait. Aucune erreur n'est comptée ; un bouton permet de passer.
+//! Le tutoriel, une règle par écran (retour d'un premier test, 29/11/2026 : le tutoriel muet ne suffisait
+//! pas). Chaque écran a une phrase, la zone concernée s'allume, et le joueur fait le geste ; il passe à
+//! l'écran suivant dès que c'est fait. Aucune erreur n'est comptée ; un bouton permet de passer.
 //!
-//! 1. Toucher deux fois. 2. Une par ligne, et glisser. 3. Une par colonne. 4. Une par région.
-//! 5. Ne se touchent pas. 6. Dernière place. 7. Les croix servent à penser (confinement).
+//! 1. Toucher une fois : une croix ; deux fois : un hérisson. 2. Un par ligne. 3. Un par colonne.
+//! 4. Jamais collés, même par un coin. 5. Un par couleur. 6. La dernière case d'une couleur.
+//! 7. Une couleur qui tient dans une ligne. 8. Une petite grille seul. 9. Une grille qui demande l'étape 7.
 
 use macroquad::prelude::*;
 
@@ -14,11 +16,16 @@ use regions::rng::Rng;
 
 use crate::gfx::*;
 use crate::play::{Play, PlayAction, PlayKind};
+use crate::i18n::{tr, T};
 use crate::sfx::Sfx;
 use crate::ui::{self, Input};
 use crate::Ctx;
 
-pub const STEPS: u8 = 7;
+pub const STEPS: u8 = 9;
+
+/// La phrase de chaque écran.
+const CAPTIONS: [T; STEPS as usize] =
+    [T::TutoFirst, T::TutoRow, T::TutoCol, T::TutoTouch, T::TutoRegion, T::TutoLast, T::TutoConfined, T::TutoAlone, T::TutoFinal];
 
 /// Un geste de la main fantôme.
 enum Act {
@@ -34,6 +41,8 @@ enum Goal {
     Won,
     /// Ces cases sont toutes barrées.
     Crossed(Bits),
+    /// Un hérisson est posé sur cette case.
+    Placed(usize),
 }
 
 pub struct Tuto {
@@ -51,8 +60,9 @@ pub struct Tuto {
     hand_tap: f32,
     success_t: Option<f32>,
     idle: f32,
-    /// Écran 4 : la région qui clignote.
+    /// Les cases qui pulsent (la règle en jeu) et celles qui s'allument (le geste attendu).
     base_pulse: Bits,
+    base_glow: Bits,
 }
 
 /// Où va la sortie de l'écran.
@@ -81,11 +91,12 @@ fn find(n: usize, seed: u64, ok: impl Fn(&Puzzle, &Grade) -> bool) -> Puzzle {
 impl Tuto {
     pub fn new(step: u8, ctx: &Ctx) -> Tuto {
         let step = step.min(STEPS - 1);
-        let (p, stars, crosses, script, goal, base_pulse) = build(step);
+        let Page { p, stars, crosses, script, goal, pulse: base_pulse, glow: base_glow } = build(step);
         let mut play = Play::new(level_of(p), PlayKind::Tutorial(step), ctx);
         play.board.stars = stars;
         play.board.crosses = crosses;
         play.pulse = base_pulse;
+        play.glow = base_glow;
         let start = vec2(V_W * 0.62, V_H * 0.92);
         let playing = script.is_empty();
         Tuto {
@@ -102,6 +113,7 @@ impl Tuto {
             success_t: None,
             idle: 0.0,
             base_pulse,
+            base_glow,
         }
     }
 
@@ -112,7 +124,7 @@ impl Tuto {
         self.play.board.wrong = 0;
         self.play.board.errors = 0;
         self.play.pulse = self.base_pulse;
-        self.play.glow = 0;
+        self.play.glow = self.base_glow;
     }
 
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> TutoAction {
@@ -128,7 +140,7 @@ impl Tuto {
         let live = self.playing && self.success_t.is_none() && !inp.pos.abs_diff_eq(skip, 50.0);
         let action = self.play.update(ctx, if live { inp } else { &none });
         let t = self.play.time();
-        let dt = get_frame_time().min(0.1);
+        let dt = get_frame_time().clamp(0.0, 0.1);
         self.hand += (self.hand_target - self.hand) * (dt * 9.0).min(1.0);
 
         // Démonstration de la main fantôme.
@@ -150,15 +162,15 @@ impl Tuto {
             }
         }
 
-        // Aides quand le joueur ne fait rien (écrans 6 et 7).
+        // Aides quand le joueur ne fait rien (les deux grilles à faire seul).
         if inp.pressed {
             self.idle = 0.0;
             self.play.pulse = self.base_pulse;
-            self.play.glow = 0;
+            self.play.glow = self.base_glow;
         } else {
             self.idle += dt;
         }
-        if self.step >= 5 && self.success_t.is_none() {
+        if self.step >= 7 && self.success_t.is_none() {
             self.idle_help();
         }
 
@@ -167,6 +179,7 @@ impl Tuto {
             let done = match &self.goal {
                 Goal::Won => self.play.tutorial_won,
                 Goal::Crossed(m) => self.play.board.crosses & m == *m,
+                Goal::Placed(i) => self.play.board.stars & bit(*i) != 0,
             };
             if done && self.step < STEPS - 1 {
                 ctx.audio.play(Sfx::Unlock);
@@ -208,16 +221,16 @@ impl Tuto {
         }
     }
 
-    /// Écran 6 : après 30 s, la région la plus étroite pulse. Écran 7 : après 30 s, la région confinée
-    /// pulse ; après 60 s, la ligne qu'elle confine s'éclaire.
+    /// Écran 8 : après 20 s, la région la plus étroite pulse. Écran 9 : après 20 s, la région confinée
+    /// pulse ; après 40 s, la ligne qu'elle confine s'éclaire.
     fn idle_help(&mut self) {
-        if self.idle < 30.0 {
+        if self.idle < 20.0 {
             return;
         }
         let b = &self.play.board;
         let g = &b.g;
         let free = g.all & !b.stars & !b.crosses;
-        if self.step == 5 {
+        if self.step == 7 {
             let mut best = (u32::MAX, 0);
             for (k, &m) in g.regions.iter().enumerate() {
                 let f = (m & free).count_ones();
@@ -233,7 +246,7 @@ impl Tuto {
             if let Some(s) = human::next_step(g, &st, Tech::Confined) {
                 if s.tech == Tech::Confined {
                     self.play.pulse = s.focus;
-                    if self.idle > 60.0 {
+                    if self.idle > 40.0 {
                         if let Some(&u) = s.units.get(1) {
                             self.play.glow = g.mask(u) & !s.focus;
                         }
@@ -245,7 +258,14 @@ impl Tuto {
 
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         self.play.draw(ctx, inp, view);
-        let u = &crate::current_look(ctx);
+        let u = &crate::current_look_of(ctx, 0);
+        // La phrase de l'écran, sous la grille, sur un panneau.
+        let f = &ctx.fonts.main;
+        let text = tr(ctx.lang, CAPTIONS[self.step as usize]);
+        let top = 930.0;
+        let h = text_wrap_c(f, text, V_W * 0.5, top + 24.0, 38.0, V_W - 140.0, Color::new(0.0, 0.0, 0.0, 0.0));
+        rrect(40.0, top, V_W - 80.0, h + 48.0, 28.0, alpha(u.panel, 0.94));
+        text_wrap_c(f, text, V_W * 0.5, top + 24.0, 38.0, V_W - 140.0, u.ink);
         // Bouton « passer » (⏭).
         let c = vec2(V_W - 64.0, 70.0);
         ui::round_button(inp, c, 40.0, u.panel, |c| {
@@ -285,131 +305,165 @@ fn draw_hand(p: Vec2, scale: f32, press: f32) {
     }
 }
 
+/// Un écran du tutoriel : la grille, ce qui est déjà posé, la démonstration, le but, et les cases allumées.
+struct Page {
+    p: Puzzle,
+    stars: Bits,
+    crosses: Bits,
+    script: Vec<(f32, Act)>,
+    goal: Goal,
+    pulse: Bits,
+    glow: Bits,
+}
+
+impl Page {
+    fn new(p: Puzzle, stars: Bits, goal: Goal) -> Page {
+        Page { p, stars, crosses: 0, script: Vec::new(), goal, pulse: 0, glow: 0 }
+    }
+}
+
+/// Les cases qu'excluent les hérissons `stars` par les quatre règles (ligne, colonne, voisines, couleur).
+fn excluded(p: &Puzzle, stars: Bits) -> Bits {
+    let g = p.geom();
+    let mut m = 0;
+    for s in cells(stars) {
+        m |= g.rows[s / g.n] | g.cols[s % g.n] | g.nbr[s] | g.regions[g.region_of[s] as usize];
+    }
+    m & !stars
+}
+
 /// Les grilles et les gestes de chaque écran.
-#[allow(clippy::type_complexity)]
-fn build(step: u8) -> (Puzzle, Bits, Bits, Vec<(f32, Act)>, Goal, Bits) {
+fn build(step: u8) -> Page {
     let t0 = 0.9;
     match step {
-        // 1. Toucher deux fois : quatre hérissons posés, tout barré sauf une case qui pulse.
+        // 1. Toucher : quatre hérissons posés, tout barré sauf une case. La main montre les deux touchers.
         0 => {
             let p = find(5, 101, |_, _| true);
             let sol = p.solution_bits();
             let last = cells(sol).nth(2).unwrap();
-            let stars = sol & !bit(last);
             let crosses = p.geom().all & !sol;
             let script = vec![(t0, Act::Move(last)), (t0 + 0.6, Act::Tap(last)), (t0 + 1.2, Act::Tap(last)), (t0 + 2.6, Act::Reset)];
-            (p, stars, crosses, script, Goal::Won, bit(last))
+            Page { p, stars: sol & !bit(last), crosses, script, goal: Goal::Won, pulse: bit(last), glow: 0 }
         }
-        // 2. Une par ligne : deux hérissons (lignes 2 et 4). La main essaie un second hérisson sur la ligne
-        //    2 (refusé), puis glisse le long de la ligne 2. Le joueur barre la ligne 4.
-        // 3. Même chose avec une colonne.
+        // 2 et 3. Un par ligne, un par colonne : un hérisson au milieu ; barrer le reste de sa ligne (colonne).
         1 | 2 => {
-            let by_row = step == 1;
             let p = find(5, 202 + step as u64, |_, _| true);
             let g = p.geom();
             let sol = p.solution_bits();
-            let line = |k: usize| if by_row { g.rows[k] } else { g.cols[k] };
-            let a = cells(sol & line(1)).next().unwrap();
-            let b = cells(sol & line(3)).next().unwrap();
-            let stars = bit(a) | bit(b);
-            // Une case de la ligne 2 qui ne touche pas le hérisson : le refus montre la ligne.
-            let try_cell = cells(line(1) & !stars & !g.nbr[a] & !g.nbr[b]).next().unwrap_or(a);
-            let path: Vec<usize> = cells(line(1) & !stars).collect();
-            let mut script = vec![(t0, Act::Move(try_cell)), (t0 + 0.6, Act::Refuse(try_cell)), (t0 + 2.2, Act::Move(path[0]))];
-            let mut tt = t0 + 2.6;
-            for &i in &path {
-                script.push((tt, Act::Move(i)));
-                script.push((tt + 0.1, Act::Tap(i)));
-                tt += 0.3;
-            }
-            script.push((tt + 1.0, Act::Reset));
-            (p, stars, 0, script, Goal::Crossed(line(3) & !stars), 0)
+            let a = cells(sol & g.rows[2]).next().unwrap();
+            let line = if step == 1 { g.rows[2] } else { g.cols[a % 5] };
+            let goal = line & !bit(a);
+            Page { glow: goal, ..Page::new(p, bit(a), Goal::Crossed(goal)) }
         }
-        // 4. Une par région : quatre hérissons posés, la région vide clignote (au moins 3 cases).
+        // 4. Jamais collés : un hérisson loin des bords ; barrer ses huit voisines.
         3 => {
-            let p = find(5, 404, |p, _| {
+            let p = find(5, 404, |p, _| cells(p.solution_bits()).any(|i| (1..4).contains(&(i / 5)) && (1..4).contains(&(i % 5))));
+            let g = p.geom();
+            let a = cells(p.solution_bits()).find(|&i| (1..4).contains(&(i / 5)) && (1..4).contains(&(i % 5))).unwrap();
+            let goal = g.touch[a];
+            Page { glow: goal, ..Page::new(p, bit(a), Goal::Crossed(goal)) }
+        }
+        // 5. Un par couleur : un hérisson dans une couleur d'au moins quatre cases, sur deux lignes et deux
+        //    colonnes au moins ; barrer le reste de la couleur.
+        4 => {
+            let spread = |g: &regions::puzzle::Geom, r: Bits| {
+                let rows = (0..g.n).filter(|&k| g.rows[k] & r != 0).count();
+                let cols = (0..g.n).filter(|&k| g.cols[k] & r != 0).count();
+                r.count_ones() >= 4 && rows >= 2 && cols >= 2
+            };
+            let p = find(5, 505, |p, _| {
                 let g = p.geom();
-                cells(p.solution_bits()).any(|i| g.regions[g.region_of[i] as usize].count_ones() >= 3)
+                cells(p.solution_bits()).any(|i| spread(&g, g.regions[g.region_of[i] as usize]))
             });
             let g = p.geom();
-            let sol = p.solution_bits();
-            let last = cells(sol).find(|&i| g.regions[g.region_of[i] as usize].count_ones() >= 3).unwrap();
-            let region = g.regions[g.region_of[last] as usize];
-            let wrong = cells(region & !bit(last)).next().unwrap();
-            let script = vec![(t0, Act::Move(wrong)), (t0 + 0.6, Act::Refuse(wrong)), (t0 + 2.4, Act::Reset)];
-            (p, sol & !bit(last), 0, script, Goal::Won, region)
+            let a = cells(p.solution_bits()).find(|&i| spread(&g, g.regions[g.region_of[i] as usize])).unwrap();
+            let region = g.regions[g.region_of[a] as usize];
+            let goal = region & !bit(a);
+            Page { pulse: region, glow: goal, ..Page::new(p, bit(a), Goal::Crossed(goal)) }
         }
-        // 5. Ne se touchent pas : trois hérissons posés ; des deux façons de finir, l'une ferait toucher un
-        //    hérisson par le coin. La main l'essaie (refus), puis le joueur finit.
-        4 => {
-            let mut seed = 505;
+        // 6. La dernière case : deux hérissons posés, et tout ce qu'ils excluent barré ; une couleur n'a plus
+        //    qu'une case libre (et une seule couleur est dans ce cas).
+        5 => {
+            let mut seed = 606;
             loop {
                 let p = find(5, seed, |_, _| true);
                 seed += 1;
                 let g = p.geom();
                 let sol: Vec<usize> = cells(p.solution_bits()).collect();
-                // On retire deux hérissons de lignes et de colonnes différentes ; la façon « croisée » doit
-                // toucher un des trois restants.
-                for x in 0..5 {
-                    for y in x + 1..5 {
-                        let (a, b) = (sol[x], sol[y]);
-                        let preset: Bits = sol.iter().filter(|&&i| i != a && i != b).fold(0, |m, &i| m | bit(i));
-                        let w = (a / 5) * 5 + b % 5;
-                        if g.nbr[w] & preset != 0 {
-                            let script = vec![(t0, Act::Move(w)), (t0 + 0.6, Act::Refuse(w)), (t0 + 2.4, Act::Reset)];
-                            return (p, preset, 0, script, Goal::Won, 0);
+                for x in 0..sol.len() {
+                    for y in x + 1..sol.len() {
+                        let stars = bit(sol[x]) | bit(sol[y]);
+                        let crosses = excluded(&p, stars);
+                        let free = g.all & !stars & !crosses;
+                        let single: Vec<usize> = (0..g.n).filter(|&k| g.regions[k] & stars == 0 && (g.regions[k] & free).count_ones() == 1).collect();
+                        let lines_single = (0..g.n).any(|k| (g.rows[k] & stars == 0 && (g.rows[k] & free).count_ones() == 1) || (g.cols[k] & stars == 0 && (g.cols[k] & free).count_ones() == 1));
+                        if single.len() == 1 && !lines_single && g.regions[single[0]].count_ones() >= 3 {
+                            let cell = cells(g.regions[single[0]] & free).next().unwrap();
+                            return Page { crosses, pulse: g.regions[single[0]], glow: bit(cell), ..Page::new(p, stars, Goal::Placed(cell)) };
                         }
                     }
                 }
             }
         }
-        // 6. Dernière place : une 5×5 vide qui se résout par les techniques 1 à 3.
-        5 => {
-            let p = find(5, 606, |_, gr| gr.hardest.map_or(false, |h| h <= Tech::LastCells) && gr.score <= 6);
-            (p, 0, 0, Vec::new(), Goal::Won, 0)
+        // 7. Une couleur dans une ligne : toute la couleur tient dans une ligne (au moins deux cases), et la
+        //    ligne a au moins deux autres cases ; les barrer.
+        6 => {
+            let pick = |p: &Puzzle| {
+                let g = p.geom();
+                (0..g.n).find_map(|k| {
+                    let r = g.regions[k];
+                    let row = (0..g.n).find(|&y| g.rows[y] & r == r)?;
+                    let rest = g.rows[row] & !r;
+                    (r.count_ones() >= 2 && rest.count_ones() >= 2).then_some((r, rest))
+                })
+            };
+            let p = find(5, 707, |p, _| pick(p).is_some());
+            let (region, rest) = pick(&p).unwrap();
+            Page { pulse: region, glow: rest, ..Page::new(p, 0, Goal::Crossed(rest)) }
         }
-        // 7. Les croix servent à penser : une 6×6 qui exige un confinement.
-        _ => {
-            let p = find(6, 707, |_, gr| gr.hardest == Some(Tech::Confined) && gr.uses_of(Tech::Confined) >= 1);
-            (p, 0, 0, Vec::new(), Goal::Won, 0)
-        }
+        // 8. Seul : une 5×5 qui se résout par les règles et la dernière case.
+        7 => Page::new(find(5, 606, |_, gr| gr.hardest.map_or(false, |h| h <= Tech::LastCells) && gr.score <= 6), 0, Goal::Won),
+        // 9. La dernière : une 6×6 qui exige une couleur coincée dans une ligne ou une colonne.
+        _ => Page::new(find(6, 707, |_, gr| gr.hardest == Some(Tech::Confined) && gr.uses_of(Tech::Confined) >= 1), 0, Goal::Won),
     }
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Les grilles du tutoriel sont tirées au démarrage avec des graines fixes : elles ne doivent jamais
-    /// changer (un changement du générateur les déplacerait). Empreinte prise avec le code de la v0.1.1.
+    /// changer (un changement du générateur les déplacerait). Empreinte prise pour le tutoriel de la v1.0.
     #[test]
     fn tutorial_grids_are_pinned() {
         let mut text = String::new();
         for step in 0..STEPS {
-            let (p, stars, crosses, _, _, _) = build(step);
-            text.push_str(&format!("{}|{:?}|{}|{};", p.regions, p.solution, stars, crosses));
+            let sc = build(step);
+            text.push_str(&format!("{}|{:?}|{}|{};", sc.p.regions, sc.p.solution, sc.stars, sc.crosses));
         }
         let h = text.bytes().fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64).wrapping_mul(0x100000001b3));
         println!("empreinte du tutoriel : {h:#x}");
         assert_eq!(h, TUTO_PIN);
     }
 
-    const TUTO_PIN: u64 = 0x17d67a0a3930149;
+    const TUTO_PIN: u64 = 0x9c1df095401a315a;
 
     /// Chaque écran se construit, ses hérissons posés sont justes, et son but est atteignable.
     #[test]
     fn every_screen_is_sound() {
         for step in 0..STEPS {
-            let (p, stars, crosses, _, goal, _) = build(step);
+            let Page { p, stars, crosses, goal, .. } = build(step);
             let sol = p.solution_bits();
             assert_eq!(stars & !sol, 0, "écran {step} : hérisson hors solution");
             assert_eq!(crosses & sol & !stars, 0, "écran {step} : croix sur la solution");
             match goal {
                 Goal::Won => assert!(sol & !stars != 0, "écran {step} : rien à poser"),
                 Goal::Crossed(m) => {
-                    assert!(m != 0 && m & sol & !stars == 0 || m & sol == 0, "écran {step} : but impossible");
+                    assert!(m != 0 && m & sol == 0, "écran {step} : but impossible");
                     assert_eq!(m & stars, 0);
+                }
+                Goal::Placed(i) => {
+                    assert!(sol & bit(i) != 0 && stars & bit(i) == 0 && crosses & bit(i) == 0, "écran {step} : case fausse");
                 }
             }
         }

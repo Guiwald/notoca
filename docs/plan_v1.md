@@ -147,6 +147,27 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   Vérifié sur l'émulateur : défilement des réglages, envoi du code (feuille de partage), copie, collage,
   confirmation et restauration, volumes, langue du système lue en UTF-16. Sur le web : la cérémonie (toucher ignoré pendant l'attente, `seen` écrit à la
   fermeture, patine, Carnet, `flawless`).
+- **v1.0.0** (en préparation, 29/11/2026) : après un premier test avec une débutante (retours de Guillaume) :
+  - **Tutoriel refait** (`tuto.rs`) : neuf écrans, une règle par écran, avec une phrase (six langues) et la zone
+    concernée allumée (liseré qui bat) ; le joueur fait le geste, l'écran suivant vient seul. Toucher (croix,
+    puis hérisson), un par ligne, un par colonne, jamais collés, un par couleur (que rien ne disait avant), la
+    dernière case d'une couleur, une couleur qui tient dans une ligne, une grille seul, une grille qui demande
+    l'écran 7. Il se joue toujours dans le Pré (ses phrases parlent de hérissons).
+  - **Croix automatiques à part** (« mode triche ») : une grille gagnée avec elles est finie (la campagne
+    avance) mais sans étoiles ; ses temps vont dans un tableau 🪄 (`auto_best`), la carte de fin le dit, la
+    liste des niveaux montre une baguette. Chemins ouverts aux deux : finir les grilles, ouvrir Expert et
+    Lucifer par la campagne, la patine, les insignes « grilles gagnées », la série et le Collier du défi, la
+    réserve libre. Chemins à la main seulement : les étoiles (Sentier et ses déblocages), les médailles d'or (y
+    compris celles du défi), les tampons du Carnet, les insignes de maîtrise ; croix automatiques coupées au
+    Chrono, à l'Épreuve, à la Porte et en Lucifer.
+  - Corrigé après la relecture finale : un joueur de la v0.1.1 garde l'accès à Lucifer ; « Recommencer »
+    n'efface plus la grille en cours d'une autre ; au défi, le rideau cache aussi les marques de l'indice et un
+    recommencement les efface ; le pas de temps n'est jamais négatif (heure reculée) ; un code fabriqué avec un
+    crochet ouvert ne gèle plus le jeu ; deux textes qui débordaient (irlandais sur la carte de fin, compteur
+    d'erreurs des grilles « Deux par ligne ») ; le service worker ne met plus en cache une page d'erreur.
+- **À faire plus tard** : le chemin de sauvegarde Android est écrit en dur (`/data/data/…`), sans doute faux
+  pour un second utilisateur ou un profil professionnel ; sur iPhone (web sans écran d'accueil), Safari efface
+  le stockage après 7 jours sans visite (`navigator.storage.persist()`, rappeler le code de secours).
 - **Pas vérifié** : le partage sur le web (feuille de partage et repli presse-papiers, surtout sur iPhone), les
   sons des nouveaux timbres (Atelier, Flotte, Jardin), WhatsApp en vrai, le code de secours sur le web
   (`window.prompt`) et sur iPhone, le collage d'un texte avec émoji sur Android (le chemin UTF-16 est vérifié
@@ -207,7 +228,15 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (29/11/2026, 23 h)
+## Où reprendre (29/11/2026, 23 h 45)
+
+- **v1.0.0 prête, commitée en local, pas poussée** (pousser `main` publie le web) : tutoriel refait, croix
+  automatiques à part, corrections de la relecture finale, version 1.0.0 dans `Cargo.toml`. Testé sur
+  l'émulateur (les 9 écrans du tutoriel en anglais, l'écran 2 en français, une victoire 🪄, la liste des
+  niveaux). Reste : la relecture du diff (lancée) et ses corrections, puis push, test de l'APK du CI par-dessus
+  la v0.4.0, tag `v1.0.0`, vérification de la Release (aapt2, apksigner) et du web, compte rendu, état.
+- **Rogue-like** : les deux propositions sont dans `docs/idees/roguelike/` (A et B, à l'aveugle) ; le juge
+  écrit `docs/idees/roguelike/verdict.md` (lancé, à relire puis commiter).
 
 - **v0.4.0 publiée et vérifiée** (tag `v0.4.0`, commit `eee75be`) : APK de la Release (versionName 0.4.0,
   versionCode 15, signature `88:59:…:E3:01`), installée par-dessus la v0.3.0 sur l'émulateur avec la

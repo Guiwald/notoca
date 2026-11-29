@@ -16,8 +16,11 @@ self.addEventListener("fetch", (e) => {
     if (e.request.method !== "GET") return;
     e.respondWith(
         fetch(e.request).then((r) => {
-            const copy = r.clone();
-            caches.open(CACHE).then((c) => c.put(e.request, copy));
+            // On ne garde que les vraies réponses du site (pas un 404, ni la page d'un portail Wi-Fi).
+            if (r.ok && r.type === "basic") {
+                const copy = r.clone();
+                caches.open(CACHE).then((c) => c.put(e.request, copy));
+            }
             return r;
         }).catch(() => caches.match(e.request, { ignoreSearch: true }))
     );

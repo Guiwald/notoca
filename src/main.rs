@@ -275,7 +275,7 @@ async fn main() {
             last_mouse_y = None;
         }
         let inp = Input { pos: mouse, pressed, down, released: is_mouse_button_released(MouseButton::Left), press_pos, scroll };
-        t += get_frame_time();
+        t += get_frame_time().clamp(0.0, 0.1);
 
         let u = current_look(&ctx);
         let next = match &mut screen {
@@ -294,8 +294,13 @@ async fn main() {
                     PlayAction::Book => Some(Screen::Book { page: 0 }),
                     PlayAction::Replay => match p.kind {
                         PlayKind::Campaign(s, i) => {
-                            if let Some((m, _, l)) = p.kind.resume_key() {
-                                ctx.save.set_resume(m, l as u32, None);
+                            // N'efface que la grille en cours si c'est bien celle-ci (une autre grille commencée
+                            // ailleurs reste à reprendre).
+                            if let Some((m, sk, l)) = p.kind.resume_key() {
+                                let mine = ctx.save.resume_of(m, l as u32).map_or(false, |r| r.mode == p.kind.mode() && r.skill as usize == sk.index() && r.level as usize == l);
+                                if mine {
+                                    ctx.save.set_resume(m, l as u32, None);
+                                }
                             }
                             Some(start_level(&mut ctx, s, i))
                         }
@@ -397,7 +402,7 @@ async fn main() {
         }
         // Message court.
         if let Some((msg, age)) = &mut ctx.toast {
-            *age += get_frame_time();
+            *age += get_frame_time().clamp(0.0, 0.1);
             let a = (1.0 - (*age - 2.2).max(0.0) / 0.4).clamp(0.0, 1.0);
             let f = &ctx.fonts.main;
             let size = fit_size(f, msg, 28.0, V_W - 120.0);
@@ -611,8 +616,9 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         let r = Rect::new(x0 + (k % 5) as f32 * (cell + gap), y0 + (k / 5) as f32 * (cell + gap + 26.0), cell, cell);
         let open = ctx.save.level_open(skill, i);
         let st = ctx.save.level_stars(skill, i);
-        let col = if !open { shade(u.panel, 0.85) } else if st > 0 { u.panel } else { u.accent };
-        let ink = if !open { alpha(u.ink, 0.35) } else if st > 0 { u.ink } else { u.on_accent };
+        let done = ctx.save.level_done(skill, i);
+        let col = if !open { shade(u.panel, 0.85) } else if done { u.panel } else { u.accent };
+        let ink = if !open { alpha(u.ink, 0.35) } else if done { u.ink } else { u.on_accent };
         let p = open && ui::pressed_on(inp, r);
         button_face(r, col, p, 26.0);
         let dy = button_content_dy(p);
@@ -636,9 +642,14 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         if open && medal > 0 {
             icon_medal(vec2(r.right() - 16.0, r.y + 22.0), 13.0, medal);
         }
-        for s in 0..3 {
-            let c = vec2(r.center().x + (s as f32 - 1.0) * 30.0, r.bottom() + 16.0);
-            icon_star(c, 12.0, if (s as u8) < st { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
+        if st == 0 && done {
+            // Finie seulement avec les croix automatiques : la baguette, pas d'étoiles.
+            icon_wand(vec2(r.center().x, r.bottom() + 16.0), 13.0, alpha(u.ink, 0.6));
+        } else {
+            for s in 0..3 {
+                let c = vec2(r.center().x + (s as f32 - 1.0) * 30.0, r.bottom() + 16.0);
+                icon_star(c, 12.0, if (s as u8) < st { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
+            }
         }
         if open && ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
@@ -783,7 +794,12 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
             choice_row(ctx, inp, u, y, tr(ctx.lang, label), tr(ctx.lang, T::PatternsDesc), level)
         } else {
-            toggle_row(ctx, inp, u, y, tr(ctx.lang, label), desc.map(|d| tr(ctx.lang, d)), on)
+            let hit = toggle_row(ctx, inp, u, y, tr(ctx.lang, label), desc.map(|d| tr(ctx.lang, d)), on);
+            if id == 1 {
+                // Croix automatiques : la baguette 🪄 dit qu'elles ont leurs records à part, sans étoiles.
+                icon_wand(vec2(V_W - 200.0, y + 52.0), 16.0, alpha(u.ink, 0.7));
+            }
+            hit
         };
         if hit && inp.pos.y > 150.0 {
             let s = &mut ctx.save;
@@ -951,7 +967,7 @@ fn trial_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Unive
     text_c(f, tr(ctx.lang, T::Trial), V_W * 0.5, card.y + 220.0, 54.0, u.ink);
     text_wrap_c(f, tr(ctx.lang, T::TrialDesc), V_W * 0.5, card.y + 280.0, 32.0, card.w - 80.0, alpha(u.ink, 0.8));
     // Ce qui ouvre aussi Expert : les trois premiers chapitres de Difficile.
-    let done = (0..save::EXPERT_AFTER).filter(|&i| ctx.save.level_stars(Skill::Hard, i) > 0).count();
+    let done = (0..save::EXPERT_AFTER).filter(|&i| ctx.save.level_done(Skill::Hard, i)).count();
     let prog = format!("{} · {} / {}", tr(ctx.lang, T::Hard), done, save::EXPERT_AFTER);
     text_c(f, &prog, V_W * 0.5, card.y + 470.0, 28.0, alpha(u.ink, 0.55));
     let go = Rect::new(card.x + 60.0, card.bottom() - 140.0, card.w - 120.0, 104.0);
@@ -977,7 +993,7 @@ fn gate_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univer
     text_c(f, tr(ctx.lang, T::Gate), V_W * 0.5, card.y + 220.0, 54.0, ink);
     text_wrap_c(f, tr(ctx.lang, T::GateDesc), V_W * 0.5, card.y + 280.0, 30.0, card.w - 80.0, alpha(ink, 0.85));
     // Ce qui ouvre aussi Lucifer : les deux premiers chapitres d'Expert.
-    let done = (0..save::LUCIFER_AFTER).filter(|&i| ctx.save.level_stars(Skill::Expert, i) > 0).count();
+    let done = (0..save::LUCIFER_AFTER).filter(|&i| ctx.save.level_done(Skill::Expert, i)).count();
     let prog = format!("{} · {} / {}", tr(ctx.lang, T::Expert), done, save::LUCIFER_AFTER);
     text_c(f, &prog, V_W * 0.5, card.y + 520.0, 28.0, alpha(ink, 0.55));
     let go = Rect::new(card.x + 60.0, card.bottom() - 140.0, card.w - 120.0, 100.0);
