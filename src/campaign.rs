@@ -80,12 +80,54 @@ pub struct Spec {
     pub max_tech: Tech,
     pub score_lo: u32,
     pub score_hi: u32,
-    /// Au moins tant d'emplois de `max_tech` (Lucifer : plusieurs impasses).
+    /// Au moins tant d'emplois de `max_tech` (leçon : 2 ; Lucifer : plusieurs impasses).
     pub min_uses_of_max: u32,
+    /// Grille « carte postale » : parmi les candidates, la plus symétrique.
+    pub postcard: bool,
 }
 
-/// Interpolation d'une fenêtre de score à l'intérieur d'un chapitre, avec la dent de scie : le 5e niveau
-/// de chaque série de 5 est un pic, le suivant une respiration.
+/// Un chapitre de 10 grilles : tailles (petite, grande), technique introduite (s'il y en a une), technique
+/// la plus fine permise, fenêtre de score.
+struct Chapter {
+    sizes: (usize, usize),
+    intro: Option<Tech>,
+    ceiling: Tech,
+    /// Technique la plus fine des chapitres précédents (pour les respirations).
+    before: Tech,
+    lo: u32,
+    hi: u32,
+}
+
+fn chapters(skill: Skill) -> [Chapter; 5] {
+    use Tech::*;
+    let c = |sizes, intro, ceiling, before, lo, hi| Chapter { sizes, intro, ceiling, before, lo, hi };
+    match skill {
+        Skill::Easy => [
+            c((5, 5), None, LastCells, LastCells, 5, 12),
+            c((5, 6), Some(Confined), Confined, LastCells, 10, 22),
+            c((6, 6), None, Confined, Confined, 15, 30),
+            c((6, 7), Some(Squeeze), Squeeze, Confined, 22, 40),
+            c((7, 7), None, Squeeze, Squeeze, 30, 50),
+        ],
+        Skill::Medium => [
+            c((7, 7), None, Squeeze, Squeeze, 20, 40),
+            c((7, 8), Some(Pair), Pair, Squeeze, 30, 55),
+            c((8, 8), None, Pair, Pair, 40, 65),
+            c((8, 9), None, Pair, Pair, 50, 80),
+            c((9, 9), None, Pair, Pair, 60, 90),
+        ],
+        _ => [
+            c((8, 8), Some(Triple), Triple, Pair, 45, 75),
+            c((9, 9), None, Triple, Triple, 60, 95),
+            c((9, 10), None, Triple, Triple, 75, 110),
+            c((10, 10), Some(Quad), Quad, Triple, 90, 125),
+            c((10, 10), None, Quad, Quad, 100, 140),
+        ],
+    }
+}
+
+/// Interpolation d'une fenêtre de score (Expert, Lucifer), avec une dent de scie : le 5e niveau de chaque
+/// série de 5 est un pic, le suivant une respiration.
 fn window(i: usize, first: usize, last: usize, lo: (u32, u32), hi: (u32, u32)) -> (u32, u32) {
     let t = if last > first { (i - first) as f32 / (last - first) as f32 } else { 0.0 };
     let lerp = |a: u32, b: u32| a as f32 + (b as f32 - a as f32) * t;
@@ -105,40 +147,69 @@ fn window(i: usize, first: usize, last: usize, lo: (u32, u32), hi: (u32, u32)) -
 }
 
 /// Le cahier des charges du niveau `i` (0 = premier) de la campagne `skill`.
+///
+/// Facile, Moyen et Difficile : 5 chapitres de 10 grilles. Dans un chapitre : 1 leçon (la technique
+/// nouvelle, seule, exigée deux fois, sur la petite taille), 2-3 pratique, 4 respiration, 5 petit pic,
+/// 6-7 montée, 8 pic, 9 respiration, 10 carte postale (la plus symétrique).
 pub fn spec(skill: Skill, i: usize) -> Spec {
     use Tech::*;
-    let s = |n, min_tech, max_tech, (score_lo, score_hi): (u32, u32)| Spec { n, min_tech, max_tech, score_lo, score_hi, min_uses_of_max: 0 };
+    if matches!(skill, Skill::Easy | Skill::Medium | Skill::Hard) {
+        let ch = &chapters(skill)[(i / 10).min(4)];
+        let j = i % 10;
+        let span = (ch.hi - ch.lo) as f32;
+        let w = |a: f32, b: f32| ((ch.lo as f32 + span * a).round() as u32, (ch.lo as f32 + span * b).round().max(ch.lo as f32 + span * a + 1.0) as u32);
+        let n = if j < 5 { ch.sizes.0 } else { ch.sizes.1 };
+        let floor = if ch.ceiling >= LastCells { LastCells } else { ch.ceiling };
+        let base = Spec { n, min_tech: floor, max_tech: ch.ceiling, score_lo: ch.lo, score_hi: ch.hi, min_uses_of_max: 0, postcard: false };
+        let (lo, hi) = match j {
+            0 => w(0.0, 0.35),
+            1 | 2 => w(0.1, 0.5),
+            3 | 8 => {
+                let (a, b) = w(0.0, 0.3);
+                ((a as f32 * 0.8) as u32, b)
+            }
+            4 => w(0.5, 0.8),
+            5 | 6 => w(0.4, 0.85),
+            7 => {
+                let (a, _) = w(0.75, 1.0);
+                (a, (ch.hi as f32 * 1.1) as u32)
+            }
+            _ => w(0.3, 0.8),
+        };
+        let mut sp = Spec { score_lo: lo, score_hi: hi, ..base };
+        match (j, ch.intro) {
+            // Leçon : la technique nouvelle exigée deux fois, et rien de plus fin.
+            (0, Some(t)) => {
+                sp.n = ch.sizes.0;
+                sp.min_tech = t;
+                sp.max_tech = t;
+                sp.min_uses_of_max = 2;
+            }
+            // Pratique : la technique nouvelle au moins une fois.
+            (1 | 2, Some(t)) => sp.min_tech = t,
+            // Respirations : rien de plus fin que les chapitres d'avant.
+            (3 | 8, Some(_)) => sp.max_tech = ch.before,
+            (9, _) => sp.postcard = true,
+            _ => {}
+        }
+        if sp.min_tech > sp.max_tech {
+            sp.min_tech = sp.max_tech;
+        }
+        return sp;
+    }
+    let s = |n, min_tech, max_tech, (score_lo, score_hi): (u32, u32)| Spec { n, min_tech, max_tech, score_lo, score_hi, min_uses_of_max: 0, postcard: false };
     match skill {
-        Skill::Easy => match i {
-            // Les trois premières : de quoi apprendre les gestes et les règles.
-            0 => s(5, LastCells, Confined, (0, 6)),
-            1 => s(5, LastCells, Confined, (0, 9)),
-            2 => s(5, LastCells, Squeeze, (4, 12)),
-            3..=11 => s(if i < 7 { 5 } else { 6 }, LastCells, Squeeze, window(i, 3, 11, (6, 14), (10, 22))),
-            12..=29 => s(6, Confined, Squeeze, window(i, 12, 29, (10, 22), (16, 32))),
-            _ => s(7, Confined, Squeeze, window(i, 30, 49, (16, 30), (22, 42))),
-        },
-        Skill::Medium => match i {
-            0..=14 => s(7, Squeeze, Pair, window(i, 0, 14, (22, 40), (30, 55))),
-            15..=34 => s(8, Squeeze, Pair, window(i, 15, 34, (30, 55), (40, 75))),
-            _ => s(9, Squeeze, Pair, window(i, 35, 49, (40, 70), (50, 95))),
-        },
-        Skill::Hard => match i {
-            0..=14 => s(8, Pair, Triple, window(i, 0, 14, (50, 90), (60, 120))),
-            15..=34 => s(9, Pair, Quad, window(i, 15, 34, (60, 110), (80, 150))),
-            _ => s(10, Pair, Quad, window(i, 35, 49, (80, 140), (100, 190))),
-        },
         Skill::Expert => match i {
             0..=24 => s(10, Triple, Contradiction, window(i, 0, 24, (110, 170), (140, 220))),
             _ => s(11, Triple, Contradiction, window(i, 25, 49, (130, 200), (170, 280))),
         },
-        Skill::Lucifer => Spec { min_uses_of_max: 2 + (i as u32) / 10, ..s(11, Contradiction, Contradiction, window(i, 0, 29, (170, 260), (240, 400))) },
+        _ => Spec { min_uses_of_max: 2 + (i as u32) / 10, ..s(11, Contradiction, Contradiction, window(i, 0, 29, (170, 260), (240, 400))) },
     }
 }
 
 /// Version des niveaux de chaque campagne : à augmenter quand on régénère une campagne (la progression
 /// enregistrée de cette campagne repart alors de zéro).
-pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [1, 1, 1, 1, 1];
+pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [2, 2, 2, 1, 1];
 
 /// Les niveaux d'une campagne, embarqués dans le jeu.
 pub fn load(skill: Skill) -> Vec<Level> {

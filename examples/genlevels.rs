@@ -33,10 +33,53 @@ fn miss(s: &campaign::Spec, gr: &Grade) -> u32 {
     d + s.score_lo.saturating_sub(gr.score) + gr.score.saturating_sub(s.score_hi)
 }
 
+/// Symétrie du dessin des régions : la part des frontières qui se retrouvent dans l'image par la meilleure
+/// des symétries (miroirs, demi-tour, transposition).
+fn symmetry(l: &Level) -> f32 {
+    let n = l.p.n as usize;
+    let reg = l.p.region_ids();
+    let border = |r: usize, c: usize, horiz: bool| -> bool {
+        if horiz { reg[r * n + c] != reg[r * n + c + 1] } else { reg[r * n + c] != reg[(r + 1) * n + c] }
+    };
+    let maps: [fn(usize, usize, usize) -> (usize, usize); 4] = [
+        |r, c, n| (r, n - 1 - c),
+        |r, c, n| (n - 1 - r, c),
+        |r, c, n| (n - 1 - r, n - 1 - c),
+        |r, c, _| (c, r),
+    ];
+    let mut best = 0.0f32;
+    for (k, m) in maps.iter().enumerate() {
+        let (mut same, mut total) = (0, 0);
+        for r in 0..n {
+            for c in 0..n {
+                // Frontière à droite de (r, c) et en dessous de (r, c), comparées à leurs images.
+                for horiz in [true, false] {
+                    if (horiz && c + 1 >= n) || (!horiz && r + 1 >= n) {
+                        continue;
+                    }
+                    let (r2, c2) = if horiz { (r, c + 1) } else { (r + 1, c) };
+                    let (a, b) = (m(r, c, n), m(r2, c2, n));
+                    let img = reg[a.0 * n + a.1] != reg[b.0 * n + b.1];
+                    total += 1;
+                    if img == border(r, c, horiz) {
+                        same += 1;
+                    }
+                }
+            }
+        }
+        let _ = k;
+        best = best.max(same as f32 / total.max(1) as f32);
+    }
+    best
+}
+
 fn make(skill: Skill, i: usize) -> (Level, bool) {
     let s = campaign::spec(skill, i);
     let mut rng = Rng::new(0x5EED_0000 + 1_000_003 * skill.index() as u64 + 7919 * i as u64);
     let mut best: Option<(u32, Level)> = None;
+    // Carte postale : on garde la plus symétrique de plusieurs candidates qui conviennent.
+    let mut postcard: Option<(f32, Level)> = None;
+    let mut found = 0;
     for attempt in 0..4000 {
         // Premières grilles faciles : régions de tailles proches, plus lisibles.
         let spread = if skill == Skill::Easy && i < 12 { rng.f32() * 0.25 } else { rng.f32() };
@@ -48,12 +91,26 @@ fn make(skill: Skill, i: usize) -> (Level, bool) {
         };
         let lvl = Level { p, score: gr.score, hardest: gr.hardest.map_or(0, |t| t.index() as u8) };
         if fits(&s, &gr) {
-            return (lvl, true);
+            if !s.postcard {
+                return (lvl, true);
+            }
+            let sym = symmetry(&lvl);
+            if postcard.as_ref().map_or(true, |(b, _)| sym > *b) {
+                postcard = Some((sym, lvl));
+            }
+            found += 1;
+            if found >= 40 || attempt > 3000 {
+                return (postcard.unwrap().1, true);
+            }
+            continue;
         }
         let m = miss(&s, &gr);
         if best.as_ref().map_or(true, |(bm, _)| m < *bm) {
             best = Some((m, lvl));
         }
+    }
+    if let Some((_, l)) = postcard {
+        return (l, true);
     }
     (best.expect("aucune grille").1, false)
 }

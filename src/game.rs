@@ -55,6 +55,7 @@ pub struct Board {
     pub errors: u32,
     pub hints: u32,
     undo: Vec<Snap>,
+    redo: Vec<Snap>,
     /// Croix posées pendant le glissé en cours (une seule entrée d'annulation par glissé).
     drag_open: bool,
 }
@@ -74,6 +75,7 @@ impl Board {
             errors: 0,
             hints: 0,
             undo: Vec::new(),
+            redo: Vec::new(),
             drag_open: false,
         }
     }
@@ -94,14 +96,42 @@ impl Board {
         !self.undo.is_empty()
     }
 
+    fn restore(&mut self, s: Snap) {
+        self.stars = s.stars;
+        self.crosses = s.crosses;
+        self.auto = s.auto;
+    }
+
+    /// Mémorise l'état avant un geste (qui efface ce qu'on pouvait refaire).
+    fn remember(&mut self) {
+        self.undo.push(self.snap());
+        self.redo.clear();
+    }
+
     /// Annule le dernier geste. Les erreurs et les cases refusées restent : elles sont payées.
     pub fn undo(&mut self) -> bool {
         self.drag_open = false;
         match self.undo.pop() {
             Some(s) => {
-                self.stars = s.stars;
-                self.crosses = s.crosses;
-                self.auto = s.auto;
+                self.redo.push(self.snap());
+                self.restore(s);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Refait le dernier geste annulé.
+    pub fn redo(&mut self) -> bool {
+        self.drag_open = false;
+        match self.redo.pop() {
+            Some(s) => {
+                self.undo.push(self.snap());
+                self.restore(s);
                 true
             }
             None => false,
@@ -139,7 +169,7 @@ impl Board {
             return Tap::Nothing;
         }
         if !self.is_cross(i) {
-            self.undo.push(self.snap());
+            self.remember();
             self.crosses |= bit(i);
             return Tap::Crossed;
         }
@@ -150,7 +180,7 @@ impl Board {
             self.auto &= !bit(i);
             return Tap::Wrong;
         }
-        self.undo.push(self.snap());
+        self.remember();
         self.crosses &= !bit(i);
         self.auto &= !bit(i);
         self.stars |= bit(i);
@@ -176,7 +206,7 @@ impl Board {
             return false;
         }
         if !self.drag_open {
-            self.undo.push(self.snap());
+            self.remember();
             self.drag_open = true;
         }
         if erase {
@@ -195,7 +225,7 @@ impl Board {
 
     /// Recommencer la grille (les erreurs déjà faites restent comptées par l'appelant s'il le veut).
     pub fn clear(&mut self) {
-        self.undo.push(self.snap());
+        self.remember();
         self.stars = 0;
         self.crosses = 0;
         self.auto = 0;
@@ -285,6 +315,10 @@ mod tests {
         assert_eq!(b.crosses, bit(0) | bit(1));
         assert!(b.undo());
         assert_eq!(b.crosses, 0);
+        assert!(b.redo());
+        assert_eq!(b.crosses, bit(0) | bit(1));
+        b.tap(5);
+        assert!(!b.can_redo());
     }
 
     #[test]

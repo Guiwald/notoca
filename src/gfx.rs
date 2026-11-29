@@ -547,3 +547,27 @@ pub fn icon_arrow(c: Vec2, s: f32, col: Color, left: bool) {
     draw_line(c.x - d * s * 0.4, c.y - s * 0.7, c.x + d * s * 0.35, c.y, s * 0.3, col);
     draw_line(c.x + d * s * 0.35, c.y, c.x - d * s * 0.4, c.y + s * 0.7, s * 0.3, col);
 }
+
+/// Flèche courbe (annuler : `dir = -1`, refaire : `dir = 1`), de taille `s` (rayon environ).
+pub fn icon_turn(c: Vec2, s: f32, col: Color, dir: f32) {
+    let th = s * 0.26;
+    let r = s * 0.72;
+    let center = vec2(c.x, c.y + s * 0.25);
+    let n = 16;
+    // Arc du haut, de 200° à 340° (vu à l'écran), parcouru dans le sens de la flèche.
+    let a0 = std::f32::consts::PI * 1.08;
+    let a1 = std::f32::consts::PI * 1.92;
+    for i in 0..n {
+        let t0 = a0 + (a1 - a0) * i as f32 / n as f32;
+        let t1 = a0 + (a1 - a0) * (i + 1) as f32 / n as f32;
+        let p0 = center + vec2(dir * -t0.cos(), t0.sin()) * r;
+        let p1 = center + vec2(dir * -t1.cos(), t1.sin()) * r;
+        draw_line(p0.x, p0.y, p1.x, p1.y, th, col);
+    }
+    // Pointe au bout de l'arc.
+    let end = center + vec2(dir * -a1.cos(), a1.sin()) * r;
+    let tangent = vec2(dir * 1.0, 0.35).normalize();
+    let normal = vec2(-tangent.y, tangent.x);
+    let tip = end + tangent * s * 0.42;
+    draw_triangle(tip, end + normal * s * 0.36 - tangent * s * 0.05, end - normal * s * 0.36 - tangent * s * 0.05, col);
+}

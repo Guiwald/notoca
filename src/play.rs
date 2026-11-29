@@ -29,6 +29,10 @@ pub enum PlayAction {
 
 struct Drag {
     start: usize,
+    /// Instant de l'appui.
+    t0: f32,
+    /// Geste annulé (la loupe a quitté sa case).
+    cancelled: bool,
     erase: bool,
     moved: bool,
     last: usize,
@@ -86,6 +90,10 @@ pub struct Play {
     refusal: Option<Refusal>,
     drag: Option<Drag>,
     hint: Option<(Hint, f32)>,
+    /// Étape de l'indice affiché : 1 la zone et le nom, 2 la phrase, 3 les marques qui en découlent.
+    hint_stage: u8,
+    /// Loupe : active pendant l'appui en cours (grandes grilles).
+    loupe: bool,
     paused: bool,
     outcome: Option<Outcome>,
     particles: Vec<Particle>,
@@ -127,6 +135,8 @@ impl Play {
             refusal: None,
             drag: None,
             hint: None,
+            hint_stage: 0,
+            loupe: false,
             paused: false,
             outcome: None,
             particles: Vec::new(),
@@ -188,6 +198,7 @@ impl Play {
                 if conflict.is_none() && self.hints_free {
                     if let Some(h) = self.board.take_hint() {
                         self.hint = Some((h, self.t));
+                        self.hint_stage = 1;
                         return;
                     }
                 }
@@ -338,37 +349,51 @@ impl Play {
             self.paused = true;
             return PlayAction::None;
         }
-        // Outils du bas.
+        // Outils du bas : Annuler, Refaire, Indice.
         let tools = self.tool_rects();
         if ui::clicked(inp, tools[0]) && self.board.can_undo() {
             ctx.audio.play(Sfx::Click);
             self.board.undo();
             self.hint = None;
         }
-        if self.hints_allowed && ui::clicked(inp, tools[1]) {
-            ctx.audio.play(Sfx::Hint);
-            let h = self.board.take_hint();
-            if let Some(h) = h {
-                self.hint = Some((h, self.t));
-            }
-        }
-        if ui::clicked(inp, tools[2]) {
+        if ui::clicked(inp, tools[1]) && self.board.can_redo() {
             ctx.audio.play(Sfx::Click);
-            self.board.clear();
+            self.board.redo();
             self.hint = None;
+        }
+        if self.hints_allowed && ui::clicked(inp, tools[2]) {
+            ctx.audio.play(Sfx::Hint);
+            if self.hint.is_some() && self.hint_stage < 3 {
+                // Le même indice, une étape plus loin : il ne coûte rien de plus.
+                self.hint_stage += 1;
+            } else if let Some(h) = self.board.take_hint() {
+                self.hint = Some((h, self.t));
+                self.hint_stage = 1;
+            }
         }
 
         // Gestes sur le plateau.
         if inp.pressed {
             if let Some(i) = self.cell_at(inp.pos) {
-                self.drag = Some(Drag { start: i, erase: self.board.is_cross(i), moved: false, last: i, count: 0 });
+                self.drag = Some(Drag { start: i, t0: self.t, cancelled: false, erase: self.board.is_cross(i), moved: false, last: i, count: 0 });
+                self.loupe = false;
             }
         }
+        let big = self.board.n() >= 10;
         if inp.down {
-            if let Some(i) = self.cell_at(inp.pos) {
-                let mut sound = None;
-                if let Some(d) = &mut self.drag {
-                    if i != d.last {
+            let here = self.cell_at(inp.pos);
+            let mut sound = None;
+            if let Some(d) = &mut self.drag {
+                if self.loupe {
+                    // Loupe : quitter la case annule le geste.
+                    if here != Some(d.start) {
+                        d.cancelled = true;
+                        self.loupe = false;
+                    }
+                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.15 {
+                    self.loupe = true;
+                } else if let Some(i) = here {
+                    if i != d.last && !d.cancelled {
                         if !d.moved {
                             d.moved = true;
                             if self.board.paint(d.start, d.erase) {
@@ -383,17 +408,18 @@ impl Play {
                         d.last = i;
                     }
                 }
-                if let Some(step) = sound {
-                    ctx.audio.tick(step - 1);
-                    self.hint = None;
-                }
+            }
+            if let Some(step) = sound {
+                ctx.audio.tick(step - 1);
+                self.hint = None;
             }
         }
         if inp.released {
+            self.loupe = false;
             if let Some(d) = self.drag.take() {
                 if d.moved {
                     self.board.end_drag();
-                } else if self.cell_at(inp.pos) == Some(d.start) {
+                } else if !d.cancelled && self.cell_at(inp.pos) == Some(d.start) {
                     self.handle_tap(d.start, ctx);
                 }
             }
@@ -457,6 +483,9 @@ impl Play {
         self.draw_hint_text(ctx, u);
         if self.tuto && self.outcome.is_none() {
             self.draw_tuto(ctx, u);
+        }
+        if self.loupe {
+            self.draw_loupe(ctx, u, inp, view);
         }
         for p in &self.particles {
             let a = (p.life * 2.0).min(1.0);
@@ -539,10 +568,6 @@ impl Play {
                 // Hors de l'indice : couleur éteinte (grisée et un peu plus sombre).
                 let l = 0.3 * col.r + 0.59 * col.g + 0.11 * col.b;
                 col = shade(mix(col, Color::new(l, l, l, 1.0), 0.75), 0.88);
-            }
-            // Région qui a sa pièce : plus claire, elle s'efface un peu.
-            if g.regions[reg] & self.board.stars != 0 {
-                col = shade(col, 1.18);
             }
             draw_rectangle(x, y, s + 0.5, s + 0.5, col);
             // Éclair quand la région, la ligne ou la colonne reçoit sa pièce.
@@ -685,32 +710,93 @@ impl Play {
                 univers::draw_cross(u, c, s, self.board.auto & bit(i) != 0, false);
             }
         }
+        // Indice, 3e étape : les marques qui découlent du raisonnement.
+        if self.hint_stage >= 3 {
+            if let Some((Hint::Step(st), _)) = &self.hint {
+                for i in cells(st.crosses & !self.board.crosses) {
+                    univers::draw_cross(u, self.cell_center(i), s, true, false);
+                }
+                for i in cells(st.stars) {
+                    let c = self.cell_center(i);
+                    draw_circle_lines(c.x, c.y, s * 0.3, 4.0, alpha(u.accent, 0.5 + 0.5 * pulse));
+                }
+            }
+        }
+    }
+
+    /// Loupe : les 3×3 cases autour du doigt, agrandies, au-dessus du doigt.
+    fn draw_loupe(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect) {
+        let Some(d) = &self.drag else { return };
+        let n = self.board.n();
+        let g = &self.board.g;
+        let cs = 70.0;
+        let size = cs * 3.0;
+        let mut x0 = inp.pos.x - size * 0.5;
+        let mut y0 = inp.pos.y - size - 90.0;
+        x0 = x0.clamp(view.x + 8.0, view.right() - size - 8.0);
+        if y0 < view.y + 8.0 {
+            y0 = inp.pos.y + 90.0;
+        }
+        rrect(x0 - 10.0, y0 - 6.0, size + 20.0, size + 20.0, 22.0, Color::new(0.0, 0.0, 0.1, 0.22));
+        rrect(x0 - 10.0, y0 - 10.0, size + 20.0, size + 20.0, 22.0, u.border);
+        let (r0, c0) = ((d.start / n) as i32, (d.start % n) as i32);
+        for dr in -1..=1 {
+            for dc in -1..=1 {
+                let (rr, cc) = (r0 + dr, c0 + dc);
+                let (x, y) = (x0 + (dc + 1) as f32 * cs, y0 + (dr + 1) as f32 * cs);
+                if rr < 0 || cc < 0 || rr >= n as i32 || cc >= n as i32 {
+                    draw_rectangle(x, y, cs, cs, shade(u.border, 1.3));
+                    continue;
+                }
+                let i = rr as usize * n + cc as usize;
+                let ci = self.colors[g.region_of[i] as usize];
+                draw_rectangle(x, y, cs + 0.5, cs + 0.5, u.regions[ci]);
+                univers::draw_pattern(ci, x, y, cs, u.border, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
+                let c = vec2(x + cs * 0.5, y + cs * 0.5);
+                if self.board.is_star(i) {
+                    univers::draw_piece(u, c, cs, 1.0, self.t + i as f32);
+                } else if self.board.is_wrong(i) {
+                    univers::draw_cross(u, c, cs, false, true);
+                } else if self.board.is_cross(i) {
+                    univers::draw_cross(u, c, cs, self.board.auto & bit(i) != 0, false);
+                }
+                // Frontières de régions dans la loupe.
+                let th = 4.0;
+                if cc + 1 < n as i32 && dc < 1 && g.region_of[i] != g.region_of[i + 1] {
+                    draw_line(x + cs, y, x + cs, y + cs, th, u.border);
+                }
+                if rr + 1 < n as i32 && dr < 1 && g.region_of[i] != g.region_of[i + n] {
+                    draw_line(x, y + cs, x + cs, y + cs, th, u.border);
+                }
+            }
+        }
+        draw_rectangle_lines(x0 + cs + 2.0, y0 + cs + 2.0, cs - 4.0, cs - 4.0, 5.0, u.accent);
     }
 
     fn draw_tools(&self, ctx: &Ctx, u: &Universe, inp: &Input) {
         let f = &ctx.fonts.main;
         let tools = self.tool_rects();
-        let labels = [T::Undo, T::Hint, T::Restart];
+        let labels = [T::Undo, T::Redo, T::Hint];
         for (k, r) in tools.iter().enumerate() {
             let enabled = match k {
                 0 => self.board.can_undo(),
-                1 => self.hints_allowed,
-                _ => true,
+                1 => self.board.can_redo(),
+                _ => self.hints_allowed,
             };
             let col = if enabled { u.panel } else { shade(u.panel, 0.88) };
-            let pressed = enabled && inp.down && r.contains(inp.pos) && self.outcome.is_none() && !self.paused;
+            let pressed = enabled && ui::pressed_on(inp, *r) && self.outcome.is_none() && !self.paused;
             button_face(*r, col, pressed, 26.0);
             let dy = button_content_dy(pressed);
-            let ic = vec2(r.center().x, r.y + 30.0 + dy);
+            let ic = vec2(r.center().x, r.y + 32.0 + dy);
             let ink = if enabled { u.ink } else { alpha(u.ink, 0.3) };
             match k {
-                0 => icon_undo(ic, 18.0, ink, 5.0),
-                1 => icon_bulb(ic, 18.0, ink),
-                _ => icon_restart(ic, 18.0, ink, 5.0),
+                0 => icon_turn(ic, 20.0, ink, -1.0),
+                1 => icon_turn(ic, 20.0, ink, 1.0),
+                _ => icon_bulb(ic, 18.0, ink),
             }
             let label = tr(ctx.lang, labels[k]);
-            text_c(f, label, r.center().x, r.y + 66.0 + dy, fit_size(f, label, 28.0, r.w - 16.0), ink);
-            if k == 1 && self.hints_allowed {
+            text_c(f, label, r.center().x, r.y + 68.0 + dy, fit_size(f, label, 28.0, r.w - 16.0), ink);
+            if k == 2 && self.hints_allowed {
                 let sub = tr(ctx.lang, if self.hints_free { T::HintFree } else { T::HintCost });
                 text_c(f, sub, r.center().x, r.bottom() + 22.0, fit_size(f, sub, 20.0, r.w + 30.0), alpha(u.ink, 0.55));
             }
@@ -766,12 +852,39 @@ impl Play {
         Some(s)
     }
 
+    /// Nom de la technique de l'indice affiché.
+    fn hint_title(&self) -> Option<T> {
+        let (h, _) = self.hint.as_ref()?;
+        Some(match h {
+            Hint::BadCross(_) => T::TechBadCross,
+            Hint::Step(st) => [
+                T::TechNeighbors,
+                T::TechComplete,
+                T::TechLastCells,
+                T::TechConfined,
+                T::TechSqueeze,
+                T::TechPair,
+                T::TechTriple,
+                T::TechQuad,
+                T::TechContradiction,
+            ][st.tech.index()],
+        })
+    }
+
     fn draw_hint_text(&self, ctx: &Ctx, u: &Universe) {
-        if let Some(txt) = self.hint_text(ctx) {
-            let y = board_rect().bottom() + 180.0;
-            let r = Rect::new(24.0, y, V_W - 48.0, 165.0);
-            rrect(r.x, r.y, r.w, r.h, 24.0, alpha(u.panel, 0.94));
-            text_wrap_c(&ctx.fonts.main, &txt, r.center().x, r.y + 14.0, 27.0, r.w - 40.0, u.ink);
+        let Some(title) = self.hint_title() else { return };
+        let f = &ctx.fonts.main;
+        let y = board_rect().bottom() + 180.0;
+        let r = Rect::new(24.0, y, V_W - 48.0, 165.0);
+        rrect(r.x, r.y, r.w, r.h, 24.0, alpha(u.panel, 0.94));
+        icon_bulb(vec2(r.x + 40.0, r.y + 32.0), 14.0, u.accent);
+        draw_text_left(f, tr(ctx.lang, title), r.x + 66.0, r.y + 32.0, 30.0, u.accent);
+        if self.hint_stage >= 2 {
+            if let Some(txt) = self.hint_text(ctx) {
+                text_wrap_c(f, &txt, r.center().x, r.y + 56.0, 24.0, r.w - 40.0, u.ink);
+            }
+        } else {
+            text_wrap_c(f, tr(ctx.lang, T::HintMore), r.center().x, r.y + 70.0, 24.0, r.w - 40.0, alpha(u.ink, 0.6));
         }
     }
 
