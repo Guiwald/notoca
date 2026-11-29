@@ -231,13 +231,25 @@ impl Board {
         self.auto = 0;
     }
 
-    /// L'indice du moment (ne le compte pas : voir [`Board::take_hint`]).
+    /// Les cases qu'excluent d'office les pièces posées (voisines, contraintes complètes), qu'elles soient
+    /// barrées ou non.
+    pub fn implied(&self) -> Bits {
+        let mut x = 0;
+        for i in cells(self.stars) {
+            x |= self.excluded_by(i);
+        }
+        x & !self.stars
+    }
+
+    /// L'indice du moment (ne le compte pas : voir [`Board::take_hint`]). Il part de ce que le joueur sait,
+    /// plus ce qu'excluent d'office ses pièces : un indice est toujours une vraie déduction, jamais
+    /// « les voisines sont exclues ».
     pub fn hint(&self) -> Option<Hint> {
         let bad = self.crosses & self.solution;
         if bad != 0 {
             return Some(Hint::BadCross(bad));
         }
-        let st = State { stars: self.stars, crosses: self.crosses | self.wrong };
+        let st = State { stars: self.stars, crosses: self.crosses | self.wrong | self.implied() };
         human::next_step(&self.g, &st, Tech::Contradiction).map(Hint::Step)
     }
 
@@ -347,6 +359,39 @@ mod tests {
         }
         assert!(b.won());
         assert_eq!(b.errors, 0);
+    }
+
+    /// Croix automatiques coupées : après une pièce, l'indice n'est jamais une évidence (voisines,
+    /// contrainte complète), et on peut finir la grille par les indices.
+    #[test]
+    fn hints_skip_the_obvious_without_auto_crosses() {
+        for skill in [Skill::Easy, Skill::Medium, Skill::Hard] {
+            let p = load(skill)[10].p.clone();
+            let mut b = Board::new(&p, false);
+            let mut guard = 0;
+            while !b.won() && guard < 300 {
+                guard += 1;
+                match b.take_hint().expect("indice") {
+                    Hint::BadCross(x) => b.crosses &= !x,
+                    Hint::Step(s) => {
+                        assert!(!matches!(s.tech, Tech::Neighbors | Tech::Complete), "{skill:?} : indice évident {:?}", s.tech);
+                        for i in cells(s.crosses) {
+                            if !b.is_cross(i) {
+                                b.tap(i);
+                            }
+                        }
+                        for i in cells(s.stars) {
+                            if !b.is_cross(i) {
+                                b.tap(i);
+                            }
+                            b.tap(i);
+                        }
+                    }
+                }
+            }
+            assert!(b.won(), "{skill:?}");
+            assert_eq!(b.errors, 0);
+        }
     }
 
     #[test]

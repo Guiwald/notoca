@@ -452,9 +452,10 @@ impl Play {
         }
         if self.hints_allowed && ui::clicked(inp, tools[2]) {
             ctx.audio.play(Sfx::Hint);
-            if self.hint.is_some() && self.hint_stage < 3 {
-                // Le même indice, une étape plus loin : il ne coûte rien de plus.
-                self.hint_stage += 1;
+            if self.hint.is_some() {
+                // Le même indice, une étape plus loin : il ne coûte rien de plus. À la 3e étape, rien de plus
+                // à montrer tant que la grille n'a pas changé.
+                self.hint_stage = (self.hint_stage + 1).min(3);
             } else if let Some(h) = self.board.take_hint() {
                 self.hint = Some((h, self.t));
                 self.hint_stage = 1;
@@ -473,13 +474,11 @@ impl Play {
             let here = self.cell_at(inp.pos);
             let mut sound = None;
             if let Some(d) = &mut self.drag {
-                if self.loupe {
-                    // Loupe : quitter la case annule le geste.
-                    if here != Some(d.start) {
-                        d.cancelled = true;
-                        self.loupe = false;
-                    }
-                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.15 {
+                if self.loupe && here != Some(d.start) {
+                    // La loupe se ferme dès que le doigt quitte sa case : le geste devient un glissé.
+                    self.loupe = false;
+                }
+                if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.3 {
                     self.loupe = true;
                 } else if let Some(i) = here {
                     if i != d.last && !d.cancelled {
@@ -827,7 +826,7 @@ impl Play {
         // Indice, 3e étape : les marques qui découlent du raisonnement.
         if self.hint_stage >= 3 {
             if let Some((Hint::Step(st), _)) = &self.hint {
-                for i in cells(st.crosses & !self.board.crosses) {
+                for i in cells((st.crosses | self.board.implied()) & !self.board.crosses & !self.board.stars) {
                     univers::draw_cross(u, self.cell_center(i), s, true, false);
                 }
                 for i in cells(st.stars) {

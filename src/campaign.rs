@@ -265,6 +265,31 @@ mod tests {
         }
     }
 
+    /// Les campagnes publiées ne changent pas en douce : régénérer une campagne demande d'augmenter sa
+    /// version dans `CAMPAIGN_VERSION` (la progression de cette campagne repart alors de zéro) et de
+    /// mettre à jour son empreinte ici.
+    #[test]
+    fn published_campaigns_are_pinned() {
+        fn fnv(b: &[u8]) -> u64 {
+            b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+        }
+        let pinned: [(Skill, u32, u64); 3] = [
+            (Skill::Easy, 2, 0xf0954a1d9b6c66fe),
+            (Skill::Medium, 2, 0xeea592efe9b1cd2b),
+            (Skill::Hard, 2, 0xff2b50f302340581),
+        ];
+        for (skill, ver, hash) in pinned {
+            let text = match skill {
+                Skill::Easy => include_str!("../assets/levels_easy.json"),
+                Skill::Medium => include_str!("../assets/levels_medium.json"),
+                _ => include_str!("../assets/levels_hard.json"),
+            };
+            if CAMPAIGN_VERSION[skill.index()] == ver {
+                assert_eq!(fnv(text.as_bytes()), hash, "{skill:?} a changé sans nouvelle version");
+            }
+        }
+    }
+
     #[test]
     fn specs_are_sane() {
         for skill in Skill::ALL {
