@@ -28,7 +28,7 @@ pub enum Sfx {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timbre {
     /// 0 : sinus doux, 1 : triangle, 2 : carré feutré, 3 : cloche (FM), 4 : corde pincée boisée
-    /// (Karplus-Strong).
+    /// (Karplus-Strong), 5 : marimba (Atelier), 6 : bip FM (Flotte), 7 : bloc de bois (Jardin).
     pub wave: u8,
     /// Note de base (Hz) de la gamme des pièces.
     pub base: f32,
@@ -184,21 +184,34 @@ fn soft_sq(p: f32) -> f32 {
 }
 
 fn synth_note(t: Timbre, f: f32) -> Vec<f32> {
-    if t.wave == 4 {
-        return synth_pluck(f, t.dur);
+    match t.wave {
+        4 => return synth_pluck(f, t.dur),
+        7 => return synth_wood(f, t.dur),
+        _ => {}
     }
     let dur = t.dur;
     let mut ph = 0.0f32;
     let mut ph_m = 0.0f32;
+    let mut ph2 = 0.0f32;
     (0..n(dur))
         .map(|i| {
             let tt = i as f32 / RATE as f32;
             ph += f / RATE as f32;
             ph_m += f * 3.5 / RATE as f32;
+            ph2 += f * 2.0 / RATE as f32;
             let s = match t.wave {
                 0 => (ph * TAU).sin() + 0.25 * (ph * 2.0 * TAU).sin(),
                 1 => tri(ph),
                 2 => 0.6 * soft_sq(ph),
+                5 => {
+                    // Marimba : fondamental, et partiel × 4 à −12 dB qui s'éteint plus vite.
+                    (ph * TAU).sin() + 0.25 * (ph * 4.0 * TAU).sin() * (-tt * 14.0).exp()
+                }
+                6 => {
+                    // Bip FM : porteuse sinus, modulante au double, indice de 1,5 à 0 en 150 ms.
+                    let idx = 1.5 * (1.0 - tt / 0.15).max(0.0);
+                    (ph * TAU + idx * (ph2 * TAU).sin()).sin()
+                }
                 _ => {
                     // Cloche : modulation de fréquence qui s'éteint.
                     let idx = 2.2 * (-tt * 9.0).exp();
@@ -258,6 +271,36 @@ fn synth_pluck(f: f32, dur: f32) -> Vec<f32> {
         out.push(lp * 0.55 * fade);
     }
     out
+}
+
+/// Bloc de bois (Jardin) : un coup de bruit de 60 ms dans un passe-bande résonant (Q 8) à deux fois la
+/// note, plus la note en sinus, vite éteinte. Pour la note 450 Hz : bande à 900 Hz (verdict §3.4).
+fn synth_wood(f: f32, dur: f32) -> Vec<f32> {
+    let fc = (2.0 * f).min(RATE as f32 * 0.4);
+    let q = 8.0;
+    let w0 = TAU * fc / RATE as f32;
+    let al = w0.sin() / (2.0 * q);
+    let (a0, a1, a2) = (1.0 + al, -2.0 * w0.cos(), 1.0 - al);
+    let (b0, b2) = (al / a0, -al / a0);
+    let (a1, a2) = (a1 / a0, a2 / a0);
+    // Le passe-bande ne garde qu'une part du bruit, proportionnelle à sa largeur : on la compense.
+    let gain = 0.22 / ((fc / q) / (RATE as f32 * 0.5)).sqrt();
+    let mut noise = Noise(4321 + f as u32);
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let mut ph = 0.0f32;
+    (0..n(dur))
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let x = if t < 0.06 { noise.next() * (1.0 - t / 0.06) } else { 0.0 };
+            let y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+            (x2, x1) = (x1, x);
+            (y2, y1) = (y1, y);
+            ph += f / RATE as f32;
+            let body = (ph * TAU).sin() * (-t / 0.035).exp();
+            let fade = if t > dur - 0.01 { ((dur - t) / 0.01).max(0.0) } else { 1.0 };
+            ((y * gain).clamp(-0.6, 0.6) + 0.4 * body) * fade
+        })
+        .collect()
 }
 
 /// Bruit filtré en passe-bande (deux filtres d'un pôle), enveloppe courte.

@@ -112,6 +112,42 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
 - **Progression** (`src/progress.rs`) : tout se recalcule depuis les compteurs (Sentier, patine, récompenses,
   insignes, Carnet) ; les déblocages sont des identifiants texte (`uni:flotte`, `fx:kintsugi`…).
 
+### Versions publiées pendant la v1
+
+- **v0.2.0** (29/11/2026) : Expert et ses deux variantes, Épreuve d'entrée, leçon muette, bouton « maison »
+  en jeu (demande de Guillaume), sauvegarde blindée. Vérifiée : APK (signature, versionName 0.2.0), mise à jour
+  par-dessus la v0.1.1 sur l'émulateur (progression gardée), web (Épreuve, leçon, variante cavalier).
+- **v0.3.0** (29/11/2026) : Lucifer (mise en scène de l'étoile du matin, Livre des aurores, la Porte), défi du
+  jour (Rideau, archive, message partagé, série, Collier), Brouillon, Chrono (Échelle, pénalités, Fantôme), et le
+  dessin des quatre univers (fermés sauf Le Pré jusqu'aux cosmétiques). Vérifiée sur l'émulateur, horloge
+  avancée au 01/12 (`cmd time_detector set_time_state_for_tests`) : rideau, erreur et indice, feuille de partage
+  Android avec le message exact (émojis compris), pause et rideau au retour d'arrière-plan, la Porte, Lucifer
+  (nuit, flammes, aube dorée, défaite), Brouillon, Chrono palier 1. Relue par un sous-agent ; ses huit bogues
+  sont corrigés (une grille en cours par jour du défi, chrono du défi qui ne recule plus, 🪄 selon l'usage réel,
+  le Chrono qui ne compte plus le temps d'une grille finie, aube dorée figée à la victoire et tentative comptée
+  au premier geste, outils inactifs dans le tutoriel, fuseau horaire lu une fois par minute avec des cadres de
+  références JNI, « Continuer » sur l'accueil du défi).
+- **Pas vérifié** : le partage sur le web (feuille de partage et repli presse-papiers, surtout sur iPhone), les
+  sons des nouveaux timbres (Atelier, Flotte, Jardin), WhatsApp en vrai.
+
+### Écrans ajoutés (un module par écran, `main.rs` et `play.rs` ne font que les brancher)
+
+- `daily_screen.rs` : l'accueil du défi (le jour, l'archive, le partage, la série, le Collier du mois).
+- `lucifer.rs` : chiffres romains, sceau, flammes, étoile du matin, Livre des aurores.
+- `chrono_screen.rs` : l'Échelle et une manche (horloge, pénalités, transitions, Fantôme).
+- `platform.rs` : l'heure, le fuseau horaire (JS `regions_tz_offset_min`, JNI `TimeZone`) et le partage
+  (JS `regions_share` avec repli presse-papiers, JNI `Intent.ACTION_SEND` en UTF-16).
+- Chaque mode a sa grille en cours dans la sauvegarde (`current`, `trial_current`, `gate_current`,
+  `daily_current`) : l'un n'efface jamais l'autre.
+
+### Tester un APK sans le publier
+
+Pousser sur `main` publie aussi le web : pour essayer une version avant sa sortie, construire l'APK en local
+(arm64 seulement, clé de debug, à désinstaller avant de remettre une Release) :
+`cargo install --locked --git https://github.com/not-fl3/cargo-quad-apk --rev d411c8fe… cargo-quad-apk`,
+puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme installée, `ANDROID_HOME` et
+`NDK_HOME` vers ce miroir, et `cargo quad-apk build --release --nosign` sur une copie de travail.
+
 ## Règles de travail
 
 - **Un seul rédacteur** pour `src/main.rs`, `src/play.rs`, `src/i18n.rs` et `src/save.rs`. On peut déléguer à

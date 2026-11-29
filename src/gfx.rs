@@ -631,3 +631,17 @@ pub fn icon_leap(c: Vec2, s: f32, col: Color) {
     }
     draw_triangle(last + vec2(-0.3 * s, -0.12 * s), last + vec2(0.3 * s, -0.12 * s), last + vec2(0.0, 0.3 * s), col);
 }
+
+/// Lecture : un triangle pointé à droite.
+pub fn icon_play(c: Vec2, s: f32, col: Color) {
+    draw_triangle(c + vec2(-0.6 * s, -0.75 * s), c + vec2(-0.6 * s, 0.75 * s), c + vec2(0.85 * s, 0.0), col);
+}
+
+/// Une porte en arc (la Porte de Lucifer).
+pub fn icon_door(c: Vec2, s: f32, col: Color) {
+    let w = 0.62 * s;
+    let top = c.y - 0.35 * s;
+    draw_rectangle(c.x - w, top, 2.0 * w, 1.2 * s, col);
+    draw_circle(c.x, top, w, col);
+    draw_circle(c.x + 0.3 * s, c.y + 0.35 * s, 0.1 * s, Color::new(0.0, 0.0, 0.0, 0.45));
+}

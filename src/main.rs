@@ -1,8 +1,12 @@
 //! Application : menus, écrans, boucle principale.
 
 mod android;
+mod chrono_screen;
+mod daily_screen;
 mod gfx;
 mod i18n;
+mod lucifer;
+mod platform;
 mod play;
 mod save;
 mod tuto;
@@ -31,10 +35,43 @@ pub struct Ctx {
     pub campaigns: Vec<Vec<Level>>,
     /// La réserve de l'Épreuve d'entrée d'Expert.
     pub trial: Vec<Level>,
+    /// La réserve de la Porte de Lucifer.
+    pub gate: Vec<Level>,
+    /// La liste du défi du jour.
+    pub daily: Vec<Level>,
+    /// Les réserves du Chrono, une par palier.
+    pub chrono: Vec<Vec<Level>>,
     /// Univers choisi (indice dans `univers::UNIVERSES`).
     pub universe: usize,
     /// Message court affiché en bas de l'écran, et son âge (secondes).
     pub toast: Option<(String, f32)>,
+}
+
+/// L'habillage en cours : l'univers choisi, avec sa variante de pièce et sa saison équipées.
+pub fn current_look(ctx: &Ctx) -> univers::Universe {
+    let u = univers::UNIVERSES[ctx.universe.min(univers::UNIVERSES.len() - 1)];
+    let id = u.id;
+    let mut variant = 0u8;
+    let mut season = 0u8;
+    for e in &ctx.save.equipped {
+        let mut parts = e.split(':');
+        let (kind, uni, which) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        if uni != id {
+            continue;
+        }
+        let n = match which {
+            "1" | "2" | "3" => which.parse().unwrap_or(0),
+            "porcepic" | "doree" | "intercepteur" | "lanterne" => 4,
+            "aviateur" => 5,
+            _ => 0,
+        };
+        match kind {
+            "piece" => variant = n,
+            "saison" => season = n,
+            _ => {}
+        }
+    }
+    u.dressed(variant, season)
 }
 
 pub fn skill_name(s: Skill) -> T {
@@ -47,8 +84,8 @@ fn skill_desc(s: Skill) -> T {
 
 /// Difficultés ouvertes dès le début.
 const OPEN_SKILLS: [Skill; 3] = [Skill::Easy, Skill::Medium, Skill::Hard];
-/// Lucifer attend ses grilles curées (v0.3) : en attendant, il reste fermé.
-const LUCIFER_READY: bool = false;
+/// Lucifer est prêt (grilles curées, mise en scène) depuis la v0.3.
+const LUCIFER_READY: bool = true;
 
 enum Screen {
     Home,
@@ -59,6 +96,15 @@ enum Screen {
     Universes,
     /// L'Épreuve d'entrée d'Expert : la carte qui la présente.
     Trial,
+    /// La Porte de Lucifer : la carte qui la présente.
+    Gate,
+    /// Le défi du jour (le jour regardé).
+    Daily(daily_screen::DailyHub),
+    /// Le Livre des aurores (Lucifer).
+    Book { page: usize },
+    /// Le Chrono : l'Échelle des paliers, puis une manche.
+    ChronoLadder,
+    ChronoRun(Box<chrono_screen::Run>),
     Play(Box<Play>),
     Tuto(Box<tuto::Tuto>),
 }
@@ -86,10 +132,39 @@ fn make_camera() -> (Camera2D, Rect) {
     (cam, view)
 }
 
-fn start_level(ctx: &Ctx, skill: Skill, i: usize) -> Screen {
+fn start_level(ctx: &mut Ctx, skill: Skill, i: usize) -> Screen {
     let levels = &ctx.campaigns[skill.index()];
     let i = i.min(levels.len().saturating_sub(1));
-    Screen::Play(Box::new(Play::new(levels[i].clone(), PlayKind::Campaign(skill, i), ctx)))
+    let level = levels[i].clone();
+    // (Lucifer : la tentative est comptée au premier geste, dans `Play`.)
+    Screen::Play(Box::new(Play::new(level, PlayKind::Campaign(skill, i), ctx)))
+}
+
+/// Un essai de la Porte : comme l'Épreuve, la grille en cours, sinon la suivante de la réserve.
+fn start_gate(ctx: &mut Ctx) -> Option<Screen> {
+    if ctx.gate.is_empty() {
+        return None;
+    }
+    let i = match &ctx.save.gate_current {
+        Some(r) if r.mode == 2 => (r.level as usize).min(ctx.gate.len() - 1),
+        _ => {
+            let i = ctx.save.gate_tries as usize % ctx.gate.len();
+            ctx.save.gate_tries += 1;
+            ctx.save.gate_current = Some(save::Resume { mode: 2, skill: Skill::Expert.index() as u8, level: i as u32, ..Default::default() });
+            ctx.save.store();
+            i
+        }
+    };
+    Some(Screen::Play(Box::new(Play::new(ctx.gate[i].clone(), PlayKind::Gate(i), ctx))))
+}
+
+/// Le défi du jour `day` (aujourd'hui, ou un jour de l'archive).
+fn start_daily(ctx: &mut Ctx, day: u32) -> Option<Screen> {
+    if day > platform::today() {
+        return None;
+    }
+    let level = regions::daily::level(&ctx.daily, day)?;
+    Some(Screen::Play(Box::new(Play::new(level, PlayKind::Daily(day), ctx))))
 }
 
 /// Un essai de l'Épreuve : la grille en cours s'il y en a une, sinon la suivante de la réserve (l'essai est
@@ -129,7 +204,10 @@ async fn main() {
     let universe = if univers::by_id(&save.universe) == 0 { 0 } else { 0 };
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
     let trial = campaign::load_trial();
-    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, universe, toast: None };
+    let gate = campaign::load_gate();
+    let daily = regions::daily::load();
+    let chrono = regions::chrono::load();
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, universe, toast: None };
     // Premier lancement : le tutoriel.
     let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
     let mut press_pos = Vec2::ZERO;
@@ -164,7 +242,7 @@ async fn main() {
         let inp = Input { pos: mouse, pressed, down, released: is_mouse_button_released(MouseButton::Left), press_pos, scroll };
         t += get_frame_time();
 
-        let u = univers::UNIVERSES[ctx.universe];
+        let u = current_look(&ctx);
         let next = match &mut screen {
             Screen::Play(p) => {
                 let action = p.update(&mut ctx, &inp);
@@ -172,30 +250,46 @@ async fn main() {
                 match action {
                     PlayAction::None => None,
                     PlayAction::Home => match p.kind {
-                        PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
-                        PlayKind::Tutorial(_) | PlayKind::Trial(_) => Some(Screen::Home),
+                        PlayKind::Campaign(s, i) => Some(Screen::Levels { skill: s, page: i / 25 }),
+                        PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
+                    PlayAction::Menu => Some(Screen::Home),
+                    PlayAction::Book => Some(Screen::Book { page: 0 }),
                     PlayAction::Replay => match p.kind {
                         PlayKind::Campaign(s, i) => {
-                            ctx.save.current = None;
-                            Some(start_level(&ctx, s, i))
+                            if let Some((m, _, l)) = p.kind.resume_key() {
+                                ctx.save.set_resume(m, l as u32, None);
+                            }
+                            Some(start_level(&mut ctx, s, i))
                         }
                         PlayKind::Trial(_) => {
                             // Un nouvel essai : la grille suivante de la réserve.
                             ctx.save.trial_current = None;
                             start_trial(&mut ctx)
                         }
-                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                        PlayKind::Gate(_) => {
+                            ctx.save.gate_current = None;
+                            start_gate(&mut ctx)
+                        }
+                        PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Tutorial(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
                     PlayAction::Next => match p.kind {
-                        PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&ctx, s, i + 1)),
+                        PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&mut ctx, s, i + 1)),
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
                         PlayKind::Trial(_) if ctx.save.skill_open(Skill::Expert) => {
                             ctx.save.skill = Skill::Expert.index() as u8;
                             ctx.save.store();
                             Some(Screen::Levels { skill: Skill::Expert, page: 0 })
                         }
-                        PlayKind::Tutorial(_) | PlayKind::Trial(_) => Some(Screen::Home),
+                        PlayKind::Gate(_) if ctx.save.skill_open(Skill::Lucifer) => {
+                            ctx.save.skill = Skill::Lucifer.index() as u8;
+                            ctx.save.store();
+                            Some(Screen::Levels { skill: Skill::Lucifer, page: 0 })
+                        }
+                        PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
                 }
             }
@@ -215,6 +309,32 @@ async fn main() {
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
             Screen::Universes => universes(&mut ctx, &inp, view, t, &u),
             Screen::Trial => trial_card(&mut ctx, &inp, view, t, &u),
+            Screen::Gate => gate_card(&mut ctx, &inp, view, t, &u),
+            Screen::Daily(h) => match daily_screen::hub(&mut ctx, &inp, view, t, &u, h) {
+                daily_screen::DailyAction::None => None,
+                daily_screen::DailyAction::Back => Some(Screen::Home),
+                daily_screen::DailyAction::Play(day) => start_daily(&mut ctx, day),
+            },
+            Screen::ChronoLadder => match chrono_screen::ladder(&mut ctx, &inp, view, t, &u) {
+                chrono_screen::ChronoAction::None => None,
+                chrono_screen::ChronoAction::Back => Some(Screen::Home),
+                chrono_screen::ChronoAction::Start(tier) => Some(Screen::ChronoRun(Box::new(chrono_screen::Run::new(&mut ctx, tier)))),
+            },
+            Screen::ChronoRun(run) => match run.update(&mut ctx, &inp, view) {
+                chrono_screen::RunAction::None => None,
+                chrono_screen::RunAction::Ladder => Some(Screen::ChronoLadder),
+                chrono_screen::RunAction::Again => {
+                    let tier = run.tier;
+                    Some(Screen::ChronoRun(Box::new(chrono_screen::Run::new(&mut ctx, tier))))
+                }
+            },
+            Screen::Book { page } => {
+                if lucifer::book(&mut ctx, &inp, view, t, &u, page) {
+                    Some(Screen::Levels { skill: Skill::Lucifer, page: 0 })
+                } else {
+                    None
+                }
+            }
         };
         if let Some(s) = next {
             screen = s;
@@ -280,7 +400,8 @@ fn fix_skill(ctx: &mut Ctx) {
 fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     fix_skill(ctx);
     univers::draw_background(u, view, t);
-    let f = &ctx.fonts.main;
+    let font = ctx.fonts.main.clone();
+    let f = &font;
     title_logo(ctx, u, 400.0, t);
     text_wrap_c(f, tr(ctx.lang, T::Tagline), V_W * 0.5, 470.0, 28.0, V_W - 120.0, alpha(u.ink, 0.75));
 
@@ -292,7 +413,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     for (k, &s) in OPEN_SKILLS.iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * (w + 14.0), 580.0, w, 84.0);
         let sel = s == sk;
-        if ui::text_button(inp, ctx, r, tr(ctx.lang, skill_name(s)), if sel { u.accent } else { u.panel }, if sel { WHITE } else { u.ink }) {
+        if ui::text_button(inp, ctx, r, tr(ctx.lang, skill_name(s)), if sel { u.accent } else { u.panel }, if sel { u.on_accent } else { u.ink }) {
             pick = Some(s);
         }
     }
@@ -300,18 +421,16 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     for (k, &s) in [Skill::Expert, Skill::Lucifer].iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * (w2 + 14.0), 680.0, w2, 74.0);
         let open = ctx.save.skill_open(s) && (s != Skill::Lucifer || LUCIFER_READY);
-        // Expert fermé : un bouton discret sur le cadenas mène à l'Épreuve d'entrée.
+        // Expert fermé : un bouton discret sur le cadenas mène à l'Épreuve d'entrée ; Lucifer fermé, à la Porte.
         let leap = vec2(r.right() - 40.0, r.center().y);
-        if s == Skill::Expert && !open {
-            if ui::round_button_clicked(inp, leap, 26.0) {
-                ctx.audio.play(Sfx::Click);
-                next = Some(Screen::Trial);
-                continue;
-            }
+        if !open && ui::round_button_clicked(inp, leap, 26.0) {
+            ctx.audio.play(Sfx::Click);
+            next = Some(if s == Skill::Expert { Screen::Trial } else { Screen::Gate });
+            continue;
         }
         let sel = s == sk;
         let col = if !open { shade(u.panel, 0.85) } else if sel { if s == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent } } else { u.panel };
-        let ink = if !open { alpha(u.ink, 0.45) } else if sel { WHITE } else if s == Skill::Lucifer { rgb(200, 40, 60) } else { u.ink };
+        let ink = if !open { alpha(u.ink, 0.45) } else if sel && s == Skill::Lucifer { WHITE } else if sel { u.on_accent } else if s == Skill::Lucifer { rgb(200, 40, 60) } else { u.ink };
         let label = tr(ctx.lang, skill_name(s));
         if ui::text_button(inp, ctx, r, label, col, ink) {
             if open {
@@ -328,8 +447,12 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         if !open {
             icon_lock(vec2(r.x + 38.0, r.center().y - 4.0), 14.0, ink, 5.0);
         }
-        if s == Skill::Expert && !open {
-            ui::round_button(inp, leap, 26.0, u.accent, |c| icon_leap(c, 16.0, WHITE));
+        if !open {
+            if s == Skill::Expert {
+                ui::round_button(inp, leap, 26.0, u.accent, |c| icon_leap(c, 16.0, u.on_accent));
+            } else {
+                ui::round_button(inp, leap, 26.0, rgb(150, 24, 40), |c| icon_door(c, 16.0, WHITE));
+            }
         }
     }
     if let Some(s) = pick {
@@ -348,7 +471,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     let play = Rect::new(110.0, 880.0, V_W - 220.0, 120.0);
     let nl = ctx.save.next_level(sk, count);
     let label = format!("{} · {}", tr(ctx.lang, if done > 0 { T::Continue } else { T::Play }), nl + 1);
-    if ui::text_button(inp, ctx, play, &label, if sk == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent }, WHITE) {
+    if ui::text_button(inp, ctx, play, &label, if sk == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent }, if sk == Skill::Lucifer { WHITE } else { u.on_accent }) {
         ctx.audio.play(Sfx::Click);
         next = Some(start_level(ctx, sk, nl));
     }
@@ -366,14 +489,34 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         }
     }
     // Modes à venir.
-    let soon = format!("{} · {} · {}", tr(ctx.lang, T::Daily), tr(ctx.lang, T::Chrono), tr(ctx.lang, T::Soon));
-    text_c(f, &soon, V_W * 0.5, 1175.0, 24.0, alpha(u.ink, 0.45));
+    // Le défi du jour, et le Chrono (bientôt).
+    let today = platform::today();
+    let dr = Rect::new(24.0, 1146.0, (V_W - 62.0) * 0.6, 90.0);
+    if ui::text_button(inp, ctx, dr, tr(ctx.lang, T::Daily), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::Daily(daily_screen::DailyHub { day: today }));
+    }
+    if ctx.save.day_result(today).is_none() && !ctx.daily.is_empty() {
+        // Le défi du jour n'est pas encore fait : un point.
+        draw_circle(dr.right() - 22.0, dr.y + 14.0, 10.0, u.accent);
+    }
+    let streak = regions::daily::streak(&daily_screen::on_time_days(&ctx.save.daily), today).current;
+    if streak > 0 {
+        daily_screen::icon_flame(vec2(dr.x + 36.0, dr.center().y - 4.0), 14.0, u.accent);
+        draw_text_left(f, &streak.to_string(), dr.x + 52.0, dr.center().y - 2.0, 26.0, u.accent);
+    }
+    let cr = Rect::new(dr.right() + 14.0, 1146.0, V_W - 48.0 - dr.w - 14.0, 90.0);
+    if ui::text_button(inp, ctx, cr, tr(ctx.lang, T::Chrono), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::ChronoLadder);
+    }
     next
 }
 
 fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, skill: Skill, page: &mut usize) -> Option<Screen> {
     univers::draw_background(u, view, t);
-    let f = &ctx.fonts.main;
+    let font = ctx.fonts.main.clone();
+    let f = &font;
     if back_button(ctx, inp, u) {
         return Some(Screen::Home);
     }
@@ -399,12 +542,13 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         let open = ctx.save.level_open(skill, i);
         let st = ctx.save.level_stars(skill, i);
         let col = if !open { shade(u.panel, 0.85) } else if st > 0 { u.panel } else { u.accent };
-        let ink = if !open { alpha(u.ink, 0.35) } else if st > 0 { u.ink } else { WHITE };
+        let ink = if !open { alpha(u.ink, 0.35) } else if st > 0 { u.ink } else { u.on_accent };
         let p = open && ui::pressed_on(inp, r);
         button_face(r, col, p, 26.0);
         let dy = button_content_dy(p);
         if open {
-            text_c(f, &(i + 1).to_string(), r.center().x, r.center().y - 10.0 + dy, 46.0, ink);
+            let num = if skill == Skill::Lucifer { lucifer::roman(i as u32 + 1) } else { (i + 1).to_string() };
+            text_c(f, &num, r.center().x, r.center().y - 10.0 + dy, fit_size(f, &num, 46.0, r.w - 16.0), ink);
             let p = &ctx.campaigns[skill.index()][i].p;
             let n = p.n;
             text_c(f, &format!("{n}×{n}"), r.center().x, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.6));
@@ -462,7 +606,7 @@ fn choice_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     draw_text_left(f, desc, r.x + 30.0, r.y + 80.0, fit_size(f, desc, 21.0, r.w - 230.0), alpha(u.ink, 0.6));
     let pill = Rect::new(r.right() - 190.0, r.y + 30.0, 160.0, 50.0);
     rrect(pill.x, pill.y, pill.w, pill.h, 25.0, u.accent);
-    text_c(f, value, pill.center().x, pill.center().y - 2.0, fit_size(f, value, 26.0, pill.w - 20.0), WHITE);
+    text_c(f, value, pill.center().x, pill.center().y - 2.0, fit_size(f, value, 26.0, pill.w - 20.0), u.on_accent);
     let hit = ui::clicked(inp, r);
     if hit {
         ctx.audio.play(Sfx::Click);
@@ -519,6 +663,14 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         ctx.save.pattern_level = (ctx.save.pattern_level + 1) % 3;
         ctx.save.store();
     }
+    if ctx.save.owns("chrono:fantome") {
+        // Le Fantôme du Chrono (gagné au palier 4) : masquable.
+        y += 130.0;
+        if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Ghost), Some(tr(ctx.lang, T::GhostDesc)), !ctx.save.hide_ghost) {
+            ctx.save.hide_ghost = !ctx.save.hide_ghost;
+            ctx.save.store();
+        }
+    }
     y += 150.0;
     let half = (V_W - 100.0) / 2.0;
     let lr = Rect::new(40.0, y, half, 100.0);
@@ -550,7 +702,7 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
     for (k, &l) in Lang::ALL.iter().enumerate() {
         let r = Rect::new(120.0, 200.0 + k as f32 * 130.0, V_W - 240.0, 104.0);
         let sel = l == ctx.lang;
-        if ui::text_button(inp, ctx, r, l.name(), if sel { u.accent } else { u.panel }, if sel { WHITE } else { u.ink }) {
+        if ui::text_button(inp, ctx, r, l.name(), if sel { u.accent } else { u.panel }, if sel { u.on_accent } else { u.ink }) {
             ctx.audio.play(Sfx::Click);
             ctx.lang = l;
             ctx.save.lang = l.code().to_string();
@@ -638,9 +790,35 @@ fn trial_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Unive
     let prog = format!("{} · {} / {}", tr(ctx.lang, T::Hard), done, save::EXPERT_AFTER);
     text_c(f, &prog, V_W * 0.5, card.y + 470.0, 28.0, alpha(u.ink, 0.55));
     let go = Rect::new(card.x + 60.0, card.bottom() - 140.0, card.w - 120.0, 104.0);
-    if ui::text_button(inp, ctx, go, tr(ctx.lang, T::TrialGo), u.accent, WHITE) {
+    if ui::text_button(inp, ctx, go, tr(ctx.lang, T::TrialGo), u.accent, u.on_accent) {
         ctx.audio.play(Sfx::Click);
         return start_trial(ctx);
+    }
+    None
+}
+
+/// La Porte de Lucifer : ce qu'elle est, et le bouton pour la franchir.
+fn gate_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    draw_rectangle(view.x, view.y, view.w, view.h, alpha(lucifer::NIGHT, 0.6));
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Home);
+    }
+    let card = Rect::new(60.0, 240.0, V_W - 120.0, 720.0);
+    rrect(card.x, card.y, card.w, card.h, 36.0, rgb(28, 32, 70));
+    let ink = rgb(238, 234, 224);
+    icon_door(vec2(V_W * 0.5, card.y + 110.0), 46.0, lucifer::FLAME);
+    text_c(f, tr(ctx.lang, T::Gate), V_W * 0.5, card.y + 220.0, 54.0, ink);
+    text_wrap_c(f, tr(ctx.lang, T::GateDesc), V_W * 0.5, card.y + 280.0, 30.0, card.w - 80.0, alpha(ink, 0.85));
+    // Ce qui ouvre aussi Lucifer : les deux premiers chapitres d'Expert.
+    let done = (0..save::LUCIFER_AFTER).filter(|&i| ctx.save.level_stars(Skill::Expert, i) > 0).count();
+    let prog = format!("{} · {} / {}", tr(ctx.lang, T::Expert), done, save::LUCIFER_AFTER);
+    text_c(f, &prog, V_W * 0.5, card.y + 520.0, 28.0, alpha(ink, 0.55));
+    let go = Rect::new(card.x + 60.0, card.bottom() - 140.0, card.w - 120.0, 100.0);
+    if ui::text_button(inp, ctx, go, tr(ctx.lang, T::GateGo), rgb(150, 24, 40), WHITE) {
+        ctx.audio.play(Sfx::Click);
+        return start_gate(ctx);
     }
     None
 }

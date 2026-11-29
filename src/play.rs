@@ -3,6 +3,7 @@
 use macroquad::prelude::*;
 
 use regions::campaign::{variant_of, Level, Skill};
+use regions::daily::PlaceLog;
 use regions::game::{Board, Hint, Tap};
 use regions::human::{Step, Tech};
 use regions::puzzle::{bit, cells, Unit};
@@ -21,24 +22,65 @@ pub enum PlayKind {
     Tutorial(u8),
     /// Épreuve d'entrée d'Expert : la grille n° i de sa réserve.
     Trial(usize),
+    /// La Porte de Lucifer : la grille n° i de sa réserve.
+    Gate(usize),
+    /// Défi du jour : le jour (jours depuis 1970).
+    Daily(u32),
+    /// Chrono : le palier et la grille de la manche.
+    Chrono(usize, usize),
 }
 
 impl PlayKind {
     /// Le mode, tel qu'il est noté dans la grille en cours sauvegardée (`Resume::mode`).
     pub fn mode(self) -> u8 {
         match self {
+            PlayKind::Campaign(Skill::Lucifer, _) => 5,
             PlayKind::Campaign(..) | PlayKind::Tutorial(_) => 0,
             PlayKind::Trial(_) => 1,
+            PlayKind::Gate(_) => 2,
+            PlayKind::Daily(_) => 3,
+            PlayKind::Chrono(..) => 4,
         }
     }
+
+    /// Ce qui identifie la grille en cours dans la sauvegarde : (mode, difficulté, numéro). Rien pour le
+    /// tutoriel et le Chrono, qui ne se reprennent pas.
+    pub fn resume_key(self) -> Option<(u8, Skill, usize)> {
+        match self {
+            PlayKind::Campaign(Skill::Lucifer, i) => Some((5, Skill::Lucifer, i)),
+            PlayKind::Campaign(s, i) => Some((0, s, i)),
+            PlayKind::Trial(i) => Some((1, Skill::Hard, i)),
+            PlayKind::Gate(i) => Some((2, Skill::Expert, i)),
+            PlayKind::Daily(d) => Some((3, Skill::Easy, d as usize)),
+            PlayKind::Tutorial(_) | PlayKind::Chrono(..) => None,
+        }
+    }
+}
+
+/// Ce que la manche du Chrono affiche sur l'écran de jeu.
+#[derive(Clone, Copy, Debug)]
+pub struct ChronoHud {
+    /// Temps restant et budget (s).
+    pub left: f32,
+    pub budget: u32,
+    /// Part des pièces de la manche posées, et celle du record au même instant (le Fantôme).
+    pub mine: f32,
+    pub ghost: Option<f32>,
+    pub grid: usize,
+    pub grids: usize,
 }
 
 /// Ce que l'écran demande au menu.
 pub enum PlayAction {
     None,
+    /// Retour à l'écran d'où l'on vient (la liste des grilles, l'accueil du défi…).
     Home,
     Next,
     Replay,
+    /// Le Livre des aurores (Lucifer).
+    Book,
+    /// L'accueil du jeu.
+    Menu,
 }
 
 struct Drag {
@@ -134,6 +176,28 @@ pub struct Play {
     look: Universe,
     best_before: u32,
     tuto: bool,
+    /// Lucifer : la nuit, les flammes pour vies, l'aube à la victoire.
+    lucifer: bool,
+    /// Lucifer : l'instant où chaque flamme s'est éteinte (la première à gauche).
+    flames_out: [f32; 3],
+    /// Défi du jour : le rideau cache la grille ; l'instant où on l'a levé (rien : il est baissé).
+    curtain: Option<Option<f32>>,
+    /// Le journal des poses (les cases du message partagé du défi).
+    pub log: PlaceLog,
+    /// Brouillon : activé, et ses pions fantômes (jamais vérifiés).
+    draft: bool,
+    ghosts: regions::puzzle::Bits,
+    /// Heure réelle de la dernière image : un grand saut veut dire un retour d'arrière-plan.
+    last_real: f64,
+    /// Chrono : la barre de temps et le Fantôme ; l'instant où la grille a été finie.
+    pub hud: Option<ChronoHud>,
+    chrono_done: Option<f32>,
+    /// Lucifer : la tentative est comptée au premier geste (pas à la simple ouverture).
+    try_counted: bool,
+    /// Des croix automatiques ont servi (le 🪄 du message partagé), quel que soit le réglage à la fin.
+    auto_used: bool,
+    /// Défi du jour : dernier enregistrement du temps (le chrono ne recule jamais).
+    saved_at: f32,
 }
 
 /// Identifiant du conseil « leçon vue » d'une variante.
@@ -159,19 +223,26 @@ pub fn fmt_time(secs: u32) -> String {
 
 impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
-        let (skill, i, tutorial) = match kind {
-            PlayKind::Campaign(s, i) => (s, i, false),
-            PlayKind::Tutorial(_) => (Skill::Easy, 0, true),
-            PlayKind::Trial(i) => (Skill::Hard, i, false),
+        let (skill, tutorial) = match kind {
+            PlayKind::Campaign(s, _) => (s, false),
+            PlayKind::Tutorial(_) => (Skill::Easy, true),
+            PlayKind::Trial(_) | PlayKind::Daily(_) => (Skill::Hard, false),
+            PlayKind::Gate(_) => (Skill::Expert, false),
+            PlayKind::Chrono(..) => (Skill::Medium, false),
         };
-        let trial = matches!(kind, PlayKind::Trial(_));
+        // Épreuve et Porte : une erreur perd la grille, aucun indice.
+        let trial = matches!(kind, PlayKind::Trial(_) | PlayKind::Gate(_));
+        let gate = matches!(kind, PlayKind::Gate(_));
+        let chrono = matches!(kind, PlayKind::Chrono(..));
+        let campaign = matches!(kind, PlayKind::Campaign(..));
         let variant = variant_of(&level.p);
-        let mut look = univers::UNIVERSES[ctx.universe];
+        let mut look = crate::current_look(ctx);
         if level.p.knight && look.piece == univers::Piece::Hedgehog {
             look.piece = univers::Piece::Porcupine;
         }
         let lucifer = skill == Skill::Lucifer;
-        let auto = ctx.save.auto_cross && !lucifer;
+        // Pas de croix automatiques en Lucifer ni à la Porte.
+        let auto = ctx.save.auto_cross && !lucifer && !gate;
         let n = level.p.n as usize;
         let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[ctx.universe]);
         let mut play = Play {
@@ -195,14 +266,29 @@ impl Play {
             particles: Vec::new(),
             sched: Vec::new(),
             lives: if lucifer { Some(3) } else { None },
-            hints_free: skill == Skill::Easy && !trial,
-            hints_allowed: !lucifer && !tutorial && !trial,
+            hints_free: skill == Skill::Easy && (campaign || tutorial),
+            hints_allowed: !lucifer && !tutorial && !trial && !chrono,
             sudden_death: trial,
             show_jumps: !lucifer,
             lesson: if variant != 0 && !tutorial && !ctx.save.tip_seen(lesson_tip(variant)) { Some(0.0) } else { None },
             look,
-            best_before: if tutorial || trial { 0 } else { ctx.save.level_best(skill, i) },
+            best_before: match kind {
+                PlayKind::Campaign(s, i) => ctx.save.level_best(s, i),
+                _ => 0,
+            },
             tuto: false,
+            lucifer,
+            flames_out: [-1.0; 3],
+            curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
+            log: PlaceLog::default(),
+            draft: false,
+            ghosts: 0,
+            last_real: 0.0,
+            hud: None,
+            chrono_done: None,
+            try_counted: !lucifer,
+            auto_used: auto && !tutorial,
+            saved_at: 0.0,
         };
         play.restore(ctx);
         play
@@ -240,14 +326,20 @@ impl Play {
             Tap::Crossed => ctx.audio.play(Sfx::Cross),
             Tap::Placed => {
                 self.placed_at[i] = self.t;
+                self.log.placed(i, self.board.errors, self.board.hints);
                 ctx.audio.place(ctx.universe, i / self.board.n());
                 self.burst(i, 8, ctx);
             }
             Tap::Won => {
                 self.placed_at[i] = self.t;
+                self.log.placed(i, self.board.errors, self.board.hints);
                 ctx.audio.place(ctx.universe, i / self.board.n());
                 if matches!(self.kind, PlayKind::Tutorial(k) if k < 6) {
                     self.tutorial_won = true;
+                } else if matches!(self.kind, PlayKind::Chrono(..)) {
+                    // Chrono : la manche continue ; la grille saute, puis la suivante arrive.
+                    self.chrono_done = Some(self.t);
+                    self.burst(i, 14, ctx);
                 } else {
                     self.finish(true, ctx);
                 }
@@ -272,6 +364,9 @@ impl Play {
                 }
                 if let Some(l) = &mut self.lives {
                     *l = l.saturating_sub(1);
+                    // Une flamme s'éteint (la plus à droite d'abord), avec un « pff ».
+                    self.flames_out[*l as usize] = self.t;
+                    ctx.audio.play_vol(Sfx::Erase, 0.8);
                     if *l == 0 {
                         self.finish(false, ctx);
                     }
@@ -301,30 +396,23 @@ impl Play {
     /// En quittant : met à jour le temps de la grille en cours, si c'est bien elle qui est enregistrée (une
     /// grille seulement regardée n'efface jamais celle qu'on avait commencée).
     fn persist_time(&self, ctx: &mut Ctx) {
-        let (skill, i) = match self.kind {
-            PlayKind::Campaign(skill, i) => (skill, i),
-            PlayKind::Trial(i) => (Skill::Hard, i),
-            PlayKind::Tutorial(_) => return,
-        };
-        let mode = self.kind.mode();
-        let mine = ctx.save.resume_of(mode).map_or(false, |r| r.mode == mode && r.skill as usize == skill.index() && r.level as usize == i);
-        if mine {
+        let Some((mode, skill, i)) = self.kind.resume_key() else { return };
+        let mine = ctx.save.resume_of(mode, i as u32).map_or(false, |r| r.mode == mode && r.skill as usize == skill.index() && r.level as usize == i);
+        // Le défi du jour s'enregistre toujours dès que le rideau est levé : son chrono ne recule jamais.
+        let daily_started = matches!(self.kind, PlayKind::Daily(_)) && matches!(self.curtain, Some(Some(_)));
+        if mine || daily_started {
             self.persist(ctx);
         }
     }
 
     /// Mémorise la grille en cours dans la sauvegarde (reprise après fermeture du jeu).
     fn persist(&self, ctx: &mut Ctx) {
-        let (skill, i) = match self.kind {
-            PlayKind::Campaign(skill, i) => (skill, i),
-            PlayKind::Trial(i) => (Skill::Hard, i),
-            PlayKind::Tutorial(_) => return,
-        };
+        let Some((mode, skill, i)) = self.kind.resume_key() else { return };
         if self.outcome.is_some() {
             return;
         }
         let list = |b: regions::puzzle::Bits| cells(b).map(|i| i as u8).collect::<Vec<u8>>();
-        *ctx.save.resume_slot(self.kind.mode()) = Some(crate::save::Resume {
+        ctx.save.set_resume(mode, i as u32, Some(crate::save::Resume {
             mode: self.kind.mode(),
             skill: skill.index() as u8,
             level: i as u32,
@@ -335,19 +423,16 @@ impl Play {
             errors: self.board.errors,
             hints: self.board.hints,
             elapsed: self.elapsed,
-            log: Vec::new(),
-        });
+            log: self.log.flat(),
+            auto_used: self.auto_used || self.board.auto != 0,
+        }));
         ctx.save.store();
     }
 
     /// Reprend la grille enregistrée si c'est celle-ci.
     fn restore(&mut self, ctx: &Ctx) {
-        let (skill, i) = match self.kind {
-            PlayKind::Campaign(skill, i) => (skill, i),
-            PlayKind::Trial(i) => (Skill::Hard, i),
-            PlayKind::Tutorial(_) => return,
-        };
-        let Some(r) = ctx.save.resume_of(self.kind.mode()) else { return };
+        let Some((mode, skill, i)) = self.kind.resume_key() else { return };
+        let Some(r) = ctx.save.resume_of(mode, i as u32) else { return };
         if r.mode != self.kind.mode() || r.skill as usize != skill.index() || r.level as usize != i {
             return;
         }
@@ -360,8 +445,15 @@ impl Play {
         self.board.errors = r.errors;
         self.board.hints = r.hints;
         self.elapsed = r.elapsed;
+        self.log = PlaceLog::from_flat(&r.log);
+        self.auto_used |= r.auto_used;
+        // Une grille reprise a déjà compté sa tentative.
+        self.try_counted = true;
         if let Some(l) = &mut self.lives {
             *l = l.saturating_sub(r.errors);
+            for k in (*l as usize)..3 {
+                self.flames_out[k] = -10.0;
+            }
         }
         // Une grille reprise a déjà montré sa leçon.
         self.lesson = None;
@@ -369,6 +461,11 @@ impl Play {
 
     pub fn time(&self) -> f32 {
         self.t
+    }
+
+    /// En pause (le Chrono arrête alors la manche).
+    pub fn is_paused(&self) -> bool {
+        self.paused || self.lesson.is_some()
     }
 
     /// La pièce posée avec laquelle une pièce en `i` serait en conflit visible, et la zone du conflit.
@@ -414,7 +511,7 @@ impl Play {
         let errors = self.errors_total();
         let under = secs <= self.level.target_secs();
         let stars = if won { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
-        let record = won && (self.best_before == 0 || secs < self.best_before);
+        let record = won && matches!(self.kind, PlayKind::Campaign(..)) && (self.best_before == 0 || secs < self.best_before);
         if won {
             // La grille joue sa mélodie, colonne par colonne : la note de la ligne de chaque pièce.
             let n = self.board.n();
@@ -426,7 +523,9 @@ impl Play {
             if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
                 self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
             }
-            *ctx.save.resume_slot(self.kind.mode()) = None;
+            if let Some((m, _, l)) = self.kind.resume_key() {
+                ctx.save.set_resume(m, l as u32, None);
+            }
             match self.kind {
                 PlayKind::Campaign(skill, i) => {
                     ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
@@ -437,6 +536,29 @@ impl Play {
                     ctx.save.solved_total += 1;
                     ctx.save.perfect_total += 1;
                 }
+                PlayKind::Gate(_) => {
+                    ctx.save.give(crate::save::OWN_GATE);
+                    ctx.save.solved_total += 1;
+                    ctx.save.perfect_total += 1;
+                }
+                PlayKind::Daily(day) => {
+                    let today = crate::platform::today();
+                    ctx.save.daily_won(crate::save::DayResult {
+                        day,
+                        secs,
+                        errors: self.board.errors,
+                        hints: self.board.hints,
+                        auto_cross: self.auto_used || self.board.auto != 0,
+                        played_on: today,
+                        medal: self.level.medal(secs),
+                        stars,
+                        marks: self.log.marks(self.board.stars),
+                    });
+                }
+                PlayKind::Chrono(..) => {}
+            }
+            if let PlayKind::Campaign(Skill::Lucifer, i) = self.kind {
+                ctx.save.lucifer_won(i, crate::platform::today());
             }
             ctx.save.store();
             let u = &univers::UNIVERSES[ctx.universe];
@@ -469,7 +591,9 @@ impl Play {
             }
         } else {
             ctx.audio.play(Sfx::Lose);
-            *ctx.save.resume_slot(self.kind.mode()) = None;
+            if let Some((m, _, l)) = self.kind.resume_key() {
+                ctx.save.set_resume(m, l as u32, None);
+            }
             ctx.save.store();
         }
         for k in 0..stars {
@@ -503,11 +627,21 @@ impl Play {
         }
         self.particles.retain(|p| p.life > 0.0);
 
+        // Un grand saut d'horloge : le jeu revient de l'arrière-plan. La partie se met en pause (et le rideau
+        // du défi se referme : personne n'étudie la grille hors du chrono).
+        let real = get_time();
+        if self.last_real > 0.0 && real - self.last_real > 1.5 && self.outcome.is_none() && !matches!(self.kind, PlayKind::Tutorial(_)) {
+            self.paused = true;
+        }
+        self.last_real = real;
         if let Some(o) = &self.outcome {
             let _ = o;
             return self.update_outcome(ctx, inp);
         }
         if self.paused {
+            if self.curtain.is_some() {
+                self.curtain = Some(None);
+            }
             return self.update_pause(ctx, inp);
         }
         if let Some(t0) = self.lesson {
@@ -520,9 +654,6 @@ impl Play {
             }
             return PlayAction::None;
         }
-        self.elapsed += dt;
-
-        // En-tête : pause.
         // En-tête : retour au menu, en un toucher (la grille en cours reste enregistrée et se reprend).
         if !matches!(self.kind, PlayKind::Tutorial(_)) && ui::round_button_clicked(inp, HOME_BUTTON, 40.0) {
             ctx.audio.play(Sfx::Click);
@@ -534,9 +665,30 @@ impl Play {
             self.paused = true;
             return PlayAction::None;
         }
+        // Défi du jour : le rideau. Le chrono ne part que quand on le touche.
+        if self.curtain == Some(None) {
+            let r = board_rect();
+            if inp.released && r.contains(inp.pos) && r.contains(inp.press_pos) {
+                self.curtain = Some(Some(self.t));
+                ctx.audio.play(Sfx::Click);
+                // Le rideau est levé : le défi est commencé, il s'enregistre.
+                self.persist(ctx);
+                self.saved_at = self.t;
+            }
+            return PlayAction::None;
+        }
+        // Chrono : la grille finie saute un instant, puis la manche passe à la suivante.
+        if let Some(t0) = self.chrono_done {
+            if self.t - t0 > 0.6 {
+                self.chrono_done = Some(f32::MAX);
+                return PlayAction::Next;
+            }
+            return PlayAction::None;
+        }
+        self.elapsed += dt;
         let before = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints);
-        // Outils du bas : Annuler, Refaire, Indice.
-        let tools = self.tool_rects();
+        // Outils du bas : Annuler, Refaire, Brouillon, Indice (pas dans le tutoriel, où ils sont cachés).
+        let tools = if matches!(self.kind, PlayKind::Tutorial(_)) { [Rect::new(-1e4, -1e4, 0.0, 0.0); 4] } else { self.tool_rects() };
         if ui::clicked(inp, tools[0]) && self.board.can_undo() {
             ctx.audio.play(Sfx::Click);
             self.board.undo();
@@ -547,7 +699,15 @@ impl Play {
             self.board.redo();
             self.hint = None;
         }
-        if self.hints_allowed && ui::clicked(inp, tools[2]) {
+        if ui::clicked(inp, tools[2]) {
+            // Le Brouillon : des pions fantômes, jamais vérifiés. Le couper les efface.
+            ctx.audio.play(Sfx::Click);
+            self.draft = !self.draft;
+            if !self.draft {
+                self.ghosts = 0;
+            }
+        }
+        if self.hints_allowed && ui::clicked(inp, tools[3]) {
             ctx.audio.play(Sfx::Hint);
             if self.hint.is_some() {
                 // Le même indice, une étape plus loin : il ne coûte rien de plus. À la 3e étape, rien de plus
@@ -605,12 +765,31 @@ impl Play {
                 if d.moved {
                     self.board.end_drag();
                 } else if !d.cancelled && self.cell_at(inp.pos) == Some(d.start) {
-                    self.handle_tap(d.start, ctx);
+                    if self.draft && !self.board.is_star(d.start) {
+                        self.ghosts ^= bit(d.start);
+                        ctx.audio.tick(0);
+                    } else {
+                        self.handle_tap(d.start, ctx);
+                    }
                 }
             }
         }
-        if inp.released && (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints) != before {
+        self.ghosts &= !self.board.stars;
+        let changed = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints) != before;
+        if changed && !self.try_counted {
+            // Lucifer : la tentative compte au premier geste (au Livre des aurores).
+            if let PlayKind::Campaign(Skill::Lucifer, i) = self.kind {
+                ctx.save.lucifer_try(i);
+            }
+            self.try_counted = true;
+        }
+        if inp.released && changed {
             self.persist(ctx);
+            self.saved_at = self.t;
+        } else if matches!(self.kind, PlayKind::Daily(_)) && self.t - self.saved_at > 5.0 {
+            // Le défi garde son temps même si l'on ne touche à rien (fermeture brutale du jeu).
+            self.persist(ctx);
+            self.saved_at = self.t;
         }
         PlayAction::None
     }
@@ -622,6 +801,16 @@ impl Play {
             self.paused = false;
         } else if ui::clicked(inp, restart) {
             ctx.audio.play(Sfx::Click);
+            if matches!(self.kind, PlayKind::Daily(_)) {
+                // Le défi recommence sur place : les erreurs et indices déjà comptés restent (le message
+                // partagé ne ment pas), le rideau se rebaisse.
+                self.board.clear();
+                self.ghosts = 0;
+                self.paused = false;
+                self.curtain = Some(None);
+                self.persist(ctx);
+                return PlayAction::None;
+            }
             return PlayAction::Replay;
         } else if ui::clicked(inp, quit) {
             ctx.audio.play(Sfx::Click);
@@ -631,32 +820,58 @@ impl Play {
         PlayAction::None
     }
 
+    /// Délai avant que la carte de fin réponde (l'aube de Lucifer est plus longue).
+    fn outcome_delay(&self, won: bool) -> f32 {
+        match (won, self.lucifer) {
+            (true, true) => 2.8,
+            (true, false) => 1.0,
+            _ => 0.6,
+        }
+    }
+
     fn update_outcome(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let o = self.outcome.as_ref().unwrap();
-        if self.t - o.t < if o.won { 1.0 } else { 0.6 } {
+        let won = o.won;
+        if self.t - o.t < self.outcome_delay(won) {
             return PlayAction::None;
         }
         let (a, b, c) = outcome_rects();
+        let daily = matches!(self.kind, PlayKind::Daily(_));
         if ui::clicked(inp, a) {
             ctx.audio.play(Sfx::Click);
-            return if o.won { PlayAction::Next } else { PlayAction::Replay };
+            if let (true, PlayKind::Daily(day)) = (won, self.kind) {
+                // Partager le message du défi, sans quitter la carte.
+                if let Some(r) = ctx.save.day_result(day).cloned() {
+                    let text = crate::daily_screen::share_text(&ctx.save.daily, &r, &self.level);
+                    crate::daily_screen::share(ctx, &text);
+                }
+                return PlayAction::None;
+            }
+            return if won { PlayAction::Next } else { PlayAction::Replay };
         }
         if ui::clicked(inp, b) {
             ctx.audio.play(Sfx::Click);
-            return PlayAction::Replay;
+            return if self.lucifer {
+                PlayAction::Book
+            } else if daily {
+                PlayAction::Home
+            } else {
+                PlayAction::Replay
+            };
         }
         if ui::clicked(inp, c) {
             ctx.audio.play(Sfx::Click);
-            return PlayAction::Home;
+            return if daily { PlayAction::Menu } else { PlayAction::Home };
         }
         PlayAction::None
     }
 
-    fn tool_rects(&self) -> [Rect; 3] {
+    /// Les outils du bas : Annuler, Refaire, Brouillon, Indice.
+    fn tool_rects(&self) -> [Rect; 4] {
         let y = board_rect().bottom() + 40.0;
-        let w = 196.0;
-        let gap = (V_W - 48.0 - 3.0 * w) / 2.0;
-        [0, 1, 2].map(|k| Rect::new(24.0 + k as f32 * (w + gap), y, w, 96.0))
+        let w = 156.0;
+        let gap = (V_W - 48.0 - 4.0 * w) / 3.0;
+        [0, 1, 2, 3].map(|k| Rect::new(24.0 + k as f32 * (w + gap), y, w, 96.0))
     }
 
     // -------------------------------------------------------------------------------------------
@@ -666,8 +881,17 @@ impl Play {
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         let u = &self.look;
         univers::draw_background(u, view, self.t);
-        self.draw_header(ctx, u, inp);
+        if self.lucifer {
+            self.draw_night(view);
+            let night = self.night_look();
+            self.draw_header(ctx, &night, inp);
+        } else {
+            self.draw_header(ctx, u, inp);
+        }
         self.draw_board(ctx, u);
+        if self.lucifer {
+            self.draw_flames_halo(view);
+        }
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             self.draw_tools(ctx, u, inp);
         }
@@ -693,6 +917,11 @@ impl Play {
             }
         }
         if self.paused {
+            if matches!(self.kind, PlayKind::Chrono(..)) {
+                // Chrono : la pause cache la grille (le temps arrêté ne sert pas à réfléchir).
+                let r = board_rect();
+                rrect(r.x - 10.0, r.y - 10.0, r.w + 20.0, r.h + 20.0, 22.0, u.border);
+            }
             self.draw_pause(ctx, u, inp, view);
         }
         if let Some(o) = &self.outcome {
@@ -703,8 +932,12 @@ impl Play {
     fn draw_header(&self, ctx: &Ctx, u: &Universe, inp: &Input) {
         let f = &ctx.fonts.main;
         let title = match self.kind {
+            PlayKind::Campaign(Skill::Lucifer, i) => format!("{} · {}", tr(ctx.lang, T::Lucifer), crate::lucifer::roman(i as u32 + 1)),
             PlayKind::Campaign(skill, i) => format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()])),
             PlayKind::Trial(_) => tr(ctx.lang, T::Trial).to_string(),
+            PlayKind::Gate(_) => tr(ctx.lang, T::Gate).to_string(),
+            PlayKind::Daily(day) => format!("{} · #{}", tr(ctx.lang, T::Daily), regions::daily::number(day)),
+            PlayKind::Chrono(tier, _) => format!("{} · {}", tr(ctx.lang, T::Chrono), tier + 1),
             PlayKind::Tutorial(step) => {
                 // Tutoriel : sept points, celui de l'écran en cours plus gros.
                 for k in 0..7u8 {
@@ -723,15 +956,22 @@ impl Play {
         text_c(f, &title, V_W * 0.5, 70.0, fit_size(f, &title, 44.0, 440.0), u.ink);
         // Ligne d'infos : chrono, erreurs ou vies.
         let y = 140.0;
+        if let Some(h) = &self.hud {
+            self.draw_chrono_bar(ctx, u, h);
+            return;
+        }
         if ctx.save.show_timer {
             let secs = self.outcome.as_ref().map_or(self.elapsed as u32, |o| o.secs);
             icon_clock(vec2(60.0, y), 20.0, u.ink);
             draw_text_left(f, &fmt_time(secs), 92.0, y, 38.0, u.ink);
         }
-        if let Some(l) = self.lives {
+        if self.lives.is_some() {
+            // Trois flammes ; une erreur en éteint une, qui rétrécit.
             for k in 0..3 {
-                let c = vec2(V_W - 60.0 - k as f32 * 52.0, y);
-                heart(c, 20.0, if (k as u32) < l { rgb(226, 62, 72) } else { alpha(u.ink, 0.2) });
+                let c = vec2(V_W - 164.0 + k as f32 * 52.0, y - 10.0);
+                let out = self.flames_out[k];
+                let life = if out < -5.0 { 0.0 } else if out < 0.0 { 1.0 } else { (1.0 - (self.t - out) / 0.4).clamp(0.0, 1.0) };
+                crate::lucifer::draw_flame(c, 26.0, life, self.t + k as f32);
             }
         } else {
             let e = self.errors_total();
@@ -808,7 +1048,7 @@ impl Play {
             if flash > 0.0 {
                 draw_rectangle(x, y, s + 0.5, s + 0.5, alpha(WHITE, flash));
             }
-            univers::draw_pattern(ci, x, y, s, u.border, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
+            univers::draw_region_pattern(u, ci, x, y, s, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
             // Relief : lumière en haut à gauche, ombre en bas à droite, le long des frontières.
             let (row, c) = (i / n, i % n);
             let same = |j: Option<usize>| j.map_or(false, |j| g.region_of[j] as usize == reg);
@@ -964,6 +1204,45 @@ impl Play {
                 univers::draw_cross(u, c, s, self.board.auto & bit(i) != 0, false);
             }
         }
+        // Brouillon : les pions fantômes, à moitié effacés, avec leur halo (jamais vérifiés).
+        for i in cells(self.ghosts) {
+            for j in cells(g.nbr[i] & !self.board.stars) {
+                let (x, y) = (r.x + (j % n) as f32 * s, r.y + (j / n) as f32 * s);
+                draw_rectangle(x, y, s, s, alpha(WHITE, 0.14));
+            }
+        }
+        for i in cells(self.ghosts) {
+            let c = self.cell_center(i);
+            univers::draw_piece(u, c, s, 1.0, self.t + i as f32);
+            let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
+            draw_rectangle(x + s * 0.08, y + s * 0.08, s * 0.84, s * 0.84, alpha(u.regions[self.colors[g.region_of[i] as usize]], 0.5));
+            draw_circle_lines(c.x, c.y, s * 0.38, 2.0, alpha(u.border, 0.5));
+        }
+        // Défi du jour : le rideau, baissé tant qu'on ne l'a pas touché, puis qui se lève.
+        let lift = match self.curtain {
+            Some(None) => Some(0.0),
+            Some(Some(t0)) if self.t - t0 < 0.5 => Some((self.t - t0) / 0.5),
+            _ => None,
+        };
+        if let Some(k) = lift {
+            let e = ease_in_out(k);
+            let h = r.h * (1.0 - e);
+            let curtain = shade(u.accent, 0.8);
+            rrect(r.x - 6.0, r.y - 6.0, r.w + 12.0, h + 12.0, 18.0, curtain);
+            // Les plis.
+            let folds = 9;
+            for f in 0..folds {
+                let x = r.x + (f as f32 + 0.5) * r.w / folds as f32;
+                draw_line(x, r.y, x, r.y + h, 10.0, alpha(BLACK, 0.12));
+                draw_line(x + 7.0, r.y, x + 7.0, r.y + h, 4.0, alpha(WHITE, 0.12));
+            }
+            if k == 0.0 {
+                let c = r.center();
+                draw_circle(c.x, c.y, 70.0, alpha(WHITE, 0.25 + 0.1 * (self.t * 3.0).sin()));
+                icon_play(c, 34.0, WHITE);
+                text_wrap_c(&ctx.fonts.main, tr(ctx.lang, T::CurtainHint), c.x, c.y + 110.0, 30.0, r.w - 80.0, WHITE);
+            }
+        }
         // Indice, 3e étape : les marques qui découlent du raisonnement.
         if self.hint_stage >= 3 {
             if let Some((Hint::Step(st), _)) = &self.hint {
@@ -1005,7 +1284,7 @@ impl Play {
                 let i = rr as usize * n + cc as usize;
                 let ci = self.colors[g.region_of[i] as usize];
                 draw_rectangle(x, y, cs + 0.5, cs + 0.5, u.regions[ci]);
-                univers::draw_pattern(ci, x, y, cs, u.border, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
+                univers::draw_region_pattern(u, ci, x, y, cs, [0.12, 0.22, 0.35][ctx.save.pattern_level.min(2) as usize]);
                 let c = vec2(x + cs * 0.5, y + cs * 0.5);
                 if self.board.is_star(i) {
                     univers::draw_piece(u, c, cs, 1.0, self.t + i as f32);
@@ -1030,14 +1309,21 @@ impl Play {
     fn draw_tools(&self, ctx: &Ctx, u: &Universe, inp: &Input) {
         let f = &ctx.fonts.main;
         let tools = self.tool_rects();
-        let labels = [T::Undo, T::Redo, T::Hint];
+        let labels = [T::Undo, T::Redo, T::Draft, T::Hint];
         for (k, r) in tools.iter().enumerate() {
             let enabled = match k {
                 0 => self.board.can_undo(),
                 1 => self.board.can_redo(),
+                2 => true,
                 _ => self.hints_allowed,
             };
-            let col = if enabled { u.panel } else { shade(u.panel, 0.88) };
+            let col = if k == 2 && self.draft {
+                mix(u.panel, u.accent, 0.35)
+            } else if enabled {
+                u.panel
+            } else {
+                shade(u.panel, 0.88)
+            };
             let pressed = enabled && ui::pressed_on(inp, *r) && self.outcome.is_none() && !self.paused;
             button_face(*r, col, pressed, 26.0);
             let dy = button_content_dy(pressed);
@@ -1046,11 +1332,22 @@ impl Play {
             match k {
                 0 => icon_turn(ic, 20.0, ink, -1.0),
                 1 => icon_turn(ic, 20.0, ink, 1.0),
+                2 => {
+                    // Un pion fantôme : un cercle en pointillé.
+                    for a in 0..8 {
+                        let t0 = a as f32 * std::f32::consts::TAU / 8.0;
+                        let t1 = t0 + 0.45;
+                        draw_line(ic.x + 15.0 * t0.cos(), ic.y + 15.0 * t0.sin(), ic.x + 15.0 * t1.cos(), ic.y + 15.0 * t1.sin(), 3.5, ink);
+                    }
+                    if self.draft {
+                        draw_circle(ic.x, ic.y, 7.0, ink);
+                    }
+                }
                 _ => icon_bulb(ic, 18.0, ink),
             }
             let label = tr(ctx.lang, labels[k]);
             text_c(f, label, r.center().x, r.y + 68.0 + dy, fit_size(f, label, 28.0, r.w - 16.0), ink);
-            if k == 2 && self.hints_allowed {
+            if k == 3 && self.hints_allowed {
                 let sub = tr(ctx.lang, if self.hints_free { T::HintFree } else { T::HintCost });
                 text_c(f, sub, r.center().x, r.bottom() + 22.0, fit_size(f, sub, 20.0, r.w + 30.0), alpha(u.ink, 0.55));
             }
@@ -1277,14 +1574,100 @@ impl Play {
         rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
         text_c(f, tr(ctx.lang, T::Paused), V_W * 0.5, card.y + 70.0, 56.0, u.ink);
         let (a, b, c) = pause_rects();
-        ui::text_button(inp, ctx, a, tr(ctx.lang, T::Resume), u.accent, WHITE);
+        ui::text_button(inp, ctx, a, tr(ctx.lang, T::Resume), u.accent, u.on_accent);
         ui::text_button(inp, ctx, b, tr(ctx.lang, T::Restart), shade(u.panel, 0.94), u.ink);
         ui::text_button(inp, ctx, c, tr(ctx.lang, T::Quit), shade(u.panel, 0.94), u.ink);
     }
 
+    /// La nuit de Lucifer : un voile sur tout sauf la grille, les étoiles des pièces justes, et l'aube à la
+    /// victoire (le voile passe de la nuit à l'aurore, puis à la couleur de l'univers ; l'étoile du matin se
+    /// lève).
+    fn draw_night(&self, view: Rect) {
+        use crate::lucifer::{DAWN, NIGHT};
+        let fall = (self.t / 0.8).min(1.0);
+        let dawn = match &self.outcome {
+            Some(o) if o.won => ((self.t - o.t) / 2.5).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        let (col, a) = if dawn < 0.5 { (mix(NIGHT, DAWN, dawn * 2.0), 0.75) } else { (DAWN, 0.75 * (1.0 - (dawn - 0.5) * 2.0)) };
+        draw_rectangle(view.x, view.y, view.w, view.h, alpha(col, a * fall));
+        // Une étoile par pièce juste, dans le ciel autour de la grille.
+        let r = board_rect();
+        for i in cells(self.board.stars) {
+            let age = (self.t - self.placed_at[i]).max(0.0);
+            let p = crate::lucifer::sky_star(i, view, r);
+            let tw = 0.7 + 0.3 * (self.t * 2.0 + i as f32).sin();
+            let k = (age / 0.5).min(1.0) * (1.0 - dawn);
+            icon_star(p, 7.0 + 3.0 * k, Color::new(1.0, 0.97, 0.85, 0.9 * k * tw));
+        }
+        if dawn > 0.0 {
+            let rise = ease_in_out(dawn);
+            let c = vec2(V_W * 0.5, view.bottom() - 120.0 + (300.0 - view.bottom()) * rise);
+            crate::lucifer::draw_morning_star(c, 46.0, (dawn * 3.0).min(1.0) * (1.0 - (dawn - 0.85).max(0.0) / 0.15 * 0.6));
+        }
+    }
+
+    /// L'habillage de l'en-tête la nuit : encre claire.
+    fn night_look(&self) -> Universe {
+        let mut u = self.look;
+        let dawn = match &self.outcome {
+            Some(o) if o.won => (self.t - o.t) / 2.5,
+            _ => 0.0,
+        };
+        if dawn < 0.6 {
+            u.ink = Color::new(0.93, 0.92, 0.88, 1.0);
+            u.panel = Color::new(0.18, 0.2, 0.36, 1.0);
+        }
+        u
+    }
+
+    /// À la dernière flamme, le cadre de l'écran respire lentement, d'un halo de braise.
+    fn draw_flames_halo(&self, view: Rect) {
+        if self.lives != Some(1) || self.outcome.is_some() {
+            return;
+        }
+        let a = 0.25 + 0.2 * (self.t * 1.6).sin();
+        for k in 0..4 {
+            let w = 10.0 + k as f32 * 10.0;
+            draw_rectangle_lines(view.x, view.y, view.w, view.h, w, Color::new(1.0, 0.42, 0.12, a / (k as f32 + 1.5)));
+        }
+    }
+
+    /// Chrono : le temps restant en chiffres et en barre, la grille de la manche, et le Fantôme.
+    fn draw_chrono_bar(&self, ctx: &Ctx, u: &Universe, h: &ChronoHud) {
+        let f = &ctx.fonts.main;
+        let low = h.left < 15.0;
+        let pulse = 0.5 + 0.5 * (self.t * 5.0).sin();
+        let warm = Color::new(1.0, 0.68, 0.18, 1.0);
+        icon_clock(vec2(60.0, 132.0), 20.0, if low { warm } else { u.ink });
+        draw_text_left(f, &fmt_time(h.left.max(0.0).ceil() as u32), 92.0, 132.0, 38.0, if low { warm } else { u.ink });
+        draw_text_right(f, &format!("{} / {}", h.grid + 1, h.grids), V_W - 40.0, 132.0, 34.0, alpha(u.ink, 0.7));
+        let bar = Rect::new(40.0, 164.0, V_W - 80.0, 14.0);
+        rrect(bar.x, bar.y, bar.w, bar.h, 7.0, alpha(u.ink, 0.12));
+        let frac = (h.left / h.budget.max(1) as f32).clamp(0.0, 1.0);
+        rrect(bar.x, bar.y, bar.w * frac, bar.h, 7.0, if low { mix(warm, WHITE, 0.3 * pulse) } else { u.accent });
+        // Pièces posées dans la manche, et la fine ligne du record au même instant.
+        let prog = Rect::new(40.0, 186.0, V_W - 80.0, 6.0);
+        rrect(prog.x, prog.y, prog.w, prog.h, 3.0, alpha(u.ink, 0.1));
+        rrect(prog.x, prog.y, prog.w * h.mine.clamp(0.0, 1.0), prog.h, 3.0, alpha(u.ink, 0.55));
+        if let Some(g) = h.ghost {
+            let x = prog.x + prog.w * g.clamp(0.0, 1.0);
+            draw_line(x, prog.y - 6.0, x, prog.y + prog.h + 6.0, 3.0, alpha(u.ink, 0.8));
+        }
+        if low {
+            // Sous 15 s, le cadre de la grille pulse doucement en ambre.
+            let r = board_rect();
+            draw_rectangle_lines(r.x - 14.0, r.y - 14.0, r.w + 28.0, r.h + 28.0, 6.0, alpha(warm, 0.35 + 0.4 * pulse));
+        }
+    }
+
     fn draw_outcome(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect, o: &Outcome) {
         let f = &ctx.fonts.main;
-        let delay = if o.won { 1.3 } else { 0.3 };
+        let delay = match (o.won, self.lucifer) {
+            (true, true) => 2.6,
+            (true, false) => 1.3,
+            _ => 0.3,
+        };
         let k = ((self.t - o.t - delay) / 0.5).clamp(0.0, 1.0);
         if k <= 0.0 {
             return;
@@ -1295,7 +1678,19 @@ impl Play {
         rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.2));
         rrect(card.x, card.y, card.w, card.h, 36.0, u.panel);
         let cx = V_W * 0.5;
-        if o.won {
+        if let (true, PlayKind::Campaign(Skill::Lucifer, i)) = (o.won, self.kind) {
+            // Une page du Livre des aurores : le sceau, la date, les tentatives, le temps.
+            let tries = ctx.save.lucifer_tries_shown(i).max(1);
+            let golden = ctx.save.lucifer_golden(i);
+            let gold = rgb(214, 160, 30);
+            text_c(f, tr(ctx.lang, if golden { T::GoldenDawn } else { T::Dawn }), cx, card.y + 80.0, 62.0, if golden { gold } else { u.ink });
+            text_c(f, &crate::lucifer::roman(i as u32 + 1), cx, card.y + 150.0, 44.0, alpha(u.ink, 0.7));
+            crate::lucifer::draw_seal(&self.level, vec2(cx, card.y + 295.0), 100.0, if golden { gold } else { u.ink }, ((self.t - o.t - delay) / 1.2).clamp(0.0, 1.0));
+            let (y, m, d) = regions::daily::ymd(crate::platform::today());
+            text_c(f, &format!("{d:02}/{m:02}/{y}"), cx, card.y + 440.0, 32.0, u.ink);
+            let line = format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::Attempts), &[&tries.to_string()]));
+            text_c(f, &line, cx, card.y + 484.0, 30.0, alpha(u.ink, 0.7));
+        } else if o.won {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
             // Trois étoiles qui apparaissent l'une après l'autre.
             for s in 0..3 {
@@ -1311,8 +1706,10 @@ impl Play {
                 (o.errors == 0, tr(ctx.lang, T::NoMistake).to_string()),
                 (o.under, fill(tr(ctx.lang, T::UnderTime), &[&fmt_time(self.level.target_secs())])),
             ];
-            if matches!(self.kind, PlayKind::Trial(_)) {
-                text_c(f, tr(ctx.lang, T::TrialWon), cx, card.y + 270.0, 40.0, u.accent);
+            match self.kind {
+                PlayKind::Trial(_) => text_c(f, tr(ctx.lang, T::TrialWon), cx, card.y + 270.0, 40.0, u.accent),
+                PlayKind::Gate(_) => text_c(f, tr(ctx.lang, T::GateWon), cx, card.y + 270.0, 40.0, u.accent),
+                _ => {}
             }
             for (j, (ok, txt)) in lines.iter().enumerate() {
                 let y = card.y + 310.0 + j as f32 * 52.0;
@@ -1324,7 +1721,13 @@ impl Play {
                 }
                 draw_text_left(f, txt, card.x + 124.0, y, 34.0, if *ok { u.ink } else { alpha(u.ink, 0.45) });
             }
-            let t_line = if o.record { format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord)) } else { format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::BestTime), &[&fmt_time(self.best_before)])) };
+            let t_line = if o.record {
+                format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord))
+            } else if self.best_before > 0 {
+                format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::BestTime), &[&fmt_time(self.best_before)]))
+            } else {
+                fmt_time(o.secs)
+            };
             let medal = self.level.medal(o.secs);
             if medal > 0 {
                 // Médaille de temps, et son nom.
@@ -1337,14 +1740,33 @@ impl Play {
             }
         } else {
             text_c(f, tr(ctx.lang, T::Lost), cx, card.y + 90.0, 70.0, u.ink);
-            let why = if self.sudden_death { T::TrialLost } else { T::LostReason };
+            let why = match self.kind {
+                PlayKind::Gate(_) => T::GateLost,
+                PlayKind::Trial(_) => T::TrialLost,
+                _ => T::LostReason,
+            };
             text_wrap_c(f, tr(ctx.lang, why), cx, card.y + 170.0, 34.0, card.w - 80.0, u.ink);
         }
         let (a, b, c) = outcome_rects();
         let shift = card.y - 300.0;
         let mv = |r: Rect| Rect::new(r.x, r.y + shift, r.w, r.h);
-        ui::text_button(inp, ctx, mv(a), tr(ctx.lang, if o.won { T::Next } else { T::Retry }), u.accent, WHITE);
-        ui::text_button(inp, ctx, mv(b), tr(ctx.lang, T::Replay), shade(u.panel, 0.94), u.ink);
+        let daily = matches!(self.kind, PlayKind::Daily(_));
+        let la = if !o.won {
+            T::Retry
+        } else if daily {
+            T::Share
+        } else {
+            T::Next
+        };
+        let lb = if self.lucifer {
+            T::Book
+        } else if daily {
+            T::Daily
+        } else {
+            T::Replay
+        };
+        ui::text_button(inp, ctx, mv(a), tr(ctx.lang, la), u.accent, u.on_accent);
+        ui::text_button(inp, ctx, mv(b), tr(ctx.lang, lb), shade(u.panel, 0.94), u.ink);
         ui::text_button(inp, ctx, mv(c), tr(ctx.lang, T::Menu), shade(u.panel, 0.94), u.ink);
         let _ = o.errors;
     }

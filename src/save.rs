@@ -8,12 +8,41 @@ const SKILLS: usize = Skill::COUNT;
 #[derive(Clone, Debug, Default, SerJson, DeJson)]
 #[nserde(default)]
 pub struct DayResult {
-    /// Jour (jours depuis le 1er janvier 1970, UTC).
+    /// Le jour du défi (jours depuis le 1er janvier 1970, à la date locale).
     pub day: u32,
     pub secs: u32,
+    /// Poses refusées (sans les indices).
     pub errors: u32,
     pub hints: u32,
     pub auto_cross: bool,
+    /// Le jour où il a été fini (un autre jour : défi rattrapé).
+    pub played_on: u32,
+    /// Médaille de temps (0 à 3) et étoiles (1 à 3).
+    pub medal: u8,
+    pub stars: u8,
+    /// Une marque par pièce, dans l'ordre de pose finale (cases du message partagé).
+    pub marks: Vec<u8>,
+}
+
+impl DayResult {
+    /// Défi rattrapé un autre jour.
+    pub fn late(&self) -> bool {
+        self.played_on != 0 && self.played_on != self.day
+    }
+}
+
+/// Un palier du Chrono : ses manches jouées, sa meilleure médaille et ses records (avec et sans croix
+/// automatiques), et le rythme du meilleur record (le Fantôme).
+#[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
+#[nserde(default)]
+pub struct ChronoRecord {
+    pub runs: u32,
+    pub medal: u8,
+    pub best_left: f32,
+    pub best_left_auto: f32,
+    /// Temps de la manche à chaque pièce posée, dans la meilleure manche.
+    pub pace: Vec<f32>,
+    pub pace_auto: Vec<f32>,
 }
 
 /// Une grille en cours, pour la reprendre si le jeu a été fermé.
@@ -35,6 +64,8 @@ pub struct Resume {
     /// Journal des pièces justes, dans l'ordre de pose : la case, puis 0 (rien), 1 (une erreur depuis la
     /// pièce précédente) ou 2 (un indice). Sert aux cases du message partagé.
     pub log: Vec<u8>,
+    /// Des croix automatiques ont servi pendant la partie (le 🪄 du message), même si le réglage a changé.
+    pub auto_used: bool,
 }
 
 #[derive(Clone, Debug, SerJson, DeJson)]
@@ -88,6 +119,21 @@ pub struct SaveData {
     /// Grille de l'Épreuve d'entrée en cours (chaque mode a sa grille en cours, pour ne jamais effacer celle
     /// d'un autre).
     pub trial_current: Option<Resume>,
+    /// Grille de la Porte en cours.
+    pub gate_current: Option<Resume>,
+    /// Défis du jour commencés et pas finis : un par jour (l'archive comprise).
+    pub daily_open: Vec<Resume>,
+    /// Grille Lucifer en cours (à part de la campagne : un geste ailleurs ne l'efface pas).
+    pub luc_current: Option<Resume>,
+    /// Lucifer : tentatives par grille, le jour de la première victoire (0 : pas encore vaincue), et les
+    /// tentatives qu'il avait fallu, figées à cette victoire (1 : aube dorée).
+    pub luc_tries: Vec<u32>,
+    pub luc_won: Vec<u32>,
+    pub luc_won_tries: Vec<u32>,
+    /// Chrono : un record par palier.
+    pub chrono: Vec<ChronoRecord>,
+    /// Le Fantôme du Chrono masqué.
+    pub hide_ghost: bool,
 }
 
 impl Default for SaveData {
@@ -116,6 +162,14 @@ impl Default for SaveData {
             trial_tries: 0,
             gate_tries: 0,
             trial_current: None,
+            gate_current: None,
+            daily_open: Vec::new(),
+            luc_current: None,
+            luc_tries: Vec::new(),
+            luc_won: Vec::new(),
+            luc_won_tries: Vec::new(),
+            chrono: Vec::new(),
+            hide_ghost: false,
         }
     }
 }
@@ -172,6 +226,13 @@ impl SaveData {
                 // Une grille en cours de cette campagne n'est plus la même grille.
                 if self.current.as_ref().map_or(false, |r| r.mode == 0 && r.skill as usize == sk) {
                     self.current = None;
+                }
+                if sk == Skill::Lucifer.index() {
+                    // Le Livre des aurores parlait des anciennes grilles.
+                    self.luc_current = None;
+                    self.luc_tries.clear();
+                    self.luc_won.clear();
+                    self.luc_won_tries.clear();
                 }
                 changed = true;
             }
@@ -244,7 +305,7 @@ impl SaveData {
     }
 
     /// Expert s'ouvre avec les chapitres D1 à D3 finis, ou l'Épreuve d'entrée réussie ; Lucifer avec les
-    /// chapitres E1 et E2, ou la Porte franchie.
+    /// chapitres E1 et E2, ou la Porte franchie. (Les grilles Lucifer gagnées n'entrent pas au Sentier.)
     pub fn skill_open(&self, skill: Skill) -> bool {
         match skill {
             Skill::Expert => self.first_done(Skill::Hard, EXPERT_AFTER) || self.owns(OWN_TRIAL),
@@ -265,18 +326,90 @@ impl SaveData {
         true
     }
 
-    /// La grille en cours d'un mode (`Resume::mode`) : chacun a la sienne.
-    pub fn resume_slot(&mut self, mode: u8) -> &mut Option<Resume> {
+    /// La grille en cours d'un mode (`Resume::mode`) : chaque mode a la sienne, et le défi du jour une par
+    /// jour (`level` est alors le jour). Le Chrono (4) ne se reprend pas.
+    pub fn resume_of(&self, mode: u8, level: u32) -> Option<&Resume> {
         match mode {
-            1 => &mut self.trial_current,
-            _ => &mut self.current,
+            0 => self.current.as_ref(),
+            1 => self.trial_current.as_ref(),
+            2 => self.gate_current.as_ref(),
+            3 => self.daily_open.iter().find(|r| r.level == level),
+            5 => self.luc_current.as_ref(),
+            _ => None,
         }
     }
 
-    pub fn resume_of(&self, mode: u8) -> Option<&Resume> {
+    /// Range (ou efface, avec `None`) la grille en cours d'un mode.
+    pub fn set_resume(&mut self, mode: u8, level: u32, r: Option<Resume>) {
         match mode {
-            1 => self.trial_current.as_ref(),
-            _ => self.current.as_ref(),
+            0 => self.current = r,
+            1 => self.trial_current = r,
+            2 => self.gate_current = r,
+            3 => {
+                self.daily_open.retain(|x| x.level != level);
+                self.daily_open.extend(r);
+            }
+            5 => self.luc_current = r,
+            _ => {}
+        }
+    }
+
+    /// Le résultat du défi du jour `day`, s'il est fini.
+    pub fn day_result(&self, day: u32) -> Option<&DayResult> {
+        self.daily.iter().find(|r| r.day == day)
+    }
+
+    /// Enregistre un défi fini (une seule fois : il rapporte ses étoiles une seule fois).
+    pub fn daily_won(&mut self, r: DayResult) -> bool {
+        if self.day_result(r.day).is_some() {
+            return false;
+        }
+        self.solved_total += 1;
+        if r.errors + r.hints == 0 {
+            self.perfect_total += 1;
+        }
+        self.daily.push(r);
+        true
+    }
+
+    /// Les étoiles du Sentier : la campagne (Facile à Expert) et les défis du jour (verdict §4.1). Recalculées
+    /// depuis les grilles : une campagne régénérée ne fausse rien.
+    pub fn sentier_stars(&self) -> u32 {
+        [Skill::Easy, Skill::Medium, Skill::Hard, Skill::Expert].iter().map(|&s| self.skill_stars(s)).sum::<u32>() + self.daily.iter().map(|r| r.stars as u32).sum::<u32>()
+    }
+
+    /// Une tentative de plus sur la grille Lucifer `i`.
+    pub fn lucifer_try(&mut self, i: usize) {
+        if self.luc_tries.len() <= i {
+            self.luc_tries.resize(i + 1, 0);
+        }
+        self.luc_tries[i] += 1;
+    }
+
+    /// La grille Lucifer `i` est vaincue le jour `day` (la première victoire seulement est notée, avec les
+    /// tentatives qu'il a fallu).
+    pub fn lucifer_won(&mut self, i: usize, day: u32) {
+        if self.luc_won.len() <= i {
+            self.luc_won.resize(i + 1, 0);
+            self.luc_won_tries.resize(i + 1, 0);
+        }
+        if self.luc_won[i] == 0 {
+            self.luc_won[i] = day.max(1);
+            self.luc_won_tries[i] = self.luc_tries.get(i).copied().unwrap_or(1).max(1);
+        }
+    }
+
+    /// La grille Lucifer `i` a été gagnée au premier essai : l'aube dorée.
+    pub fn lucifer_golden(&self, i: usize) -> bool {
+        self.luc_won.get(i).copied().unwrap_or(0) > 0 && self.luc_won_tries.get(i).copied().unwrap_or(0) == 1
+    }
+
+    /// Les tentatives d'une grille Lucifer : figées à la victoire, sinon le compte en cours.
+    pub fn lucifer_tries_shown(&self, i: usize) -> u32 {
+        if self.luc_won.get(i).copied().unwrap_or(0) > 0 {
+            self.luc_won_tries.get(i).copied().unwrap_or(1)
+        } else {
+            self.luc_tries.get(i).copied().unwrap_or(0)
         }
     }
 
@@ -370,14 +503,50 @@ mod tests {
         assert!(s.current.is_some(), "la grille Facile en cours reste");
     }
 
-    /// Chaque mode a sa grille en cours : l'Épreuve n'efface pas la campagne.
+    #[test]
+    fn daily_results() {
+        let mut s = SaveData::default();
+        let r = DayResult { day: 20_790, played_on: 20_790, stars: 3, medal: 2, ..Default::default() };
+        assert!(s.daily_won(r.clone()));
+        assert!(!s.daily_won(r), "un défi ne rapporte qu'une fois");
+        assert_eq!(s.sentier_stars(), 3);
+        let late = DayResult { day: 20_788, played_on: 20_790, ..Default::default() };
+        assert!(late.late());
+        assert!(!DayResult { day: 5, played_on: 0, ..Default::default() }.late());
+        s.lucifer_try(4);
+        s.lucifer_try(4);
+        s.lucifer_won(4, 20_790);
+        s.lucifer_won(4, 20_800);
+        assert_eq!((s.luc_tries[4], s.luc_won[4]), (2, 20_790));
+        assert!(!s.lucifer_golden(4));
+        // Aube dorée : gagnée au premier essai, et elle le reste même si l'on rejoue la grille.
+        s.lucifer_try(7);
+        s.lucifer_won(7, 20_791);
+        s.lucifer_try(7);
+        s.lucifer_try(7);
+        assert!(s.lucifer_golden(7));
+        assert_eq!(s.lucifer_tries_shown(7), 1);
+    }
+
+    /// Chaque mode a sa grille en cours : l'Épreuve, la Porte, Lucifer et chaque défi du jour n'effacent
+    /// jamais celle d'un autre. Le Chrono ne se reprend pas.
     #[test]
     fn resume_slots_are_separate() {
         let mut s = SaveData::parse(V011).unwrap();
-        *s.resume_slot(1) = Some(Resume { mode: 1, level: 2, ..Default::default() });
-        assert!(s.current.is_some());
-        assert_eq!(s.resume_of(1).map(|r| r.level), Some(2));
-        assert_eq!(s.resume_of(0).map(|r| r.level), Some(3));
+        for (mode, level) in [(1u8, 2u32), (2, 4), (3, 20_790), (3, 20_791), (5, 6)] {
+            s.set_resume(mode, level, Some(Resume { mode, level, ..Default::default() }));
+        }
+        s.set_resume(4, 0, Some(Resume { mode: 4, ..Default::default() }));
+        assert_eq!(s.resume_of(0, 0).map(|r| r.level), Some(3), "la campagne garde sa grille");
+        assert_eq!(s.resume_of(1, 0).map(|r| r.level), Some(2));
+        assert_eq!(s.resume_of(2, 0).map(|r| r.level), Some(4));
+        assert_eq!(s.resume_of(3, 20_790).map(|r| r.level), Some(20_790));
+        assert_eq!(s.resume_of(3, 20_791).map(|r| r.level), Some(20_791));
+        assert_eq!(s.resume_of(5, 0).map(|r| r.level), Some(6));
+        assert!(s.resume_of(4, 0).is_none());
+        s.set_resume(3, 20_790, None);
+        assert!(s.resume_of(3, 20_790).is_none());
+        assert!(s.resume_of(3, 20_791).is_some());
     }
 
     #[test]

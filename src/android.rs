@@ -26,6 +26,19 @@ mod imp {
     pub fn tz_offset_min() -> Option<i32> {
         unsafe {
             let env = attach_jni_env();
+            // Un cadre de références locales : tout ce qu'on crée ici est libéré en sortant.
+            if (**env).PushLocalFrame.unwrap()(env, 16) != 0 {
+                clear_exception(env);
+                return None;
+            }
+            let r = tz_offset_in_frame(env);
+            (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
+            r
+        }
+    }
+
+    unsafe fn tz_offset_in_frame(env: *mut ndk_sys::JNIEnv) -> Option<i32> {
+        {
             let cls = (**env).FindClass.unwrap()(env, b"java/util/TimeZone\0".as_ptr() as _);
             if cls.is_null() || clear_exception(env) {
                 return None;
@@ -74,6 +87,18 @@ mod imp {
     pub fn share(text: &str) -> bool {
         unsafe {
             let env = attach_jni_env();
+            if (**env).PushLocalFrame.unwrap()(env, 32) != 0 {
+                clear_exception(env);
+                return false;
+            }
+            let ok = share_in_frame(env, text);
+            (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
+            ok
+        }
+    }
+
+    unsafe fn share_in_frame(env: *mut ndk_sys::JNIEnv, text: &str) -> bool {
+        {
             let action = jstr(env, "android.intent.action.SEND");
             let intent = ndk_utils::new_object!(env, "android/content/Intent", "(Ljava/lang/String;)V", action);
             if intent.is_null() || clear_exception(env) {

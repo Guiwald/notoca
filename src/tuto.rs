@@ -246,7 +246,7 @@ impl Tuto {
 
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         self.play.draw(ctx, inp, view);
-        let u = &univers::UNIVERSES[ctx.universe];
+        let u = &crate::current_look(ctx);
         // Bouton « passer » (⏭).
         let c = vec2(V_W - 64.0, 70.0);
         ui::round_button(inp, c, 40.0, u.panel, |c| {

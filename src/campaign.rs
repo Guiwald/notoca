@@ -339,6 +339,11 @@ pub fn load(skill: Skill) -> Vec<Level> {
     Vec::<Level>::deserialize_json(text).unwrap_or_default()
 }
 
+/// La Porte de Lucifer : sa réserve de grilles (verdict §4.2), générée par `examples/genlucifer.rs`.
+pub fn load_gate() -> Vec<Level> {
+    Vec::<Level>::deserialize_json(include_str!("../assets/porte.json")).unwrap_or_default()
+}
+
 /// L'Épreuve d'entrée d'Expert : sa réserve de grilles (verdict §4.2).
 pub fn load_trial() -> Vec<Level> {
     Vec::<Level>::deserialize_json(include_str!("../assets/epreuve.json")).unwrap_or_default()
@@ -348,6 +353,37 @@ pub fn load_trial() -> Vec<Level> {
 mod tests {
     use super::*;
     use crate::gen;
+
+    /// La Porte : 5 grilles 11×11 à une pièce, une Impasse au moins.
+    #[test]
+    fn gate_grids_fit_the_verdict() {
+        let l = load_gate();
+        assert_eq!(l.len(), 5);
+        for lv in &l {
+            assert!(gen::check(&lv.p));
+            assert_eq!((lv.p.n, lv.p.k, lv.p.knight), (11, 1, false));
+            assert_eq!(lv.hardest(), Tech::Contradiction);
+        }
+    }
+
+    /// Lucifer (verdict §7.3) : les Douze alternent une pièce 11×11, Deux par ligne 10×10 et Piquants longs
+    /// 11×11, avec leurs Impasses exigées ; puis les Impasses montent de 2 à 5.
+    #[test]
+    fn lucifer_follows_the_verdict() {
+        let l = load(Skill::Lucifer);
+        assert_eq!(l.len(), 30);
+        for (i, lv) in l.iter().enumerate() {
+            let c = human::grade(&lv.p.geom(), Tech::Contradiction).uses_of(Tech::Contradiction);
+            let (n, k, knight, need) = match i % 3 {
+                0 => (11, 1, false, 2),
+                1 => (10, 2, false, 1),
+                _ => (11, 1, true, 2),
+            };
+            assert_eq!((lv.p.n, lv.p.k, lv.p.knight), (n, k, knight), "Lucifer {}", i + 1);
+            let need = if i < 12 { need } else { (2 + (i as u32 - 12) / 5).min(5) };
+            assert!(c >= need, "Lucifer {} : {c} Impasses, {need} exigées", i + 1);
+        }
+    }
 
     /// L'Épreuve : 5 grilles 9×9, score de 100 à 120, Triplet exigé, rien de plus fin.
     #[test]
