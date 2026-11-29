@@ -1,0 +1,52 @@
+[package]
+name = "regions"
+version = "0.0.1"
+edition = "2021"
+description = "Notoca — un puzzle de logique : une pièce par ligne, colonne et région, sans jamais se toucher. Rust, web + Android."
+license = "MIT"
+
+[lib]
+name = "regions"
+path = "src/lib.rs"
+
+[[bin]]
+name = "regions"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
+nanoserde = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[package.metadata.android]
+# Construit par cargo-quad-apk (voir docs/android.md et .github/workflows/android.yml).
+# Le dernier segment de package_name doit rester égal au nom du binaire (« regions ») : l'outil en tire
+# le nom de la bibliothèque native chargée au démarrage. Identifiant définitif : ne jamais le changer,
+# sinon les mises à jour ne s'installent plus par-dessus.
+package_name = "fr.guiwald.regions"
+label = "Notoca"
+res = "android/res"
+icon = "@mipmap/ic_launcher"
+fullscreen = true
+build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+min_sdk_version = 26
+android_version = 36
+target_sdk_version = 36
+
+[package.metadata.android.application_attributes]
+"android:roundIcon" = "@mipmap/ic_launcher_round"
+
+[package.metadata.android.activity_attributes]
+"android:screenOrientation" = "portrait"
+"android:exported" = "true"

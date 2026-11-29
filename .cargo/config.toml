@@ -1,0 +1,4 @@
+# quad-snd (audio de macroquad) déclare ses fonctions JS sans module d'import explicite :
+# les versions récentes de Rust refusent alors l'édition de liens WASM sans cette option.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

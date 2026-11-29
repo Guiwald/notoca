@@ -1,0 +1,500 @@
+//! Application : menus, écrans, boucle principale.
+
+mod android;
+mod gfx;
+mod i18n;
+mod play;
+mod save;
+mod sfx;
+mod ui;
+mod univers;
+
+use macroquad::experimental::coroutines::start_coroutine;
+use macroquad::prelude::*;
+
+use regions::campaign::{self, Level, Skill};
+
+use gfx::*;
+use i18n::{fill, tr, Lang, T};
+use play::{Play, PlayAction, PlayKind};
+use save::SaveData;
+use sfx::{Audio, Sfx};
+use ui::Input;
+
+pub struct Ctx {
+    pub fonts: Fonts,
+    pub audio: Audio,
+    pub save: SaveData,
+    pub lang: Lang,
+    /// Une campagne par difficulté (indice de `Skill`).
+    pub campaigns: Vec<Vec<Level>>,
+    /// Univers choisi (indice dans `univers::UNIVERSES`).
+    pub universe: usize,
+    /// Message court affiché en bas de l'écran, et son âge (secondes).
+    pub toast: Option<(String, f32)>,
+}
+
+pub fn skill_name(s: Skill) -> T {
+    [T::Easy, T::Medium, T::Hard, T::Expert, T::Lucifer][s.index()]
+}
+
+fn skill_desc(s: Skill) -> T {
+    [T::EasyDesc, T::MediumDesc, T::HardDesc, T::ExpertDesc, T::LuciferDesc][s.index()]
+}
+
+/// Difficultés jouables dans cette version.
+const OPEN_SKILLS: [Skill; 3] = [Skill::Easy, Skill::Medium, Skill::Hard];
+
+enum Screen {
+    Home,
+    Levels { skill: Skill, page: usize },
+    Settings,
+    Langs,
+    Credits,
+    Universes,
+    Play(Box<Play>),
+}
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "Notoca".to_owned(),
+        window_width: 450,
+        window_height: 800,
+        high_dpi: true,
+        sample_count: if cfg!(target_os = "android") { 1 } else { 4 },
+        window_resizable: true,
+        ..Default::default()
+    }
+}
+
+/// Caméra qui place le repère virtuel portrait au centre de l'écran, sans déformation.
+fn make_camera() -> (Camera2D, Rect) {
+    let (sw, sh) = (screen_width().max(1.0), screen_height().max(1.0));
+    let scale = (sw / V_W).min(sh / V_H);
+    let (vw, vh) = (sw / scale, sh / scale);
+    let view = Rect::new((V_W - vw) * 0.5, (V_H - vh) * 0.5, vw, vh);
+    let mut cam = Camera2D::from_display_rect(view);
+    cam.zoom.y = -cam.zoom.y;
+    (cam, view)
+}
+
+fn start_level(ctx: &Ctx, skill: Skill, i: usize) -> Screen {
+    let levels = &ctx.campaigns[skill.index()];
+    let i = i.min(levels.len().saturating_sub(1));
+    Screen::Play(Box::new(Play::new(levels[i].clone(), PlayKind::Campaign(skill, i), ctx)))
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/LilitaOne-Regular.ttf")).expect("police");
+    let mut save = SaveData::load();
+    let lang = Lang::from_code(&save.lang).or_else(|| save::locale().as_deref().and_then(Lang::from_code)).unwrap_or(Lang::En);
+    if save.lang.is_empty() {
+        save.lang = lang.code().to_string();
+    }
+    let timbres: Vec<sfx::Timbre> = univers::UNIVERSES.iter().map(|u| u.timbre).collect();
+    // Les sons se chargent en tâche de fond : dans un navigateur, l'audio attend le premier geste.
+    let loader = start_coroutine(Audio::load(timbres));
+    let mut audio_ready = false;
+    rand::srand((get_time() * 1000.0) as u64);
+    let universe = univers::by_id(&save.universe);
+    let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, universe, toast: None };
+    let mut screen = Screen::Home;
+    let mut press_pos = Vec2::ZERO;
+    let mut t = 0.0f32;
+    let mut last_mouse_y: Option<f32> = None;
+
+    loop {
+        if !audio_ready && loader.is_done() {
+            if let Some(mut a) = loader.retrieve() {
+                a.enabled = ctx.save.sound;
+                ctx.audio = a;
+            }
+            audio_ready = true;
+        }
+        let (cam, view) = make_camera();
+        set_camera(&cam);
+        let mouse = cam.screen_to_world(Vec2::from(mouse_position()));
+        let pressed = is_mouse_button_pressed(MouseButton::Left);
+        if pressed {
+            press_pos = mouse;
+        }
+        let down = is_mouse_button_down(MouseButton::Left);
+        let mut scroll = mouse_wheel().1 * 0.5;
+        if down {
+            if let Some(y) = last_mouse_y {
+                scroll += y - mouse.y;
+            }
+            last_mouse_y = Some(mouse.y);
+        } else {
+            last_mouse_y = None;
+        }
+        let inp = Input { pos: mouse, pressed, down, released: is_mouse_button_released(MouseButton::Left), press_pos, scroll };
+        t += get_frame_time();
+
+        let u = univers::UNIVERSES[ctx.universe];
+        let next = match &mut screen {
+            Screen::Play(p) => {
+                let action = p.update(&mut ctx, &inp);
+                p.draw(&ctx, &inp, view);
+                match action {
+                    PlayAction::None => None,
+                    PlayAction::Home => Some(Screen::Levels { skill: match p.kind { PlayKind::Campaign(s, _) => s }, page: 0 }),
+                    PlayAction::Replay => {
+                        let PlayKind::Campaign(s, i) = p.kind;
+                        Some(start_level(&ctx, s, i))
+                    }
+                    PlayAction::Next => {
+                        let PlayKind::Campaign(s, i) = p.kind;
+                        if i + 1 < ctx.campaigns[s.index()].len() {
+                            Some(start_level(&ctx, s, i + 1))
+                        } else {
+                            Some(Screen::Levels { skill: s, page: 0 })
+                        }
+                    }
+                }
+            }
+            Screen::Home => home(&mut ctx, &inp, view, t, &u),
+            Screen::Levels { skill, page } => levels(&mut ctx, &inp, view, t, &u, *skill, page),
+            Screen::Settings => settings(&mut ctx, &inp, view, t, &u),
+            Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
+            Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
+            Screen::Universes => universes(&mut ctx, &inp, view, t, &u),
+        };
+        if let Some(s) = next {
+            screen = s;
+        }
+        // Message court.
+        if let Some((msg, age)) = &mut ctx.toast {
+            *age += get_frame_time();
+            let a = (1.0 - (*age - 2.2).max(0.0) / 0.4).clamp(0.0, 1.0);
+            let f = &ctx.fonts.main;
+            let size = fit_size(f, msg, 28.0, V_W - 120.0);
+            let w = text_size(f, msg, size).x + 60.0;
+            let r = Rect::new(V_W * 0.5 - w * 0.5, view.bottom() - 170.0, w, 70.0);
+            rrect(r.x, r.y, r.w, r.h, 35.0, Color::new(0.1, 0.11, 0.16, 0.88 * a));
+            text_c(f, msg, V_W * 0.5, r.center().y - 3.0, size, alpha(WHITE, a));
+            if *age > 2.6 {
+                ctx.toast = None;
+            }
+        }
+        next_frame().await;
+    }
+}
+
+fn back_button(ctx: &Ctx, inp: &Input, u: &univers::Universe) -> bool {
+    ui::round_button(inp, vec2(64.0, 70.0), 40.0, u.panel, |c| icon_arrow(c, 18.0, u.ink, true));
+    let hit = ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0);
+    if hit {
+        ctx.audio.play(Sfx::Click);
+    }
+    hit
+}
+
+fn title_logo(ctx: &Ctx, u: &univers::Universe, y: f32, t: f32) {
+    let f = &ctx.fonts.main;
+    let name = tr(ctx.lang, T::GameName);
+    // Une petite grille 4×4 animée au-dessus du nom.
+    let s = 46.0;
+    let x0 = V_W * 0.5 - 2.0 * s;
+    let y0 = y - 250.0;
+    let sol = [1usize, 3, 0, 2];
+    for r in 0..4 {
+        for c in 0..4 {
+            let reg = [[0, 0, 1, 1], [0, 2, 2, 1], [3, 2, 2, 1], [3, 3, 3, 1]][r][c];
+            draw_rectangle(x0 + c as f32 * s, y0 + r as f32 * s, s, s, u.regions[reg]);
+        }
+    }
+    draw_rectangle_lines(x0 - 3.0, y0 - 3.0, 4.0 * s + 6.0, 4.0 * s + 6.0, 6.0, u.border);
+    for r in 0..4 {
+        let k = ((t * 1.2 - r as f32 * 0.35).rem_euclid(4.0)).min(1.0);
+        univers::draw_piece(u, vec2(x0 + sol[r] as f32 * s + s * 0.5, y0 + r as f32 * s + s * 0.5), s, k, t + r as f32);
+    }
+    text_c_outline(f, name, V_W * 0.5, y, 112.0, WHITE, u.border);
+}
+
+fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    title_logo(ctx, u, 400.0, t);
+    text_wrap_c(f, tr(ctx.lang, T::Tagline), V_W * 0.5, 470.0, 28.0, V_W - 120.0, alpha(u.ink, 0.75));
+
+    // Choix de la difficulté : trois au choix, puis Expert et Lucifer à débloquer.
+    let sk = ctx.save.sk();
+    let w = (V_W - 48.0 - 2.0 * 14.0) / 3.0;
+    let mut next = None;
+    let mut pick = None;
+    for (k, &s) in OPEN_SKILLS.iter().enumerate() {
+        let r = Rect::new(24.0 + k as f32 * (w + 14.0), 580.0, w, 84.0);
+        let sel = s == sk;
+        if ui::text_button(inp, ctx, r, tr(ctx.lang, skill_name(s)), if sel { u.accent } else { u.panel }, if sel { WHITE } else { u.ink }) {
+            pick = Some(s);
+        }
+    }
+    let w2 = (V_W - 48.0 - 14.0) / 2.0;
+    for (k, &s) in [Skill::Expert, Skill::Lucifer].iter().enumerate() {
+        let r = Rect::new(24.0 + k as f32 * (w2 + 14.0), 680.0, w2, 74.0);
+        let open = ctx.save.skill_open(s);
+        let sel = s == sk;
+        let col = if !open { shade(u.panel, 0.85) } else if sel { if s == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent } } else { u.panel };
+        let ink = if !open { alpha(u.ink, 0.45) } else if sel { WHITE } else if s == Skill::Lucifer { rgb(200, 40, 60) } else { u.ink };
+        let label = tr(ctx.lang, skill_name(s));
+        if ui::text_button(inp, ctx, r, label, col, ink) {
+            if open {
+                pick = Some(s);
+            } else {
+                ctx.audio.play(Sfx::Wrong);
+                let (key, n) = if s == Skill::Expert { (T::ExpertLocked, save::EXPERT_AFTER) } else { (T::LuciferLocked, save::LUCIFER_AFTER) };
+                ctx.toast = Some((fill(tr(ctx.lang, key), &[&n.to_string()]), 0.0));
+            }
+        }
+        if !open {
+            icon_lock(vec2(r.x + 38.0, r.center().y - 4.0), 14.0, ink, 5.0);
+        }
+    }
+    if let Some(s) = pick {
+        ctx.audio.play(Sfx::Click);
+        ctx.save.skill = s.index() as u8;
+        ctx.save.store();
+    }
+    let sk = ctx.save.sk();
+    text_wrap_c(f, tr(ctx.lang, skill_desc(sk)), V_W * 0.5, 772.0, 25.0, V_W - 100.0, alpha(u.ink, 0.7));
+    let count = ctx.campaigns[sk.index()].len();
+    let done = ctx.save.done_count(sk);
+    let prog = fill(tr(ctx.lang, T::LevelsDone), &[&done.to_string(), &count.to_string()]);
+    text_c(f, &prog, V_W * 0.5, 840.0, 30.0, u.ink);
+
+    // Jouer : le prochain niveau.
+    let play = Rect::new(110.0, 880.0, V_W - 220.0, 120.0);
+    let nl = ctx.save.next_level(sk, count);
+    let label = format!("{} · {}", tr(ctx.lang, if done > 0 { T::Continue } else { T::Play }), nl + 1);
+    if ui::text_button(inp, ctx, play, &label, if sk == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent }, WHITE) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(start_level(ctx, sk, nl));
+    }
+    let bw = (V_W - 48.0 - 2.0 * 14.0) / 3.0;
+    let row = [T::Campaign, T::Universes, T::Settings];
+    for (k, key) in row.iter().enumerate() {
+        let r = Rect::new(24.0 + k as f32 * (bw + 14.0), 1030.0, bw, 96.0);
+        if ui::text_button(inp, ctx, r, tr(ctx.lang, *key), u.panel, u.ink) {
+            ctx.audio.play(Sfx::Click);
+            next = Some(match k {
+                0 => Screen::Levels { skill: sk, page: nl / 25 },
+                1 => Screen::Universes,
+                _ => Screen::Settings,
+            });
+        }
+    }
+    // Modes à venir.
+    let soon = format!("{} · {} · {}", tr(ctx.lang, T::Daily), tr(ctx.lang, T::Chrono), tr(ctx.lang, T::Soon));
+    text_c(f, &soon, V_W * 0.5, 1175.0, 24.0, alpha(u.ink, 0.45));
+    next
+}
+
+fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, skill: Skill, page: &mut usize) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Home);
+    }
+    let title = tr(ctx.lang, skill_name(skill));
+    text_c(f, title, V_W * 0.5, 70.0, 56.0, u.ink);
+    let stars = ctx.save.skill_stars(skill);
+    let count = ctx.campaigns[skill.index()].len();
+    icon_star(vec2(V_W * 0.5 - 50.0, 140.0), 20.0, rgb(255, 196, 40));
+    draw_text_left(f, &format!("{} / {}", stars, 3 * count), V_W * 0.5 - 22.0, 140.0, 32.0, u.ink);
+    let pages = count.div_ceil(25);
+    *page = (*page).min(pages.saturating_sub(1));
+    let cell = 118.0;
+    let gap = 14.0;
+    let x0 = (V_W - (5.0 * cell + 4.0 * gap)) * 0.5;
+    let y0 = 210.0;
+    let mut next = None;
+    for k in 0..25 {
+        let i = *page * 25 + k;
+        if i >= count {
+            break;
+        }
+        let r = Rect::new(x0 + (k % 5) as f32 * (cell + gap), y0 + (k / 5) as f32 * (cell + gap + 26.0), cell, cell);
+        let open = ctx.save.level_open(skill, i);
+        let st = ctx.save.level_stars(skill, i);
+        let col = if !open { shade(u.panel, 0.85) } else if st > 0 { u.panel } else { u.accent };
+        let ink = if !open { alpha(u.ink, 0.35) } else if st > 0 { u.ink } else { WHITE };
+        let p = open && ui::pressed_on(inp, r);
+        button_face(r, col, p, 26.0);
+        let dy = button_content_dy(p);
+        if open {
+            text_c(f, &(i + 1).to_string(), r.center().x, r.center().y - 10.0 + dy, 46.0, ink);
+            let n = ctx.campaigns[skill.index()][i].p.n;
+            text_c(f, &format!("{n}×{n}"), r.center().x, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.6));
+        } else {
+            icon_lock(vec2(r.center().x, r.center().y - 6.0), 20.0, ink, 6.0);
+        }
+        for s in 0..3 {
+            let c = vec2(r.center().x + (s as f32 - 1.0) * 30.0, r.bottom() + 16.0);
+            icon_star(c, 12.0, if (s as u8) < st { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
+        }
+        if open && ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            next = Some(start_level(ctx, skill, i));
+        }
+    }
+    // Pages.
+    if pages > 1 {
+        let y = 1130.0;
+        if *page > 0 {
+            ui::round_button(inp, vec2(120.0, y), 40.0, u.panel, |c| icon_arrow(c, 18.0, u.ink, true));
+            if ui::round_button_clicked(inp, vec2(120.0, y), 40.0) {
+                ctx.audio.play(Sfx::Click);
+                *page -= 1;
+            }
+        }
+        if *page + 1 < pages {
+            ui::round_button(inp, vec2(V_W - 120.0, y), 40.0, u.panel, |c| icon_arrow(c, 18.0, u.ink, false));
+            if ui::round_button_clicked(inp, vec2(V_W - 120.0, y), 40.0) {
+                ctx.audio.play(Sfx::Click);
+                *page += 1;
+            }
+        }
+        text_c(f, &format!("{} / {}", *page + 1, pages), V_W * 0.5, y, 32.0, u.ink);
+    }
+    next
+}
+
+fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, desc: Option<&str>, on: bool) -> bool {
+    let f = &ctx.fonts.main;
+    let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
+    rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
+    draw_text_left(f, label, r.x + 30.0, r.y + if desc.is_some() { 38.0 } else { 55.0 }, 34.0, u.ink);
+    if let Some(d) = desc {
+        draw_text_left(f, d, r.x + 30.0, r.y + 80.0, fit_size(f, d, 21.0, r.w - 200.0), alpha(u.ink, 0.6));
+    }
+    // Interrupteur.
+    let sw = Rect::new(r.right() - 130.0, r.y + 30.0, 100.0, 50.0);
+    rrect(sw.x, sw.y, sw.w, sw.h, 25.0, if on { u.accent } else { rgb(200, 202, 212) });
+    let kx = if on { sw.right() - 25.0 } else { sw.x + 25.0 };
+    draw_circle(kx, sw.center().y, 20.0, WHITE);
+    let hit = ui::clicked(inp, r);
+    if hit {
+        ctx.audio.play(Sfx::Click);
+    }
+    hit
+}
+
+fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Home);
+    }
+    text_c(f, tr(ctx.lang, T::Settings), V_W * 0.5, 70.0, 56.0, u.ink);
+    let mut y = 180.0;
+    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Sound), None, ctx.save.sound) {
+        ctx.save.sound = !ctx.save.sound;
+        ctx.audio.enabled = ctx.save.sound;
+        ctx.save.store();
+    }
+    y += 130.0;
+    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::AutoCross), Some(tr(ctx.lang, T::AutoCrossDesc)), ctx.save.auto_cross) {
+        ctx.save.auto_cross = !ctx.save.auto_cross;
+        ctx.save.store();
+    }
+    y += 130.0;
+    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::ShowTimer), None, ctx.save.show_timer) {
+        ctx.save.show_timer = !ctx.save.show_timer;
+        ctx.save.store();
+    }
+    y += 130.0;
+    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), Some(tr(ctx.lang, T::PatternsDesc)), ctx.save.patterns) {
+        ctx.save.patterns = !ctx.save.patterns;
+        ctx.save.store();
+    }
+    y += 150.0;
+    let half = (V_W - 100.0) / 2.0;
+    let lr = Rect::new(40.0, y, half, 100.0);
+    let mut next = None;
+    if ui::text_button(inp, ctx, lr, &format!("{} : {}", tr(ctx.lang, T::Language), ctx.lang.name()), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::Langs);
+    }
+    let cr = Rect::new(60.0 + half, y, half, 100.0);
+    if ui::text_button(inp, ctx, cr, tr(ctx.lang, T::Credits), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::Credits);
+    }
+    next
+}
+
+fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Settings);
+    }
+    text_c(f, tr(ctx.lang, T::Language), V_W * 0.5, 70.0, 56.0, u.ink);
+    for (k, &l) in Lang::ALL.iter().enumerate() {
+        let r = Rect::new(120.0, 200.0 + k as f32 * 130.0, V_W - 240.0, 104.0);
+        let sel = l == ctx.lang;
+        if ui::text_button(inp, ctx, r, l.name(), if sel { u.accent } else { u.panel }, if sel { WHITE } else { u.ink }) {
+            ctx.audio.play(Sfx::Click);
+            ctx.lang = l;
+            ctx.save.lang = l.code().to_string();
+            ctx.save.store();
+            return Some(Screen::Settings);
+        }
+    }
+    None
+}
+
+fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Settings);
+    }
+    title_logo(ctx, u, 480.0, t);
+    text_wrap_c(f, tr(ctx.lang, T::Dedication), V_W * 0.5, 600.0, 40.0, V_W - 120.0, u.accent);
+    text_wrap_c(f, tr(ctx.lang, T::CreditsBody), V_W * 0.5, 720.0, 28.0, V_W - 140.0, alpha(u.ink, 0.75));
+    text_c(f, &format!("v{}", env!("CARGO_PKG_VERSION")), V_W * 0.5, 1180.0, 24.0, alpha(u.ink, 0.4));
+    None
+}
+
+fn universes(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Home);
+    }
+    text_c(f, tr(ctx.lang, T::Universes), V_W * 0.5, 70.0, 56.0, u.ink);
+    for (k, un) in univers::UNIVERSES.iter().enumerate() {
+        let r = Rect::new(40.0, 160.0 + k as f32 * 250.0, V_W - 80.0, 220.0);
+        let sel = k == ctx.universe;
+        let p = ui::pressed_on(inp, r);
+        let off = if p { 4.0 } else { 0.0 };
+        rrect(r.x + 2.0, r.y + 8.0, r.w, r.h, 30.0, Color::new(0.0, 0.0, 0.1, 0.16));
+        rrect(r.x, r.y + off, r.w, r.h, 30.0, un.bg_top);
+        if sel {
+            draw_rectangle_lines(r.x + 4.0, r.y + 4.0 + off, r.w - 8.0, r.h - 8.0, 8.0, un.accent);
+        }
+        // Aperçu : une mini-grille 3×3 et deux pièces.
+        let s = 56.0;
+        let x0 = r.x + 30.0;
+        let y0 = r.y + 26.0 + off;
+        for i in 0..9 {
+            draw_rectangle(x0 + (i % 3) as f32 * s, y0 + (i / 3) as f32 * s, s, s, un.regions[[0, 0, 1, 2, 0, 1, 2, 2, 1][i]]);
+        }
+        draw_rectangle_lines(x0, y0, 3.0 * s, 3.0 * s, 5.0, un.border);
+        univers::draw_piece(un, vec2(x0 + s * 0.5, y0 + s * 0.5), s, 1.0, t);
+        univers::draw_piece(un, vec2(x0 + s * 2.5, y0 + s * 1.5), s, 1.0, t + 1.0);
+        let name = tr(ctx.lang, univers::name(k));
+        draw_text_left(f, name, r.x + 240.0, r.y + 80.0 + off, 46.0, un.ink);
+        if ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            ctx.universe = k;
+            ctx.save.universe = un.id.to_string();
+            ctx.save.store();
+        }
+    }
+    None
+}

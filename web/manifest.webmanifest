@@ -1,0 +1,14 @@
+{
+  "name": "Notoca",
+  "short_name": "Notoca",
+  "description": "Puzzle de logique : une pièce par ligne, colonne et région, sans jamais se toucher.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#F4EEDC",
+  "theme_color": "#F4EEDC",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

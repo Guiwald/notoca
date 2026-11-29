@@ -1,0 +1,267 @@
+# Construit l'APK Android du jeu (arm64-v8a + armeabi-v7a) avec cargo-quad-apk.
+#
+# - push sur main, ou lancement manuel : APK publié comme artefact du run (onglet Actions).
+# - tag v* (ex. v0.2.0) : en plus, <jeu>-<tag>.apk est attaché à la Release GitHub du tag.
+# - Signature : clé de release si les secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD et
+#   ANDROID_KEY_ALIAS existent (ANDROID_KEY_PASSWORD facultatif), sinon clé de debug jetable + avertissement.
+#
+# Mode d'emploi complet : docs/android.md.
+
+name: Android
+
+on:
+  push:
+    # ci/android : branche de mise au point de ce workflow ; la ligne peut partir après la fusion.
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Nom des fichiers APK (le nom du jeu, en minuscules).
+  APP_SLUG: "notoca"
+  # Versions épinglées : à monter à la main, en vérifiant que le build reste vert.
+  RUST_TOOLCHAIN: "1.99.1"
+  # not-fl3/cargo-quad-apk (master du 24/06/2026 : NDK r29, crochets ResizingLayout de miniquad 0.4.11).
+  # L'image Docker notfl3/cargo-apk date de 2024 (Rust 1.79) : trop vieille pour nanoserde 0.2 (Rust 1.81).
+  CARGO_QUAD_APK_REV: d411c8fe1c08339e46d7dc6b40ac04ea5e3a01b6
+  NDK_VERSION: "28.2.13676358" # NDK r28c
+  # Doit correspondre à android_version dans Cargo.toml.
+  ANDROID_PLATFORM: "36"
+
+jobs:
+  apk:
+    name: APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      apk-name: ${{ steps.version.outputs.apk_name }}
+      signing: ${{ steps.sign.outputs.signing }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} + cibles Android
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+            --target aarch64-linux-android,armv7-linux-androideabi
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: SDK Android (plateforme, build-tools, NDK)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -f "$ANDROID_HOME/platforms/android-$ANDROID_PLATFORM/android.jar" ] || packages+=("platforms;android-$ANDROID_PLATFORM")
+          [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || packages+=("ndk;$NDK_VERSION")
+          if [ ${#packages[@]} -gt 0 ]; then
+            echo "Installation : ${packages[*]}"
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" --install "${packages[@]}" | grep -v '^\[=*' || true
+          fi
+          echo "platforms   : $(ls "$ANDROID_HOME/platforms" | tr '\n' ' ')"
+          echo "build-tools : $(ls "$ANDROID_HOME/build-tools" | tr '\n' ' ')"
+          echo "ndk         : $(ls "$ANDROID_HOME/ndk" | tr '\n' ' ')"
+          test -f "$ANDROID_HOME/platforms/android-$ANDROID_PLATFORM/android.jar"
+          test -d "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
+          # cargo-quad-apk prend le build-tools au plus grand nom (tri de chaînes) : on suit le même.
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%f\n' | LC_ALL=C sort -r | head -n 1)"
+          echo "build-tools retenu : $BUILD_TOOLS"
+          {
+            echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION"
+            echo "BUILD_TOOLS=$BUILD_TOOLS"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache de cargo-quad-apk
+        id: cqa-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-quad-apk
+          key: cargo-quad-apk-${{ env.CARGO_QUAD_APK_REV }}-rust-${{ env.RUST_TOOLCHAIN }}-ubuntu-24.04
+
+      - name: Installer cargo-quad-apk
+        if: steps.cqa-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/not-fl3/cargo-quad-apk --rev "$CARGO_QUAD_APK_REV" cargo-quad-apk
+
+      - name: Cache de compilation Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
+          cache-bin: "false"
+
+      - name: Version (versionCode / versionName)
+        id: version
+        run: |
+          CARGO_VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "regions") | .version')
+          # versionCode : le numéro de run, toujours croissant, pour que chaque APK s'installe par-dessus le précédent.
+          VERSION_CODE="$GITHUB_RUN_NUMBER"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            APK_NAME="$APP_SLUG-$GITHUB_REF_NAME.apk"
+            if [ "$VERSION_NAME" != "$CARGO_VERSION" ]; then
+              echo "::warning::Le tag $GITHUB_REF_NAME ne correspond pas à la version de Cargo.toml ($CARGO_VERSION)."
+            fi
+          else
+            VERSION_NAME="$CARGO_VERSION-dev.$GITHUB_RUN_NUMBER+${GITHUB_SHA::7}"
+            APK_NAME="$APP_SLUG-$CARGO_VERSION-dev.$GITHUB_RUN_NUMBER.apk"
+          fi
+          # cargo-quad-apk ne lit ces valeurs que dans Cargo.toml : on les injecte dans la copie de travail de la CI.
+          sed -i -e '/^version_code[[:space:]]*=/d' -e '/^version_name[[:space:]]*=/d' Cargo.toml
+          sed -i "/^\[package\.metadata\.android\]\$/a version_code = $VERSION_CODE\nversion_name = \"$VERSION_NAME\"" Cargo.toml
+          grep -A3 '^\[package\.metadata\.android\]$' Cargo.toml
+          {
+            echo "version_code=$VERSION_CODE"
+            echo "version_name=$VERSION_NAME"
+            echo "apk_name=$APK_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compiler l'APK (release, non signé)
+        run: |
+          # cargo-quad-apk lit ANDROID_SDK_HOME avant ANDROID_HOME : on écarte toute valeur parasite du runner.
+          unset ANDROID_SDK_HOME
+          cargo quad-apk build --release --nosign
+          ls -la target/android-artifacts/release/apk/
+
+      - name: Signer
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        run: |
+          UNSIGNED=target/android-artifacts/release/apk/regions.apk
+          mkdir -p dist
+          OUT="dist/$APK_NAME"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            KEYSTORE="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$KEYSTORE"
+            # PKCS12 : un seul mot de passe pour le magasin et la clé, sauf si ANDROID_KEY_PASSWORD est fourni.
+            export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out "$OUT" "$UNSIGNED"
+            rm -f "$KEYSTORE"
+            echo "signing=release" >> "$GITHUB_OUTPUT"
+          else
+            # Clé de debug créée par cargo-quad-apk sur ce runner : différente à chaque build.
+            "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+              --out "$OUT" "$UNSIGNED"
+            echo "signing=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning title=APK signé en debug::Secrets de signature absents (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS). Voir docs/android.md."
+          fi
+          "$BUILD_TOOLS/apksigner" verify "$OUT"
+
+      - name: Vérifier et résumer
+        env:
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+          SIGNING: ${{ steps.sign.outputs.signing }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          APK="dist/$APK_NAME"
+          LIBS=$(unzip -Z1 "$APK" | grep '^lib/.*\.so$' | sort)
+          echo "$LIBS"
+          for abi in arm64-v8a armeabi-v7a; do
+            echo "$LIBS" | grep -q "^lib/$abi/libregions\.so$" || { echo "::error::lib/$abi/libregions.so absente de l'APK"; exit 1; }
+          done
+          # Pages de 16 Ko (Android 15+) : les segments LOAD de la lib arm64 doivent être alignés sur au moins 0x4000.
+          unzip -o -q "$APK" lib/arm64-v8a/libregions.so -d "$RUNNER_TEMP/apk"
+          ALIGN=$("$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$RUNNER_TEMP/apk/lib/arm64-v8a/libregions.so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+          echo "Alignement LOAD arm64 : $ALIGN"
+          for a in $ALIGN; do
+            if [ $((a)) -lt 16384 ]; then echo "::warning::libregions.so (arm64) alignée sur $a : incompatible avec les appareils à pages de 16 Ko."; fi
+          done
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^(package|minSdkVersion|targetSdkVersion|application-label|native-code):")
+          echo "$BADGING"
+          CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | sed 's/.*: //')
+          SIZE=$(stat -c %s "$APK")
+          {
+            echo "## APK Android"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Fichier | \`$APK_NAME\` |"
+            echo "| Taille | $((SIZE / 1024)) Ko |"
+            echo "| versionName / versionCode | \`$VERSION_NAME\` / $VERSION_CODE |"
+            echo "| ABI | $(echo "$LIBS" | cut -d/ -f2 | sort -u | tr '\n' ' ') |"
+            echo "| Alignement LOAD (arm64) | $ALIGN |"
+            echo "| Signature | $SIGNING |"
+            echo "| Certificat (SHA-256) | \`$CERT\` |"
+            echo
+            echo '```'
+            echo "$BADGING"
+            echo '```'
+            echo
+            if [ "$SIGNING" = debug ]; then
+              echo "> [!WARNING]"
+              echo "> **APK signé avec une clé de debug jetable** : les secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD"
+              echo "> et ANDROID_KEY_ALIAS ne sont pas définis. Chaque build a une clé différente : pour installer celui-ci,"
+              echo "> il faut d'abord désinstaller le jeu du téléphone. Création de la clé : docs/android.md."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier l'APK comme artefact
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ steps.version.outputs.apk_name }}
+          # Pas de zip : l'artefact se télécharge directement sous forme de .apk.
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    # Tourne à chaque build pour vérifier la récupération de l'APK ; ne publie que sur un tag v*.
+    name: Release GitHub (tags v*)
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      # Sur un tag, le nom est recalculé ici plutôt que lu dans les sorties du job apk : GitHub efface
+      # toute sortie de job qui contient la valeur d'un secret.
+      APK_NAME: ${{ github.ref_type == 'tag' && format('notoca-{0}.apk', github.ref_name) || needs.apk.outputs.apk-name }}
+    steps:
+      - name: Récupérer l'APK du job précédent
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.APK_NAME }}
+          path: dist
+
+      - name: Vérifier le fichier récupéré
+        run: |
+          ls -la dist
+          test -f "dist/$APK_NAME"
+          unzip -l "dist/$APK_NAME" | grep -q 'AndroidManifest.xml'
+
+      - name: Attacher l'APK à la Release du tag
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SIGNING: ${{ needs.apk.outputs.signing }}
+        run: |
+          NOTES="APK Android : télécharger **$APK_NAME** dans les fichiers ci-dessous, puis l'ouvrir sur le téléphone (voir docs/android.md)."
+          if [ "$SIGNING" = debug ]; then
+            NOTES="$NOTES
+
+          ⚠️ APK signé avec une clé de debug jetable : désinstaller la version précédente avant d'installer celle-ci."
+          fi
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Notoca $TAG" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" "dist/$APK_NAME" --clobber
+          echo "APK attaché : https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

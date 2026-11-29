@@ -1,0 +1,219 @@
+//! Traductions : français, anglais, italien, castillan, valencien, irlandais.
+//!
+//! Une ligne par texte : `Clé => [fr, en, it, es, va, ga]`. Un texte vide prend l'anglais. `{}` marque un
+//! nombre ou un mot à insérer (voir [`fill`]).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Fr,
+    En,
+    It,
+    Es,
+    Va,
+    Ga,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 6] = [Lang::Fr, Lang::En, Lang::It, Lang::Es, Lang::Va, Lang::Ga];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn code(self) -> &'static str {
+        ["fr", "en", "it", "es", "va", "ga"][self.index()]
+    }
+
+    /// Nom de la langue, dans la langue elle-même.
+    pub fn name(self) -> &'static str {
+        ["Français", "English", "Italiano", "Castellano", "Valencià", "Gaeilge"][self.index()]
+    }
+
+    /// Reconnaît un code de langue (« fr-FR », « ca-ES-valencia », « ga »…).
+    pub fn from_code(code: &str) -> Option<Lang> {
+        let c = code.trim().to_ascii_lowercase().replace('_', "-");
+        if c.is_empty() {
+            return None;
+        }
+        if c.starts_with("va") || c.starts_with("ca") {
+            return Some(Lang::Va);
+        }
+        match c.split('-').next().unwrap_or("") {
+            "fr" => Some(Lang::Fr),
+            "en" => Some(Lang::En),
+            "it" => Some(Lang::It),
+            "es" | "gl" | "eu" => Some(Lang::Es),
+            "ga" => Some(Lang::Ga),
+            _ => None,
+        }
+    }
+}
+
+/// Remplace chaque `{}` par l'argument suivant.
+pub fn fill(pattern: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(pattern.len() + 8);
+    let mut rest = pattern;
+    let mut i = 0;
+    while let Some(pos) = rest.find("{}") {
+        out.push_str(&rest[..pos]);
+        out.push_str(args.get(i).copied().unwrap_or(""));
+        i += 1;
+        rest = &rest[pos + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+macro_rules! table {
+    ($($k:ident => [$fr:expr, $en:expr, $it:expr, $es:expr, $va:expr, $ga:expr $(,)?]),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum T { $($k),* }
+
+        impl T {
+            pub const ALL: &'static [T] = &[$(T::$k),*];
+        }
+
+        fn row(t: T) -> [&'static str; 6] {
+            match t { $(T::$k => [$fr, $en, $it, $es, $va, $ga]),* }
+        }
+    };
+}
+
+pub fn tr(lang: Lang, t: T) -> &'static str {
+    let r = row(t);
+    let s = r[lang.index()];
+    if s.is_empty() {
+        r[1]
+    } else {
+        s
+    }
+}
+
+table! {
+    // --- Titre et menus -------------------------------------------------------------------------
+    GameName => ["Notoca", "Notoca", "Notoca", "Notoca", "Notoca", "Notoca"],
+    Tagline => ["Une par ligne, une par colonne, une par région. Et jamais collées.", "One per row, one per column, one per region. And never touching.", "Uno per riga, uno per colonna, uno per regione. E mai a contatto.", "Una por fila, una por columna, una por región. Y nunca se tocan.", "Una per fila, una per columna, una per regió. I sense tocar-se mai.", "Ceann i ngach ró, ceann i ngach colún, ceann i ngach réigiún. Agus gan teagmháil choíche."],
+    Play => ["Jouer", "Play", "Gioca", "Jugar", "Jugar", "Imir"],
+    Continue => ["Continuer", "Continue", "Continua", "Continuar", "Continuar", "Lean ar aghaidh"],
+    Campaign => ["Campagne", "Campaign", "Campagna", "Campaña", "Campanya", "Feachtas"],
+    Daily => ["Défi du jour", "Daily challenge", "Sfida del giorno", "Reto del día", "Repte d'hui", "Dúshlán an lae"],
+    Chrono => ["Chrono", "Time attack", "Contro il tempo", "Contrarreloj", "Contrarellotge", "Triail ama"],
+    Universes => ["Univers", "Worlds", "Mondi", "Mundos", "Mons", "Domhain"],
+    Settings => ["Réglages", "Settings", "Impostazioni", "Ajustes", "Ajustos", "Socruithe"],
+    Back => ["Retour", "Back", "Indietro", "Volver", "Tornar", "Ar ais"],
+    Language => ["Langue", "Language", "Lingua", "Idioma", "Llengua", "Teanga"],
+    Sound => ["Son", "Sound", "Suono", "Sonido", "So", "Fuaim"],
+    AutoCross => ["Croix automatiques", "Automatic crosses", "Croci automatiche", "Cruces automáticas", "Creus automàtiques", "Crosa uathoibríocha"],
+    AutoCrossDesc => ["Une pièce posée barre d'elle-même ce qu'elle exclut.", "A placed piece crosses out what it rules out.", "Ogni pezzo posato mette da solo una croce sulle caselle che esclude.", "Al colocar una pieza, las casillas que descarta se tachan solas.", "En posar una peça, es ratllen soles les caselles que descarta.", "Nuair a chuirtear píosa síos, cuirtear crosa ar na cearnóga a chuireann sé as an áireamh."],
+    ShowTimer => ["Chrono visible", "Show the timer", "Mostra il cronometro", "Mostrar el cronómetro", "Mostrar el cronòmetre", "Taispeáin an t-amadóir"],
+    Patterns => ["Motifs dans les régions", "Patterns in regions", "Motivi nelle regioni", "Motivos en las regiones", "Motius en les regions", "Patrúin sna réigiúin"],
+    PatternsDesc => ["Pour distinguer les régions sans les couleurs.", "To tell regions apart without colours.", "Per distinguere le regioni senza i colori.", "Para distinguir las regiones sin los colores.", "Per a distingir les regions sense els colors.", "Chun na réigiúin a aithint óna chéile gan dathanna."],
+    On => ["oui", "on", "sì", "sí", "sí", "air"],
+    Off => ["non", "off", "no", "no", "no", "as"],
+    Credits => ["Crédits", "Credits", "Crediti", "Créditos", "Crèdits", "Creidiúintí"],
+    Dedication => ["Pour Marie, Gilles et Lucie.", "For Marie, Gilles and Lucie.", "", "", "", ""],
+    CreditsBody => ["Un jeu de Guiwald. Code libre (licence MIT). Police Lilita One (SIL OFL).", "A game by Guiwald. Open source (MIT licence). Lilita One font (SIL OFL).", "Un gioco di Guiwald. Codice libero (licenza MIT). Font Lilita One (SIL OFL).", "Un juego de Guiwald. Código libre (licencia MIT). Fuente Lilita One (SIL OFL).", "Un joc de Guiwald. Codi lliure (llicència MIT). Tipografia Lilita One (SIL OFL).", "Cluiche le Guiwald. Foinse oscailte (ceadúnas MIT). Cló Lilita One (SIL OFL)."],
+    Soon => ["Bientôt", "Soon", "Presto", "Pronto", "Prompte", "Go luath"],
+
+    // --- Univers --------------------------------------------------------------------------------
+    UniGeo => ["Atelier", "Workshop", "", "", "", ""],
+    UniPre => ["Le Pré", "The Meadow", "", "", "", ""],
+    UniFlotte => ["Flotte", "Fleet", "", "", "", ""],
+
+    // --- Difficultés -----------------------------------------------------------------------------
+    Easy => ["Facile", "Easy", "Facile", "Fácil", "Fàcil", "Éasca"],
+    Medium => ["Moyen", "Medium", "Medio", "Medio", "Mitjà", "Meánach"],
+    Hard => ["Difficile", "Hard", "Difficile", "Difícil", "Difícil", "Deacair"],
+    Expert => ["Expert", "Expert", "Esperto", "Experto", "Expert", "Saineolaí"],
+    Lucifer => ["Lucifer", "Lucifer", "Lucifer", "Lucifer", "Lucifer", "Lucifer"],
+    EasyDesc => ["Pour découvrir : petites grilles, raisonnements simples.", "To discover: small grids, simple reasoning.", "Per iniziare: griglie piccole, ragionamenti semplici.", "Para empezar: tableros pequeños, razonamientos sencillos.", "Per a començar: graelles xicotetes, raonaments senzills.", "Le tosú: greillí beaga, réasúnaíocht shimplí."],
+    MediumDesc => ["Des grilles plus grandes et quelques déductions fines.", "Bigger grids and a few subtle deductions.", "Griglie più grandi e qualche deduzione sottile.", "Tableros más grandes y algunas deducciones sutiles.", "Graelles més grans i algunes deduccions subtils.", "Greillí níos mó agus roinnt réasúnaíochta caolchúisí."],
+    HardDesc => ["Grandes grilles, raisonnements sur plusieurs régions à la fois.", "Large grids, reasoning across several regions at once.", "Griglie grandi, ragionamenti su più regioni alla volta.", "Tableros grandes, razonamientos sobre varias regiones a la vez.", "Graelles grans, raonaments sobre diverses regions alhora.", "Greillí móra, réasúnaíocht ar roinnt réigiún le chéile."],
+    ExpertDesc => ["Pour les mordus.", "For the hooked.", "Per i più accaniti.", "Para los más enganchados.", "Per als més enganxats.", "Dóibh siúd atá gafa."],
+    LuciferDesc => ["Trois erreurs et c'est perdu. Aucune aide.", "Three mistakes and you lose. No help.", "Tre errori e hai perso. Nessun aiuto.", "Tres errores y pierdes. Sin ayudas.", "Tres errors i perds. Sense ajuda.", "Trí bhotún agus cailleann tú. Gan aon chabhair."],
+    ExpertLocked => ["Finis {} grilles Difficiles pour ouvrir Expert.", "Finish {} Hard grids to unlock Expert.", "Finisci {} griglie Difficili per sbloccare Esperto.", "Termina {} tableros Difíciles para desbloquear Experto.", "Acaba {} graelles Difícils per a desbloquejar Expert.", "Críochnaigh {} de na greillí ar an leibhéal Deacair chun Saineolaí a dhíghlasáil."],
+    LuciferLocked => ["Finis {} grilles Expert pour ouvrir Lucifer.", "Finish {} Expert grids to unlock Lucifer.", "Finisci {} griglie Esperto per sbloccare Lucifer.", "Termina {} tableros Experto para desbloquear Lucifer.", "Acaba {} graelles Expert per a desbloquejar Lucifer.", "Críochnaigh {} de na greillí ar an leibhéal Saineolaí chun Lucifer a dhíghlasáil."],
+    LevelN => ["Niveau {}", "Level {}", "Livello {}", "Nivel {}", "Nivell {}", "Leibhéal {}"],
+    LevelsDone => ["{} / {} grilles", "{} / {} grids", "{} / {} griglie", "{} / {} tableros", "{} / {} graelles", "Greillí: {} / {}"],
+    Locked => ["Verrouillé", "Locked", "Bloccato", "Bloqueado", "Bloquejat", "Faoi ghlas"],
+
+    // --- Partie ----------------------------------------------------------------------------------
+    Errors => ["Erreurs : {}", "Mistakes: {}", "Errori: {}", "Errores: {}", "Errors: {}", "Botúin: {}"],
+    Undo => ["Annuler", "Undo", "Annulla", "Deshacer", "Desfer", "Cealaigh"],
+    Hint => ["Indice", "Hint", "Indizio", "Pista", "Pista", "Leid"],
+    HintCost => ["compte une erreur", "counts as a mistake", "conta come un errore", "cuenta como un error", "compta com un error", "áirítear mar bhotún é"],
+    HintFree => ["gratuit", "free", "gratis", "gratis", "de franc", "saor in aisce"],
+    Restart => ["Recommencer", "Restart", "Ricomincia", "Reiniciar", "Reiniciar", "Tosaigh arís"],
+    Paused => ["Pause", "Paused", "Pausa", "Pausa", "Pausa", "Ar sos"],
+    Resume => ["Reprendre", "Resume", "Riprendi", "Reanudar", "Reprendre", "Lean ort"],
+    Quit => ["Quitter la grille", "Leave the grid", "Esci dalla griglia", "Salir del tablero", "Eixir de la graella", "Fág an ghreille"],
+
+    // --- Victoire et défaite ---------------------------------------------------------------------
+    Bravo => ["Bravo !", "Well done!", "Bravo!", "¡Bien hecho!", "Molt bé!", "Maith thú!"],
+    Solved => ["Grille finie", "Grid solved", "Griglia risolta", "Tablero resuelto", "Graella resolta", "Greille réitithe"],
+    NoMistake => ["Sans erreur", "No mistakes", "Senza errori", "Sin errores", "Sense errors", "Gan bhotún"],
+    UnderTime => ["En moins de {}", "Under {}", "In meno di {}", "En menos de {}", "En menys de {}", "Faoi bhun {}"],
+    NewRecord => ["Record !", "New best!", "Nuovo record!", "¡Nuevo récord!", "Nou rècord!", "Curiarracht nua!"],
+    BestTime => ["Record : {}", "Best: {}", "Record: {}", "Récord: {}", "Rècord: {}", "Curiarracht: {}"],
+    Next => ["Suivant", "Next", "Avanti", "Siguiente", "Següent", "Ar aghaidh"],
+    Replay => ["Rejouer", "Replay", "Rigioca", "Repetir", "Repetir", "Imir arís"],
+    Menu => ["Menu", "Menu", "Menu", "Menú", "Menú", "Roghchlár"],
+    Lost => ["Perdu…", "Lost…", "Hai perso…", "Has perdido…", "Has perdut…", "Caillte…"],
+    LostReason => ["Trois erreurs : la grille est perdue.", "Three mistakes: the grid is lost.", "Tre errori: la griglia è persa.", "Tres errores: el tablero está perdido.", "Tres errors: la graella està perduda.", "Trí bhotún: tá an ghreille caillte."],
+    Retry => ["Réessayer", "Try again", "Riprova", "Reintentar", "Tornar a provar", "Triail arís"],
+    CampaignDone => ["Campagne terminée !", "Campaign complete!", "Campagna completata!", "¡Campaña completada!", "Campanya completada!", "Feachtas críochnaithe!"],
+
+    // --- Indices ---------------------------------------------------------------------------------
+    HintNeighbors => ["Deux pièces ne se touchent jamais, même en diagonale : les cases autour de cette pièce sont exclues.", "Two pieces never touch, not even diagonally: the cells around this piece are ruled out.", "Due pezzi non si toccano mai, nemmeno in diagonale: le caselle intorno a questo pezzo sono escluse.", "Dos piezas nunca se tocan, ni siquiera en diagonal: las casillas alrededor de esta pieza quedan descartadas.", "Dos peces no es toquen mai, ni tan sols en diagonal: les caselles del voltant d'esta peça queden descartades.", "Ní bhíonn dhá phíosa i dteagmháil choíche, fiú go trasnánach: tá na cearnóga timpeall an phíosa seo as an áireamh."],
+    HintCompleteRow => ["Cette ligne a déjà sa pièce : ses autres cases sont exclues.", "This row already has its piece: its other cells are ruled out.", "Questa riga ha già il suo pezzo: le sue altre caselle sono escluse.", "Esta fila ya tiene su pieza: sus demás casillas quedan descartadas.", "Esta fila ja té la seua peça: les altres caselles queden descartades.", "Tá a phíosa ag an ró seo cheana féin: tá a chearnóga eile as an áireamh."],
+    HintCompleteCol => ["Cette colonne a déjà sa pièce : ses autres cases sont exclues.", "This column already has its piece: its other cells are ruled out.", "Questa colonna ha già il suo pezzo: le sue altre caselle sono escluse.", "Esta columna ya tiene su pieza: sus demás casillas quedan descartadas.", "Esta columna ja té la seua peça: les altres caselles queden descartades.", "Tá a phíosa ag an gcolún seo cheana féin: tá a chearnóga eile as an áireamh."],
+    HintCompleteRegion => ["Cette région a déjà sa pièce : ses autres cases sont exclues.", "This region already has its piece: its other cells are ruled out.", "Questa regione ha già il suo pezzo: le sue altre caselle sono escluse.", "Esta región ya tiene su pieza: sus demás casillas quedan descartadas.", "Esta regió ja té la seua peça: les altres caselles queden descartades.", "Tá a phíosa ag an réigiún seo cheana féin: tá a chearnóga eile as an áireamh."],
+    HintLastRow => ["Il ne reste qu'une case libre dans cette ligne : la pièce y va.", "Only one free cell is left in this row: the piece goes there.", "In questa riga resta una sola casella libera: il pezzo va lì.", "En esta fila solo queda una casilla libre: la pieza va ahí.", "En esta fila només queda una casella lliure: la peça va allí.", "Níl fágtha sa ró seo ach cearnóg shaor amháin: is ansin a théann an píosa."],
+    HintLastCol => ["Il ne reste qu'une case libre dans cette colonne : la pièce y va.", "Only one free cell is left in this column: the piece goes there.", "In questa colonna resta una sola casella libera: il pezzo va lì.", "En esta columna solo queda una casilla libre: la pieza va ahí.", "En esta columna només queda una casella lliure: la peça va allí.", "Níl fágtha sa cholún seo ach cearnóg shaor amháin: is ansin a théann an píosa."],
+    HintLastRegion => ["Il ne reste qu'une case libre dans cette région : la pièce y va.", "Only one free cell is left in this region: the piece goes there.", "In questa regione resta una sola casella libera: il pezzo va lì.", "En esta región solo queda una casilla libre: la pieza va ahí.", "En esta regió només queda una casella lliure: la peça va allí.", "Níl fágtha sa réigiún seo ach cearnóg shaor amháin: is ansin a théann an píosa."],
+    HintRegionInRow => ["Les cases libres de cette région sont toutes dans la même ligne : la pièce de cette ligne est dans la région. Le reste de la ligne est exclu.", "All the free cells of this region are in one row: that row's piece is in the region. The rest of the row is ruled out.", "Le caselle libere di questa regione sono tutte nella stessa riga: il pezzo di quella riga è nella regione. Il resto della riga è escluso.", "Las casillas libres de esta región están todas en la misma fila: la pieza de esa fila está en la región. El resto de la fila queda descartado.", "Les caselles lliures d'esta regió estan totes en la mateixa fila: la peça d'eixa fila està en la regió. La resta de la fila queda descartada.", "Tá cearnóga saora an réigiúin seo ar fad sa ró céanna: is sa réigiún seo atá píosa an ró sin. Tá an chuid eile den ró as an áireamh."],
+    HintRegionInCol => ["Les cases libres de cette région sont toutes dans la même colonne : la pièce de cette colonne est dans la région. Le reste de la colonne est exclu.", "All the free cells of this region are in one column: that column's piece is in the region. The rest of the column is ruled out.", "Le caselle libere di questa regione sono tutte nella stessa colonna: il pezzo di quella colonna è nella regione. Il resto della colonna è escluso.", "Las casillas libres de esta región están todas en la misma columna: la pieza de esa columna está en la región. El resto de la columna queda descartado.", "Les caselles lliures d'esta regió estan totes en la mateixa columna: la peça d'eixa columna està en la regió. La resta de la columna queda descartada.", "Tá cearnóga saora an réigiúin seo ar fad sa cholún céanna: is sa réigiún seo atá píosa an cholúin sin. Tá an chuid eile den cholún as an áireamh."],
+    HintRowInRegion => ["Les cases libres de cette ligne sont toutes dans la même région : la pièce de cette région est sur la ligne. Le reste de la région est exclu.", "All the free cells of this row are in one region: that region's piece is on this row. The rest of the region is ruled out.", "Le caselle libere di questa riga sono tutte nella stessa regione: il pezzo di quella regione è su questa riga. Il resto della regione è escluso.", "Las casillas libres de esta fila están todas en la misma región: la pieza de esa región está en esta fila. El resto de la región queda descartado.", "Les caselles lliures d'esta fila estan totes en la mateixa regió: la peça d'eixa regió està en esta fila. La resta de la regió queda descartada.", "Tá cearnóga saora an ró seo ar fad sa réigiún céanna: is sa ró seo atá píosa an réigiúin sin. Tá an chuid eile den réigiún as an áireamh."],
+    HintColInRegion => ["Les cases libres de cette colonne sont toutes dans la même région : la pièce de cette région est dans la colonne. Le reste de la région est exclu.", "All the free cells of this column are in one region: that region's piece is in this column. The rest of the region is ruled out.", "Le caselle libere di questa colonna sono tutte nella stessa regione: il pezzo di quella regione è in questa colonna. Il resto della regione è escluso.", "Las casillas libres de esta columna están todas en la misma región: la pieza de esa región está en esta columna. El resto de la región queda descartado.", "Les caselles lliures d'esta columna estan totes en la mateixa regió: la peça d'eixa regió està en esta columna. La resta de la regió queda descartada.", "Tá cearnóga saora an cholúin seo ar fad sa réigiún céanna: is sa cholún seo atá píosa an réigiúin sin. Tá an chuid eile den réigiún as an áireamh."],
+    HintRegionsInRows => ["Ces {} régions tiennent dans {} lignes : leurs pièces occupent toutes ces lignes. Le reste de ces lignes est exclu.", "These {} regions fit inside {} rows: their pieces fill those rows. The rest of those rows is ruled out.", "Queste {} regioni stanno in {} righe: i loro pezzi occupano quelle righe. Il resto di quelle righe è escluso.", "Estas {} regiones caben en {} filas: sus piezas ocupan esas filas. El resto de esas filas queda descartado.", "Estes {} regions caben en {} files: les seues peces ocupen eixes files. La resta d'eixes files queda descartada.", "Tá {} réigiún anseo laistigh de {} ró: líonann a bpíosaí na rónna sin. Tá an chuid eile de na rónna sin as an áireamh."],
+    HintRegionsInCols => ["Ces {} régions tiennent dans {} colonnes : leurs pièces occupent toutes ces colonnes. Le reste de ces colonnes est exclu.", "These {} regions fit inside {} columns: their pieces fill those columns. The rest of those columns is ruled out.", "Queste {} regioni stanno in {} colonne: i loro pezzi occupano quelle colonne. Il resto di quelle colonne è escluso.", "Estas {} regiones caben en {} columnas: sus piezas ocupan esas columnas. El resto de esas columnas queda descartado.", "Estes {} regions caben en {} columnes: les seues peces ocupen eixes columnes. La resta d'eixes columnes queda descartada.", "Tá {} réigiún anseo laistigh de {} cholún: líonann a bpíosaí na colúin sin. Tá an chuid eile de na colúin sin as an áireamh."],
+    HintRowsInRegions => ["Ces {} lignes tiennent dans {} régions : leurs pièces sont celles de ces régions. Le reste de ces régions est exclu.", "These {} rows fit inside {} regions: their pieces are those regions' pieces. The rest of those regions is ruled out.", "Queste {} righe stanno in {} regioni: i loro pezzi sono i pezzi di quelle regioni. Il resto di quelle regioni è escluso.", "Estas {} filas caben en {} regiones: sus piezas son las de esas regiones. El resto de esas regiones queda descartado.", "Estes {} files caben en {} regions: les seues peces són les d'eixes regions. La resta d'eixes regions queda descartada.", "Tá {} ró anseo laistigh de {} réigiún: is iad píosaí na réigiún sin a bpíosaí. Tá an chuid eile de na réigiúin sin as an áireamh."],
+    HintColsInRegions => ["Ces {} colonnes tiennent dans {} régions : leurs pièces sont celles de ces régions. Le reste de ces régions est exclu.", "These {} columns fit inside {} regions: their pieces are those regions' pieces. The rest of those regions is ruled out.", "Queste {} colonne stanno in {} regioni: i loro pezzi sono i pezzi di quelle regioni. Il resto di quelle regioni è escluso.", "Estas {} columnas caben en {} regiones: sus piezas son las de esas regiones. El resto de esas regiones queda descartado.", "Estes {} columnes caben en {} regions: les seues peces són les d'eixes regions. La resta d'eixes regions queda descartada.", "Tá {} cholún anseo laistigh de {} réigiún: is iad píosaí na réigiún sin a bpíosaí. Tá an chuid eile de na réigiúin sin as an áireamh."],
+    HintRowsInCols => ["Ces {} lignes n'ont de cases libres que dans {} colonnes : ces colonnes sont prises. Le reste de ces colonnes est exclu.", "These {} rows only have free cells in {} columns: those columns are taken. The rest of those columns is ruled out.", "Queste {} righe hanno caselle libere solo in {} colonne: quelle colonne sono occupate. Il resto di quelle colonne è escluso.", "Estas {} filas solo tienen casillas libres en {} columnas: esas columnas están ocupadas. El resto de esas columnas queda descartado.", "Estes {} files només tenen caselles lliures en {} columnes: eixes columnes estan ocupades. La resta d'eixes columnes queda descartada.", "Tá {} ró anseo nach bhfuil a gcearnóga saora ach laistigh de {} cholún: tá na colúin sin tógtha. Tá an chuid eile de na colúin sin as an áireamh."],
+    HintColsInRows => ["Ces {} colonnes n'ont de cases libres que dans {} lignes : ces lignes sont prises. Le reste de ces lignes est exclu.", "These {} columns only have free cells in {} rows: those rows are taken. The rest of those rows is ruled out.", "Queste {} colonne hanno caselle libere solo in {} righe: quelle righe sono occupate. Il resto di quelle righe è escluso.", "Estas {} columnas solo tienen casillas libres en {} filas: esas filas están ocupadas. El resto de esas filas queda descartado.", "Estes {} columnes només tenen caselles lliures en {} files: eixes files estan ocupades. La resta d'eixes files queda descartada.", "Tá {} cholún anseo nach bhfuil a gcearnóga saora ach laistigh de {} ró: tá na rónna sin tógtha. Tá an chuid eile de na rónna sin as an áireamh."],
+    HintSqueeze => ["Une pièce sur la case qui clignote exclurait toutes les cases libres de la zone surlignée : elle ne peut pas y aller.", "A piece on the blinking cell would rule out every free cell of the highlighted area: it can't go there.", "Un pezzo sulla casella che lampeggia escluderebbe tutte le caselle libere della zona evidenziata: non può andare lì.", "Una pieza en la casilla que parpadea descartaría todas las casillas libres de la zona resaltada: no puede ir ahí.", "Una peça en la casella que parpelleja descartaria totes les caselles lliures de la zona destacada: no pot anar allí.", "Chuirfeadh píosa ar an gcearnóg atá ag caochadh gach cearnóg shaor sa limistéar aibhsithe as an áireamh: ní féidir leis dul ansin."],
+    HintContraCross => ["Essaie une pièce sur la case qui clignote : elle mène à une impasse. Cette case est donc exclue.", "Try a piece on the blinking cell: it leads to a dead end. So that cell is ruled out.", "Prova a mettere un pezzo sulla casella che lampeggia: porta a un vicolo cieco. Quindi quella casella è esclusa.", "Prueba a poner una pieza en la casilla que parpadea: lleva a un callejón sin salida. Así que esa casilla queda descartada.", "Prova de posar una peça en la casella que parpelleja: porta a un atzucac. Per tant, eixa casella queda descartada.", "Triail píosa ar an gcearnóg atá ag caochadh: sroicheann tú bóthar caoch. Mar sin, tá an chearnóg sin as an áireamh."],
+    HintContraStar => ["Essaie une croix sur la case qui clignote : elle mène à une impasse. La pièce y va donc.", "Try a cross on the blinking cell: it leads to a dead end. So the piece goes there.", "Prova a mettere una croce sulla casella che lampeggia: porta a un vicolo cieco. Quindi il pezzo va lì.", "Prueba a poner una cruz en la casilla que parpadea: lleva a un callejón sin salida. Así que la pieza va ahí.", "Prova de posar una creu en la casella que parpelleja: porta a un atzucac. Per tant, la peça va allí.", "Triail cros ar an gcearnóg atá ag caochadh: sroicheann tú bóthar caoch. Mar sin, is ansin a théann an píosa."],
+    HintBadCross => ["Une croix est sur une case de la solution. Glisse depuis la croix pour l'effacer.", "A cross is on a cell of the solution. Drag from the cross to erase it.", "C'è una croce su una casella della soluzione. Trascina dalla croce per cancellarla.", "Hay una cruz en una casilla de la solución. Desliza desde la cruz para borrarla.", "Hi ha una creu en una casella de la solució. Llisca des de la creu per a esborrar-la.", "Tá cros ar chearnóg den réiteach. Tarraing ón gcros chun í a scriosadh."],
+    HintNone => ["Pas d'indice ici.", "No hint here.", "Nessun indizio qui.", "Aquí no hay pista.", "Ací no hi ha cap pista.", "Níl leid ar bith anseo."],
+
+    // --- Tutoriel --------------------------------------------------------------------------------
+    TutoTap => ["Touche une case : une croix. Touche-la encore : une pièce.", "Tap a cell: a cross. Tap it again: a piece.", "Tocca una casella: una croce. Toccala di nuovo: un pezzo.", "Toca una casilla: una cruz. Tócala otra vez: una pieza.", "Toca una casella: una creu. Toca-la altra volta: una peça.", "Tapáil cearnóg: cros. Tapáil arís í: píosa."],
+    TutoDrag => ["Glisse le doigt pour poser des croix, ou pour les effacer.", "Drag your finger to place crosses, or to erase them.", "Trascina il dito per mettere delle croci, o per cancellarle.", "Desliza el dedo para poner cruces o para borrarlas.", "Llisca el dit per a posar creus o per a esborrar-les.", "Tarraing do mhéar chun crosa a chur, nó chun iad a scriosadh."],
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_match_english() {
+        for &t in T::ALL {
+            let r = row(t);
+            let n = r[1].matches("{}").count();
+            for (i, s) in r.iter().enumerate() {
+                if !s.is_empty() {
+                    assert_eq!(s.matches("{}").count(), n, "{t:?} langue {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn codes() {
+        assert_eq!(Lang::from_code("fr-FR"), Some(Lang::Fr));
+        assert_eq!(Lang::from_code("ca-ES-valencia"), Some(Lang::Va));
+        assert_eq!(Lang::from_code("ga-IE"), Some(Lang::Ga));
+        assert_eq!(Lang::from_code("de"), None);
+    }
+}
