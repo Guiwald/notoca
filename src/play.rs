@@ -135,7 +135,7 @@ impl Play {
         let auto = ctx.save.auto_cross && !lucifer;
         let n = level.p.n as usize;
         let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[ctx.universe]);
-        Play {
+        let mut play = Play {
             colors,
             kind,
             board: Board::new(&level.p, auto && !tutorial),
@@ -160,7 +160,9 @@ impl Play {
             hints_allowed: !lucifer && !tutorial,
             best_before: if tutorial { 0 } else { ctx.save.level_best(skill, i) },
             tuto: false,
-        }
+        };
+        play.restore(ctx);
+        play
     }
 
     pub fn cell_at(&self, p: Vec2) -> Option<usize> {
@@ -250,6 +252,48 @@ impl Play {
         ctx.audio.place(ctx.universe, i / self.board.n());
     }
 
+    /// Mémorise la grille en cours dans la sauvegarde (reprise après fermeture du jeu).
+    fn persist(&self, ctx: &mut Ctx) {
+        let PlayKind::Campaign(skill, i) = self.kind else { return };
+        if self.outcome.is_some() {
+            return;
+        }
+        let list = |b: regions::puzzle::Bits| cells(b).map(|i| i as u8).collect::<Vec<u8>>();
+        ctx.save.current = Some(crate::save::Resume {
+            skill: skill.index() as u8,
+            level: i as u32,
+            stars: list(self.board.stars),
+            crosses: list(self.board.crosses),
+            auto: list(self.board.auto),
+            wrong: list(self.board.wrong),
+            errors: self.board.errors,
+            hints: self.board.hints,
+            elapsed: self.elapsed,
+        });
+        ctx.save.store();
+    }
+
+    /// Reprend la grille enregistrée si c'est celle-ci.
+    fn restore(&mut self, ctx: &Ctx) {
+        let PlayKind::Campaign(skill, i) = self.kind else { return };
+        let Some(r) = &ctx.save.current else { return };
+        if r.skill as usize != skill.index() || r.level as usize != i {
+            return;
+        }
+        let bits = |v: &Vec<u8>| v.iter().fold(0u128, |m, &c| m | bit(c as usize));
+        // On ne reprend que des pièces justes.
+        self.board.stars = bits(&r.stars) & self.board.solution;
+        self.board.crosses = bits(&r.crosses) & !self.board.stars;
+        self.board.auto = bits(&r.auto) & self.board.crosses;
+        self.board.wrong = bits(&r.wrong) & !self.board.solution;
+        self.board.errors = r.errors;
+        self.board.hints = r.hints;
+        self.elapsed = r.elapsed;
+        if let Some(l) = &mut self.lives {
+            *l = l.saturating_sub(r.errors);
+        }
+    }
+
     pub fn time(&self) -> f32 {
         self.t
     }
@@ -306,6 +350,7 @@ impl Play {
             if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
                 self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
             }
+            ctx.save.current = None;
             match self.kind {
                 PlayKind::Campaign(skill, i) => {
                     ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
@@ -343,6 +388,8 @@ impl Play {
             }
         } else {
             ctx.audio.play(Sfx::Lose);
+            ctx.save.current = None;
+            ctx.save.store();
         }
         for k in 0..stars {
             self.sched.push((self.t + 1.7 + k as f32 * 0.3, Ev::Fx(Sfx::Star)));
@@ -390,6 +437,7 @@ impl Play {
             self.paused = true;
             return PlayAction::None;
         }
+        let before = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints);
         // Outils du bas : Annuler, Refaire, Indice.
         let tools = self.tool_rects();
         if ui::clicked(inp, tools[0]) && self.board.can_undo() {
@@ -464,6 +512,9 @@ impl Play {
                     self.handle_tap(d.start, ctx);
                 }
             }
+        }
+        if inp.released && (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints) != before {
+            self.persist(ctx);
         }
         PlayAction::None
     }
@@ -1015,7 +1066,16 @@ impl Play {
                 draw_text_left(f, txt, card.x + 124.0, y, 34.0, if *ok { u.ink } else { alpha(u.ink, 0.45) });
             }
             let t_line = if o.record { format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord)) } else { format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::BestTime), &[&fmt_time(self.best_before)])) };
-            text_c(f, &t_line, cx, card.y + 490.0, 34.0, if o.record { u.accent } else { u.ink });
+            let medal = self.level.medal(o.secs);
+            if medal > 0 {
+                // Médaille de temps, et son nom.
+                let my = card.y + 480.0;
+                icon_medal(vec2(card.x + 110.0, my + 6.0), 26.0, medal);
+                draw_text_left(f, tr(ctx.lang, [T::MedalBronze, T::MedalSilver, T::MedalGold][medal as usize - 1]), card.x + 152.0, my, 34.0, shade(medal_color(medal), 0.7));
+                draw_text_right(f, &t_line, card.right() - 50.0, my, 30.0, if o.record { u.accent } else { u.ink });
+            } else {
+                text_c(f, &t_line, cx, card.y + 490.0, 34.0, if o.record { u.accent } else { u.ink });
+            }
         } else {
             text_c(f, tr(ctx.lang, T::Lost), cx, card.y + 90.0, 70.0, u.ink);
             text_wrap_c(f, tr(ctx.lang, T::LostReason), cx, card.y + 170.0, 34.0, card.w - 80.0, u.ink);

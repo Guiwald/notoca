@@ -99,7 +99,8 @@ async fn main() {
     let loader = start_coroutine(Audio::load(timbres));
     let mut audio_ready = false;
     rand::srand((get_time() * 1000.0) as u64);
-    let universe = univers::by_id(&save.universe);
+    // v0.1 : seul le Pré est ouvert.
+    let universe = if univers::by_id(&save.universe) == 0 { 0 } else { 0 };
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
     let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, universe, toast: None };
     // Premier lancement : le tutoriel.
@@ -148,7 +149,10 @@ async fn main() {
                         PlayKind::Tutorial(_) => Some(Screen::Home),
                     },
                     PlayAction::Replay => match p.kind {
-                        PlayKind::Campaign(s, i) => Some(start_level(&ctx, s, i)),
+                        PlayKind::Campaign(s, i) => {
+                            ctx.save.current = None;
+                            Some(start_level(&ctx, s, i))
+                        }
                         PlayKind::Tutorial(_) => Some(Screen::Home),
                     },
                     PlayAction::Next => match p.kind {
@@ -343,6 +347,12 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         } else {
             icon_lock(vec2(r.center().x, r.center().y - 6.0), 20.0, ink, 6.0);
         }
+        // Médaille de temps du meilleur temps.
+        let best = ctx.save.level_best(skill, i);
+        let medal = if best > 0 { ctx.campaigns[skill.index()][i].medal(best) } else { 0 };
+        if open && medal > 0 {
+            icon_medal(vec2(r.right() - 16.0, r.y + 22.0), 13.0, medal);
+        }
         for s in 0..3 {
             let c = vec2(r.center().x + (s as f32 - 1.0) * 30.0, r.bottom() + 16.0);
             icon_star(c, 12.0, if (s as u8) < st { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
@@ -372,6 +382,23 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         text_c(f, &format!("{} / {}", *page + 1, pages), V_W * 0.5, y, 32.0, u.ink);
     }
     next
+}
+
+/// Ligne de réglage à trois niveaux : le niveau s'affiche en texte à droite.
+fn choice_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, desc: &str, value: &str) -> bool {
+    let f = &ctx.fonts.main;
+    let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
+    rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
+    draw_text_left(f, label, r.x + 30.0, r.y + 38.0, 34.0, u.ink);
+    draw_text_left(f, desc, r.x + 30.0, r.y + 80.0, fit_size(f, desc, 21.0, r.w - 230.0), alpha(u.ink, 0.6));
+    let pill = Rect::new(r.right() - 190.0, r.y + 30.0, 160.0, 50.0);
+    rrect(pill.x, pill.y, pill.w, pill.h, 25.0, u.accent);
+    text_c(f, value, pill.center().x, pill.center().y - 2.0, fit_size(f, value, 26.0, pill.w - 20.0), WHITE);
+    let hit = ui::clicked(inp, r);
+    if hit {
+        ctx.audio.play(Sfx::Click);
+    }
+    hit
 }
 
 fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, desc: Option<&str>, on: bool) -> bool {
@@ -418,7 +445,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         ctx.save.store();
     }
     y += 130.0;
-    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), Some(tr(ctx.lang, T::PatternsDesc)), ctx.save.pattern_level > 0) {
+    let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
+    if choice_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), tr(ctx.lang, T::PatternsDesc), level) {
         ctx.save.pattern_level = (ctx.save.pattern_level + 1) % 3;
         ctx.save.store();
     }
@@ -506,7 +534,14 @@ fn universes(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univer
         univers::draw_piece(un, vec2(x0 + s * 2.5, y0 + s * 1.5), s, 1.0, t + 1.0);
         let name = tr(ctx.lang, univers::name(k));
         draw_text_left(f, name, r.x + 240.0, r.y + 80.0 + off, 46.0, un.ink);
-        if ui::clicked(inp, r) {
+        let open = k == 0;
+        if !open {
+            // Pas encore prêt : voilé, avec un cadenas et « Bientôt ».
+            rrect(r.x, r.y + off, r.w, r.h, 30.0, Color::new(0.95, 0.94, 0.9, 0.72));
+            icon_lock(vec2(r.right() - 70.0, r.center().y - 14.0 + off), 18.0, u.ink, 6.0);
+            text_c(f, tr(ctx.lang, T::Soon), r.right() - 70.0, r.center().y + 34.0 + off, 26.0, u.ink);
+        }
+        if open && ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             ctx.universe = k;
             ctx.save.universe = un.id.to_string();

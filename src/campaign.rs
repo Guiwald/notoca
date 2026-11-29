@@ -68,6 +68,24 @@ impl Level {
         let n = self.p.n as f32;
         (10.0 + 0.6 * n * n + 1.4 * self.score as f32).round() as u32
     }
+
+    /// Médaille de temps pour `secs` secondes : 0 aucune, 1 bronze (≤ 1,5 × T), 2 argent (≤ T), 3 or
+    /// (≤ 0,55 × T).
+    pub fn medal(&self, secs: u32) -> u8 {
+        let t = self.target_secs() as f32;
+        let s = secs as f32;
+        if secs == 0 {
+            0
+        } else if s <= 0.55 * t {
+            3
+        } else if s <= t {
+            2
+        } else if s <= 1.5 * t {
+            1
+        } else {
+            0
+        }
+    }
 }
 
 /// Ce qu'on demande au générateur pour un niveau.

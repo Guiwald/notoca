@@ -15,6 +15,20 @@ pub struct DayResult {
     pub auto_cross: bool,
 }
 
+/// Une grille de campagne en cours, pour la reprendre si le jeu a été fermé.
+#[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
+pub struct Resume {
+    pub skill: u8,
+    pub level: u32,
+    pub stars: Vec<u8>,
+    pub crosses: Vec<u8>,
+    pub auto: Vec<u8>,
+    pub wrong: Vec<u8>,
+    pub errors: u32,
+    pub hints: u32,
+    pub elapsed: f32,
+}
+
 #[derive(Clone, Debug, SerJson, DeJson)]
 pub struct SaveData {
     /// Code de langue choisi, vide tant que le joueur n'a pas choisi.
@@ -55,6 +69,9 @@ pub struct SaveData {
     pub perfect_total: u32,
     /// Conseils et tutoriels déjà montrés.
     pub tips: Vec<String>,
+    /// Grille de campagne en cours.
+    #[nserde(default)]
+    pub current: Option<Resume>,
 }
 
 impl Default for SaveData {
@@ -79,6 +96,7 @@ impl Default for SaveData {
             solved_total: 0,
             perfect_total: 0,
             tips: Vec::new(),
+            current: None,
         }
     }
 }

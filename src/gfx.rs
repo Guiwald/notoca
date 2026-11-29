@@ -571,3 +571,23 @@ pub fn icon_turn(c: Vec2, s: f32, col: Color, dir: f32) {
     let tip = end + tangent * s * 0.42;
     draw_triangle(tip, end + normal * s * 0.36 - tangent * s * 0.05, end - normal * s * 0.36 - tangent * s * 0.05, col);
 }
+
+/// Couleur d'une médaille : 1 bronze, 2 argent, 3 or.
+pub fn medal_color(tier: u8) -> Color {
+    match tier {
+        3 => rgb(242, 194, 48),
+        2 => rgb(192, 198, 207),
+        _ => rgb(205, 127, 50),
+    }
+}
+
+/// Médaille ronde avec un ruban.
+pub fn icon_medal(c: Vec2, r: f32, tier: u8) {
+    let col = medal_color(tier);
+    draw_triangle(vec2(c.x - r * 0.7, c.y - r * 1.9), vec2(c.x - r * 0.05, c.y - r * 1.9), vec2(c.x - r * 0.2, c.y - r * 0.5), rgb(70, 110, 200));
+    draw_triangle(vec2(c.x + r * 0.7, c.y - r * 1.9), vec2(c.x + r * 0.05, c.y - r * 1.9), vec2(c.x + r * 0.2, c.y - r * 0.5), rgb(220, 70, 70));
+    draw_circle(c.x, c.y + r * 0.08, r * 1.02, Color::new(0.0, 0.0, 0.1, 0.25));
+    draw_circle(c.x, c.y, r, col);
+    draw_circle(c.x, c.y, r * 0.72, shade(col, 1.18));
+    draw_circle(c.x - r * 0.25, c.y - r * 0.25, r * 0.2, alpha(WHITE, 0.6));
+}

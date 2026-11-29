@@ -193,7 +193,7 @@ pub fn draw_background(u: &Universe, view: Rect, t: f32) {
                 let fk = k as f32;
                 let x = view.x + ((fk * 260.0 + t * (8.0 + fk * 3.0)) % (view.w + 300.0)) - 150.0;
                 let y = view.y + 60.0 + fk * 70.0;
-                let col = alpha(WHITE, 0.7);
+                let col = mix(u.bg_top, WHITE, 0.75);
                 draw_circle(x, y, 30.0, col);
                 draw_circle(x + 34.0, y - 12.0, 38.0, col);
                 draw_circle(x + 72.0, y, 28.0, col);
