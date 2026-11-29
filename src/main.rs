@@ -29,6 +29,8 @@ pub struct Ctx {
     pub lang: Lang,
     /// Une campagne par difficulté (indice de `Skill`).
     pub campaigns: Vec<Vec<Level>>,
+    /// La réserve de l'Épreuve d'entrée d'Expert.
+    pub trial: Vec<Level>,
     /// Univers choisi (indice dans `univers::UNIVERSES`).
     pub universe: usize,
     /// Message court affiché en bas de l'écran, et son âge (secondes).
@@ -43,8 +45,10 @@ fn skill_desc(s: Skill) -> T {
     [T::EasyDesc, T::MediumDesc, T::HardDesc, T::ExpertDesc, T::LuciferDesc][s.index()]
 }
 
-/// Difficultés jouables dans cette version.
+/// Difficultés ouvertes dès le début.
 const OPEN_SKILLS: [Skill; 3] = [Skill::Easy, Skill::Medium, Skill::Hard];
+/// Lucifer attend ses grilles curées (v0.3) : en attendant, il reste fermé.
+const LUCIFER_READY: bool = false;
 
 enum Screen {
     Home,
@@ -53,6 +57,8 @@ enum Screen {
     Langs,
     Credits,
     Universes,
+    /// L'Épreuve d'entrée d'Expert : la carte qui la présente.
+    Trial,
     Play(Box<Play>),
     Tuto(Box<tuto::Tuto>),
 }
@@ -86,6 +92,26 @@ fn start_level(ctx: &Ctx, skill: Skill, i: usize) -> Screen {
     Screen::Play(Box::new(Play::new(levels[i].clone(), PlayKind::Campaign(skill, i), ctx)))
 }
 
+/// Un essai de l'Épreuve : la grille en cours s'il y en a une, sinon la suivante de la réserve (l'essai est
+/// compté dès qu'il commence).
+fn start_trial(ctx: &mut Ctx) -> Option<Screen> {
+    if ctx.trial.is_empty() {
+        return None;
+    }
+    let i = match &ctx.save.trial_current {
+        Some(r) if r.mode == 1 => (r.level as usize).min(ctx.trial.len() - 1),
+        _ => {
+            let i = ctx.save.trial_tries as usize % ctx.trial.len();
+            ctx.save.trial_tries += 1;
+            // L'essai est compté dès qu'il commence : on le note comme grille en cours de l'Épreuve.
+            ctx.save.trial_current = Some(save::Resume { mode: 1, skill: Skill::Hard.index() as u8, level: i as u32, ..Default::default() });
+            ctx.save.store();
+            i
+        }
+    };
+    Some(Screen::Play(Box::new(Play::new(ctx.trial[i].clone(), PlayKind::Trial(i), ctx))))
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/LilitaOne-Regular.ttf")).expect("police");
@@ -102,7 +128,8 @@ async fn main() {
     // v0.1 : seul le Pré est ouvert.
     let universe = if univers::by_id(&save.universe) == 0 { 0 } else { 0 };
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
-    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, universe, toast: None };
+    let trial = campaign::load_trial();
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, universe, toast: None };
     // Premier lancement : le tutoriel.
     let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
     let mut press_pos = Vec2::ZERO;
@@ -146,19 +173,29 @@ async fn main() {
                     PlayAction::None => None,
                     PlayAction::Home => match p.kind {
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
-                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                        PlayKind::Tutorial(_) | PlayKind::Trial(_) => Some(Screen::Home),
                     },
                     PlayAction::Replay => match p.kind {
                         PlayKind::Campaign(s, i) => {
                             ctx.save.current = None;
                             Some(start_level(&ctx, s, i))
                         }
+                        PlayKind::Trial(_) => {
+                            // Un nouvel essai : la grille suivante de la réserve.
+                            ctx.save.trial_current = None;
+                            start_trial(&mut ctx)
+                        }
                         PlayKind::Tutorial(_) => Some(Screen::Home),
                     },
                     PlayAction::Next => match p.kind {
                         PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&ctx, s, i + 1)),
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
-                        PlayKind::Tutorial(_) => Some(Screen::Home),
+                        PlayKind::Trial(_) if ctx.save.skill_open(Skill::Expert) => {
+                            ctx.save.skill = Skill::Expert.index() as u8;
+                            ctx.save.store();
+                            Some(Screen::Levels { skill: Skill::Expert, page: 0 })
+                        }
+                        PlayKind::Tutorial(_) | PlayKind::Trial(_) => Some(Screen::Home),
                     },
                 }
             }
@@ -177,6 +214,7 @@ async fn main() {
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
             Screen::Universes => universes(&mut ctx, &inp, view, t, &u),
+            Screen::Trial => trial_card(&mut ctx, &inp, view, t, &u),
         };
         if let Some(s) = next {
             screen = s;
@@ -230,7 +268,17 @@ fn title_logo(ctx: &Ctx, u: &univers::Universe, y: f32, t: f32) {
     text_c_outline(f, name, V_W * 0.5, y, 112.0, WHITE, u.border);
 }
 
+/// Une difficulté choisie mais fermée (sauvegarde ancienne, Lucifer pas encore prêt) : on revient à Difficile.
+fn fix_skill(ctx: &mut Ctx) {
+    let sk = ctx.save.sk();
+    if !ctx.save.skill_open(sk) || (sk == Skill::Lucifer && !LUCIFER_READY) {
+        ctx.save.skill = Skill::Hard.index() as u8;
+        ctx.save.store();
+    }
+}
+
 fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    fix_skill(ctx);
     univers::draw_background(u, view, t);
     let f = &ctx.fonts.main;
     title_logo(ctx, u, 400.0, t);
@@ -251,7 +299,16 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     let w2 = (V_W - 48.0 - 14.0) / 2.0;
     for (k, &s) in [Skill::Expert, Skill::Lucifer].iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * (w2 + 14.0), 680.0, w2, 74.0);
-        let open = ctx.save.skill_open(s);
+        let open = ctx.save.skill_open(s) && (s != Skill::Lucifer || LUCIFER_READY);
+        // Expert fermé : un bouton discret sur le cadenas mène à l'Épreuve d'entrée.
+        let leap = vec2(r.right() - 40.0, r.center().y);
+        if s == Skill::Expert && !open {
+            if ui::round_button_clicked(inp, leap, 26.0) {
+                ctx.audio.play(Sfx::Click);
+                next = Some(Screen::Trial);
+                continue;
+            }
+        }
         let sel = s == sk;
         let col = if !open { shade(u.panel, 0.85) } else if sel { if s == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent } } else { u.panel };
         let ink = if !open { alpha(u.ink, 0.45) } else if sel { WHITE } else if s == Skill::Lucifer { rgb(200, 40, 60) } else { u.ink };
@@ -259,6 +316,9 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         if ui::text_button(inp, ctx, r, label, col, ink) {
             if open {
                 pick = Some(s);
+            } else if s == Skill::Lucifer && !LUCIFER_READY {
+                ctx.audio.play(Sfx::Wrong);
+                ctx.toast = Some((format!("{} · {}", tr(ctx.lang, T::Lucifer), tr(ctx.lang, T::Soon)), 0.0));
             } else {
                 ctx.audio.play(Sfx::Wrong);
                 let (key, n) = if s == Skill::Expert { (T::ExpertLocked, save::EXPERT_AFTER) } else { (T::LuciferLocked, save::LUCIFER_AFTER) };
@@ -267,6 +327,9 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         }
         if !open {
             icon_lock(vec2(r.x + 38.0, r.center().y - 4.0), 14.0, ink, 5.0);
+        }
+        if s == Skill::Expert && !open {
+            ui::round_button(inp, leap, 26.0, u.accent, |c| icon_leap(c, 16.0, WHITE));
         }
     }
     if let Some(s) = pick {
@@ -342,8 +405,14 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         let dy = button_content_dy(p);
         if open {
             text_c(f, &(i + 1).to_string(), r.center().x, r.center().y - 10.0 + dy, 46.0, ink);
-            let n = ctx.campaigns[skill.index()][i].p.n;
+            let p = &ctx.campaigns[skill.index()][i].p;
+            let n = p.n;
             text_c(f, &format!("{n}×{n}"), r.center().x, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.6));
+            match campaign::variant_of(p) {
+                1 => draw_text_left(f, "×2", r.x + 12.0, r.y + 22.0 + dy, 22.0, alpha(ink, 0.75)),
+                2 => icon_knight(vec2(r.x + 22.0, r.y + 24.0 + dy), 8.0, alpha(ink, 0.75)),
+                _ => {}
+            }
         } else {
             icon_lock(vec2(r.center().x, r.center().y - 6.0), 20.0, ink, 6.0);
         }
@@ -547,6 +616,31 @@ fn universes(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univer
             ctx.save.universe = un.id.to_string();
             ctx.save.store();
         }
+    }
+    None
+}
+
+/// L'Épreuve d'entrée : ce qu'elle est, et le bouton pour la tenter.
+fn trial_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let f = &ctx.fonts.main;
+    if back_button(ctx, inp, u) {
+        return Some(Screen::Home);
+    }
+    let card = Rect::new(60.0, 260.0, V_W - 120.0, 640.0);
+    rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.16));
+    rrect(card.x, card.y, card.w, card.h, 36.0, u.panel);
+    icon_leap(vec2(V_W * 0.5, card.y + 110.0), 46.0, u.accent);
+    text_c(f, tr(ctx.lang, T::Trial), V_W * 0.5, card.y + 220.0, 54.0, u.ink);
+    text_wrap_c(f, tr(ctx.lang, T::TrialDesc), V_W * 0.5, card.y + 280.0, 32.0, card.w - 80.0, alpha(u.ink, 0.8));
+    // Ce qui ouvre aussi Expert : les trois premiers chapitres de Difficile.
+    let done = (0..save::EXPERT_AFTER).filter(|&i| ctx.save.level_stars(Skill::Hard, i) > 0).count();
+    let prog = format!("{} · {} / {}", tr(ctx.lang, T::Hard), done, save::EXPERT_AFTER);
+    text_c(f, &prog, V_W * 0.5, card.y + 470.0, 28.0, alpha(u.ink, 0.55));
+    let go = Rect::new(card.x + 60.0, card.bottom() - 140.0, card.w - 120.0, 104.0);
+    if ui::text_button(inp, ctx, go, tr(ctx.lang, T::TrialGo), u.accent, WHITE) {
+        ctx.audio.play(Sfx::Click);
+        return start_trial(ctx);
     }
     None
 }

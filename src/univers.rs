@@ -16,6 +16,8 @@ pub enum Piece {
     Hedgehog,
     /// Une petite fusée.
     Ship,
+    /// Le porc-épic, grand cousin du hérisson : les grilles « Piquants longs » du Pré.
+    Porcupine,
 }
 
 /// Le dessin des croix.
@@ -266,7 +268,8 @@ pub fn draw_piece_fx(u: &Universe, c: Vec2, s: f32, pop: f32, t: f32, fx: PieceF
     let c = vec2(c.x, c.y - fx.lift * s);
     match u.piece {
         Piece::Gem => draw_gem(c, s * 0.34 * k, u.piece_color, t),
-        Piece::Hedgehog => draw_hedgehog(u, c, s * k, t, fx.bristle),
+        Piece::Hedgehog => draw_hedgehog(u, c, s * k, t, fx.bristle, false),
+        Piece::Porcupine => draw_hedgehog(u, c, s * k, t, fx.bristle, true),
         Piece::Ship => draw_ship(c, s * 0.34 * k, u.piece_color, t),
     }
 }
@@ -435,23 +438,25 @@ pub fn draw_pattern(kind: usize, x: f32, y: f32, s: f32, col: Color, opacity: f3
 
 /// Un hérisson de profil, tourné vers la droite, dans une case de côté `s` (il tient dans 70 % de la case).
 /// Cerné du trait (et d'un liseré clair à l'extérieur) pour se détacher de toutes les couleurs.
-fn draw_hedgehog(u: &Universe, c: Vec2, s: f32, t: f32, bristle: f32) {
+/// Le hérisson ; `long` en fait le porc-épic (corps allongé, 7 piquants de 0,30c).
+fn draw_hedgehog(u: &Universe, c: Vec2, s: f32, t: f32, bristle: f32, long: bool) {
     // Respiration (période 4 s) et clignement (toutes les 4 à 7 s selon la pièce).
     let breathe = 1.0 + 0.02 * (t * std::f32::consts::TAU / 4.0).sin();
     let period = 4.0 + 3.0 * ((t.floor() * 0.618).fract());
     let blink = (t / period).fract() > 1.0 - 0.13 / period;
-    let body_c = u.piece_color;
-    let spine_c = hex(0x5A3E2B);
+    let body_c = if long { hex(0x6E5240) } else { u.piece_color };
+    let spine_c = if long { hex(0x3E2A1E) } else { hex(0x5A3E2B) };
     let face_c = hex(0xE9D2B0);
     let ink = hex(0x2A1E18);
     let stroke = u.border;
     let light = Color::new(1.0, 0.973, 0.925, 0.6);
     // Géométrie, en fractions de case.
     let base_y = c.y + s * 0.16;
-    let bc = vec2(c.x - s * 0.06, base_y);
-    let (brx, bry) = (s * 0.22, s * 0.25 * breathe);
-    let spine_len = s * 0.12 * (1.0 + 0.3 * bristle);
-    let nsp = 9;
+    let bc = vec2(c.x - s * if long { 0.08 } else { 0.06 }, base_y);
+    let (brx, bry) = if long { (s * 0.25, s * 0.17 * breathe) } else { (s * 0.22, s * 0.25 * breathe) };
+    let spine_len = s * if long { 0.19 } else { 0.12 } * (1.0 + 0.3 * bristle);
+    let nsp = if long { 7 } else { 9 };
+    let spine_w = s * if long { 0.035 } else { 0.055 };
     let head = vec2(c.x + s * 0.15, c.y + s * 0.07);
     let (hrx, hry) = (s * 0.13, s * 0.10);
     let tip = vec2(c.x + s * 0.33, c.y + s * 0.11);
@@ -459,10 +464,10 @@ fn draw_hedgehog(u: &Universe, c: Vec2, s: f32, t: f32, bristle: f32) {
     // Piquants : triangles posés sur le bord du dos, de l'arrière (gauche) au sommet.
     let spines: Vec<[Vec2; 3]> = (0..nsp)
         .map(|i| {
-            let a = std::f32::consts::PI * (0.97 - 0.62 * i as f32 / (nsp - 1) as f32);
+            let a = std::f32::consts::PI * (0.97 - if long { 0.55 } else { 0.62 } * i as f32 / (nsp - 1) as f32);
             let dir = vec2(a.cos(), -a.sin());
             let on = bc + vec2(dir.x * brx, dir.y * bry);
-            let side = vec2(-dir.y, dir.x) * s * 0.055;
+            let side = vec2(-dir.y, dir.x) * spine_w;
             [on - side, on + side, on + dir * spine_len]
         })
         .collect();

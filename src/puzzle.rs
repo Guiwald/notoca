@@ -50,41 +50,76 @@ pub struct Geom {
     pub rows: Vec<Bits>,
     pub cols: Vec<Bits>,
     pub regions: Vec<Bits>,
-    /// Les 8 voisines de chaque case (sans la case elle-même).
+    /// Variante « Piquants longs » : deux pièces ne sont jamais non plus à un saut de cavalier.
+    pub knight: bool,
+    /// Ce qu'exclut une pièce sur chaque case (sans la case elle-même) : ses 8 voisines, plus ses cases
+    /// de cavalier dans la variante. Toutes les règles et toutes les techniques lisent ce masque, et lui
+    /// seul.
     pub nbr: Vec<Bits>,
+    /// Les 8 voisines seules (dessin du refus).
+    pub touch: Vec<Bits>,
+    /// Les cases de cavalier seules (vide hors variante).
+    pub jump: Vec<Bits>,
     /// Région de chaque case.
     pub region_of: Vec<u8>,
 }
 
+/// Les 8 voisines de la case `i` d'une grille `n`×`n`.
+pub fn touching(n: usize, i: usize) -> Bits {
+    offsets(n, i, &[(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)])
+}
+
+/// Les cases à un saut de cavalier de la case `i` : (±1, ±2) et (±2, ±1).
+pub fn knight_jumps(n: usize, i: usize) -> Bits {
+    offsets(n, i, &[(-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)])
+}
+
+/// Ce qu'exclut une pièce en `i` : ses voisines, plus ses cases de cavalier si `knight`.
+pub fn exclusion(n: usize, knight: bool, i: usize) -> Bits {
+    touching(n, i) | if knight { knight_jumps(n, i) } else { 0 }
+}
+
+fn offsets(n: usize, i: usize, d: &[(i32, i32)]) -> Bits {
+    let (r, c) = ((i / n) as i32, (i % n) as i32);
+    let mut b = 0;
+    for &(dr, dc) in d {
+        let (rr, cc) = (r + dr, c + dc);
+        if rr >= 0 && cc >= 0 && (rr as usize) < n && (cc as usize) < n {
+            b |= bit(rr as usize * n + cc as usize);
+        }
+    }
+    b
+}
+
 impl Geom {
     pub fn new(n: usize, k: u32, regions: &[u8]) -> Geom {
+        Geom::with_rules(n, k, false, regions)
+    }
+
+    /// Une grille avec ses règles : `k` pièces par ligne, colonne et région, et la variante cavalier.
+    pub fn with_rules(n: usize, k: u32, knight: bool, regions: &[u8]) -> Geom {
         assert!(n >= 3 && n <= MAX_N);
         assert_eq!(regions.len(), n * n);
         let mut rows = vec![0; n];
         let mut cols = vec![0; n];
         let mut regs = vec![0; n];
-        let mut nbr = vec![0; n * n];
+        let mut touch = vec![0; n * n];
+        let mut jump = vec![0; n * n];
         for r in 0..n {
             for c in 0..n {
                 let i = r * n + c;
                 rows[r] |= bit(i);
                 cols[c] |= bit(i);
                 regs[regions[i] as usize] |= bit(i);
-                for dr in -1i32..=1 {
-                    for dc in -1i32..=1 {
-                        if dr == 0 && dc == 0 {
-                            continue;
-                        }
-                        let (rr, cc) = (r as i32 + dr, c as i32 + dc);
-                        if rr >= 0 && cc >= 0 && (rr as usize) < n && (cc as usize) < n {
-                            nbr[i] |= bit(rr as usize * n + cc as usize);
-                        }
-                    }
+                touch[i] = touching(n, i);
+                if knight {
+                    jump[i] = knight_jumps(n, i);
                 }
             }
         }
+        let nbr = (0..n * n).map(|i| touch[i] | jump[i]).collect();
         let all = if n * n == 128 { !0 } else { (1u128 << (n * n)) - 1 };
-        Geom { n, k, all, rows, cols, regions: regs, nbr, region_of: regions.to_vec() }
+        Geom { n, k, knight, all, rows, cols, regions: regs, nbr, touch, jump, region_of: regions.to_vec() }
     }
 
     pub fn mask(&self, u: Unit) -> Bits {
@@ -132,6 +167,9 @@ pub struct Puzzle {
     pub regions: String,
     /// Les cases de la solution, ligne par ligne (`r * n + c`).
     pub solution: Vec<u8>,
+    /// Variante « Piquants longs » (absent des fichiers d'avant la v0.2 : faux).
+    #[nserde(default)]
+    pub knight: bool,
 }
 
 impl Puzzle {
@@ -141,7 +179,14 @@ impl Puzzle {
             k: k as u8,
             regions: regions.iter().map(|&g| (b'a' + g) as char).collect(),
             solution: cells(solution).map(|i| i as u8).collect(),
+            knight: false,
         }
+    }
+
+    /// La même, en variante « Piquants longs ».
+    pub fn with_knight(mut self, knight: bool) -> Puzzle {
+        self.knight = knight;
+        self
     }
 
     pub fn region_ids(&self) -> Vec<u8> {
@@ -149,7 +194,7 @@ impl Puzzle {
     }
 
     pub fn geom(&self) -> Geom {
-        Geom::new(self.n as usize, self.k as u32, &self.region_ids())
+        Geom::with_rules(self.n as usize, self.k as u32, self.knight, &self.region_ids())
     }
 
     pub fn solution_bits(&self) -> Bits {
@@ -172,5 +217,27 @@ mod tests {
         assert_eq!(g.units().count(), 12);
         // Pas de solution à une pièce sans contact en 4×4 avec ces régions : vérifie juste un refus.
         assert!(!g.is_solution(bit(0) | bit(5) | bit(10) | bit(15)));
+    }
+
+    #[test]
+    fn knight_masks() {
+        let reg = vec![0u8; 81];
+        let g = Geom::with_rules(9, 1, true, &reg);
+        let mid = 4 * 9 + 4;
+        assert_eq!(count(g.touch[mid]), 8);
+        assert_eq!(count(g.jump[mid]), 8);
+        assert_eq!(count(g.nbr[mid]), 16);
+        assert_eq!(count(g.jump[0]), 2);
+        assert_eq!(g.touch[mid] & g.jump[mid], 0);
+        let plain = Geom::new(9, 1, &reg);
+        assert_eq!(plain.nbr, plain.touch);
+        assert!(plain.jump.iter().all(|&b| b == 0));
+    }
+
+    /// Les anciens fichiers (sans le champ `knight`) se lisent toujours.
+    #[test]
+    fn old_puzzle_json_reads() {
+        let p = Puzzle::deserialize_json(r#"{"n":5,"k":1,"regions":"aaaaabbbbbcccccdddddeeeee","solution":[0,7,14,16,23]}"#).unwrap();
+        assert!(!p.knight);
     }
 }

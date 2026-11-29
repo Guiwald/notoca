@@ -2,7 +2,7 @@
 
 use macroquad::prelude::*;
 
-use regions::campaign::{Level, Skill};
+use regions::campaign::{variant_of, Level, Skill};
 use regions::game::{Board, Hint, Tap};
 use regions::human::{Step, Tech};
 use regions::puzzle::{bit, cells, Unit};
@@ -19,6 +19,18 @@ pub enum PlayKind {
     Campaign(Skill, usize),
     /// Écran du tutoriel (0 à 6).
     Tutorial(u8),
+    /// Épreuve d'entrée d'Expert : la grille n° i de sa réserve.
+    Trial(usize),
+}
+
+impl PlayKind {
+    /// Le mode, tel qu'il est noté dans la grille en cours sauvegardée (`Resume::mode`).
+    pub fn mode(self) -> u8 {
+        match self {
+            PlayKind::Campaign(..) | PlayKind::Tutorial(_) => 0,
+            PlayKind::Trial(_) => 1,
+        }
+    }
 }
 
 /// Ce que l'écran demande au menu.
@@ -112,9 +124,29 @@ pub struct Play {
     colors: Vec<usize>,
     hints_free: bool,
     hints_allowed: bool,
+    /// Une seule erreur perd la grille (Épreuve d'entrée).
+    sudden_death: bool,
+    /// Variante cavalier : les cases de cavalier s'allument une seconde à chaque pose (pas en Lucifer).
+    show_jumps: bool,
+    /// Leçon muette d'une variante en cours : son instant de départ.
+    lesson: Option<f32>,
+    /// L'habillage de cette grille (l'univers, avec le porc-épic pour « Piquants longs » au Pré).
+    look: Universe,
     best_before: u32,
     tuto: bool,
 }
+
+/// Identifiant du conseil « leçon vue » d'une variante.
+fn lesson_tip(variant: u8) -> &'static str {
+    if variant == 1 {
+        "lesson_x2"
+    } else {
+        "lesson_knight"
+    }
+}
+
+/// Le bouton « maison » de l'en-tête : retour au menu.
+const HOME_BUTTON: Vec2 = vec2(V_W - 64.0, 70.0);
 
 /// Le plateau : un carré centré sous l'en-tête.
 fn board_rect() -> Rect {
@@ -130,7 +162,14 @@ impl Play {
         let (skill, i, tutorial) = match kind {
             PlayKind::Campaign(s, i) => (s, i, false),
             PlayKind::Tutorial(_) => (Skill::Easy, 0, true),
+            PlayKind::Trial(i) => (Skill::Hard, i, false),
         };
+        let trial = matches!(kind, PlayKind::Trial(_));
+        let variant = variant_of(&level.p);
+        let mut look = univers::UNIVERSES[ctx.universe];
+        if level.p.knight && look.piece == univers::Piece::Hedgehog {
+            look.piece = univers::Piece::Porcupine;
+        }
         let lucifer = skill == Skill::Lucifer;
         let auto = ctx.save.auto_cross && !lucifer;
         let n = level.p.n as usize;
@@ -156,9 +195,13 @@ impl Play {
             particles: Vec::new(),
             sched: Vec::new(),
             lives: if lucifer { Some(3) } else { None },
-            hints_free: skill == Skill::Easy,
-            hints_allowed: !lucifer && !tutorial,
-            best_before: if tutorial { 0 } else { ctx.save.level_best(skill, i) },
+            hints_free: skill == Skill::Easy && !trial,
+            hints_allowed: !lucifer && !tutorial && !trial,
+            sudden_death: trial,
+            show_jumps: !lucifer,
+            lesson: if variant != 0 && !tutorial && !ctx.save.tip_seen(lesson_tip(variant)) { Some(0.0) } else { None },
+            look,
+            best_before: if tutorial || trial { 0 } else { ctx.save.level_best(skill, i) },
             tuto: false,
         };
         play.restore(ctx);
@@ -233,6 +276,9 @@ impl Play {
                         self.finish(false, ctx);
                     }
                 }
+                if self.sudden_death {
+                    self.finish(false, ctx);
+                }
             }
             Tap::Nothing => {}
         }
@@ -252,14 +298,34 @@ impl Play {
         ctx.audio.place(ctx.universe, i / self.board.n());
     }
 
+    /// En quittant : met à jour le temps de la grille en cours, si c'est bien elle qui est enregistrée (une
+    /// grille seulement regardée n'efface jamais celle qu'on avait commencée).
+    fn persist_time(&self, ctx: &mut Ctx) {
+        let (skill, i) = match self.kind {
+            PlayKind::Campaign(skill, i) => (skill, i),
+            PlayKind::Trial(i) => (Skill::Hard, i),
+            PlayKind::Tutorial(_) => return,
+        };
+        let mode = self.kind.mode();
+        let mine = ctx.save.resume_of(mode).map_or(false, |r| r.mode == mode && r.skill as usize == skill.index() && r.level as usize == i);
+        if mine {
+            self.persist(ctx);
+        }
+    }
+
     /// Mémorise la grille en cours dans la sauvegarde (reprise après fermeture du jeu).
     fn persist(&self, ctx: &mut Ctx) {
-        let PlayKind::Campaign(skill, i) = self.kind else { return };
+        let (skill, i) = match self.kind {
+            PlayKind::Campaign(skill, i) => (skill, i),
+            PlayKind::Trial(i) => (Skill::Hard, i),
+            PlayKind::Tutorial(_) => return,
+        };
         if self.outcome.is_some() {
             return;
         }
         let list = |b: regions::puzzle::Bits| cells(b).map(|i| i as u8).collect::<Vec<u8>>();
-        ctx.save.current = Some(crate::save::Resume {
+        *ctx.save.resume_slot(self.kind.mode()) = Some(crate::save::Resume {
+            mode: self.kind.mode(),
             skill: skill.index() as u8,
             level: i as u32,
             stars: list(self.board.stars),
@@ -269,15 +335,20 @@ impl Play {
             errors: self.board.errors,
             hints: self.board.hints,
             elapsed: self.elapsed,
+            log: Vec::new(),
         });
         ctx.save.store();
     }
 
     /// Reprend la grille enregistrée si c'est celle-ci.
     fn restore(&mut self, ctx: &Ctx) {
-        let PlayKind::Campaign(skill, i) = self.kind else { return };
-        let Some(r) = &ctx.save.current else { return };
-        if r.skill as usize != skill.index() || r.level as usize != i {
+        let (skill, i) = match self.kind {
+            PlayKind::Campaign(skill, i) => (skill, i),
+            PlayKind::Trial(i) => (Skill::Hard, i),
+            PlayKind::Tutorial(_) => return,
+        };
+        let Some(r) = ctx.save.resume_of(self.kind.mode()) else { return };
+        if r.mode != self.kind.mode() || r.skill as usize != skill.index() || r.level as usize != i {
             return;
         }
         let bits = |v: &Vec<u8>| v.iter().fold(0u128, |m, &c| m | bit(c as usize));
@@ -292,6 +363,8 @@ impl Play {
         if let Some(l) = &mut self.lives {
             *l = l.saturating_sub(r.errors);
         }
+        // Une grille reprise a déjà montré sa leçon.
+        self.lesson = None;
     }
 
     pub fn time(&self) -> f32 {
@@ -334,6 +407,9 @@ impl Play {
     }
 
     fn finish(&mut self, won: bool, ctx: &mut Ctx) {
+        if self.outcome.is_some() {
+            return;
+        }
         let secs = self.elapsed.round() as u32;
         let errors = self.errors_total();
         let under = secs <= self.level.target_secs();
@@ -350,12 +426,17 @@ impl Play {
             if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
                 self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
             }
-            ctx.save.current = None;
+            *ctx.save.resume_slot(self.kind.mode()) = None;
             match self.kind {
                 PlayKind::Campaign(skill, i) => {
                     ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
                 }
                 PlayKind::Tutorial(_) => ctx.save.mark_tip("tuto_done"),
+                PlayKind::Trial(_) => {
+                    ctx.save.give(crate::save::OWN_TRIAL);
+                    ctx.save.solved_total += 1;
+                    ctx.save.perfect_total += 1;
+                }
             }
             ctx.save.store();
             let u = &univers::UNIVERSES[ctx.universe];
@@ -388,7 +469,7 @@ impl Play {
             }
         } else {
             ctx.audio.play(Sfx::Lose);
-            ctx.save.current = None;
+            *ctx.save.resume_slot(self.kind.mode()) = None;
             ctx.save.store();
         }
         for k in 0..stars {
@@ -429,9 +510,25 @@ impl Play {
         if self.paused {
             return self.update_pause(ctx, inp);
         }
+        if let Some(t0) = self.lesson {
+            // La leçon muette dure 5 s ; un toucher la passe (après un court instant).
+            let age = self.t - t0;
+            if age > 5.4 || (age > 0.8 && inp.released) {
+                self.lesson = None;
+                ctx.save.mark_tip(lesson_tip(variant_of(&self.level.p)));
+                ctx.save.store();
+            }
+            return PlayAction::None;
+        }
         self.elapsed += dt;
 
         // En-tête : pause.
+        // En-tête : retour au menu, en un toucher (la grille en cours reste enregistrée et se reprend).
+        if !matches!(self.kind, PlayKind::Tutorial(_)) && ui::round_button_clicked(inp, HOME_BUTTON, 40.0) {
+            ctx.audio.play(Sfx::Click);
+            self.persist_time(ctx);
+            return PlayAction::Home;
+        }
         if !matches!(self.kind, PlayKind::Tutorial(_)) && ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0) {
             ctx.audio.play(Sfx::Click);
             self.paused = true;
@@ -528,6 +625,7 @@ impl Play {
             return PlayAction::Replay;
         } else if ui::clicked(inp, quit) {
             ctx.audio.play(Sfx::Click);
+            self.persist_time(ctx);
             return PlayAction::Home;
         }
         PlayAction::None
@@ -566,7 +664,7 @@ impl Play {
     // -------------------------------------------------------------------------------------------
 
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
-        let u = &univers::UNIVERSES[ctx.universe];
+        let u = &self.look;
         univers::draw_background(u, view, self.t);
         self.draw_header(ctx, u, inp);
         self.draw_board(ctx, u);
@@ -579,6 +677,9 @@ impl Play {
         }
         if self.loupe {
             self.draw_loupe(ctx, u, inp, view);
+        }
+        if let Some(t0) = self.lesson {
+            self.draw_lesson(ctx, u, view, self.t - t0);
         }
         for p in &self.particles {
             let a = (p.life * 2.0).min(1.0);
@@ -601,8 +702,9 @@ impl Play {
 
     fn draw_header(&self, ctx: &Ctx, u: &Universe, inp: &Input) {
         let f = &ctx.fonts.main;
-        let (skill, i) = match self.kind {
-            PlayKind::Campaign(skill, i) => (skill, i),
+        let title = match self.kind {
+            PlayKind::Campaign(skill, i) => format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()])),
+            PlayKind::Trial(_) => tr(ctx.lang, T::Trial).to_string(),
             PlayKind::Tutorial(step) => {
                 // Tutoriel : sept points, celui de l'écran en cours plus gros.
                 for k in 0..7u8 {
@@ -617,8 +719,8 @@ impl Play {
             }
         };
         ui::round_button(inp, vec2(64.0, 70.0), 40.0, u.panel, |c| icon_pause(c, 18.0, u.ink));
-        let title = format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()]));
-        text_c(f, &title, V_W * 0.5 + 20.0, 70.0, fit_size(f, &title, 44.0, 520.0), u.ink);
+        ui::round_button(inp, HOME_BUTTON, 40.0, u.panel, |c| icon_home(c, 36.0, u.ink));
+        text_c(f, &title, V_W * 0.5, 70.0, fit_size(f, &title, 44.0, 440.0), u.ink);
         // Ligne d'infos : chrono, erreurs ou vies.
         let y = 140.0;
         if ctx.save.show_timer {
@@ -659,6 +761,18 @@ impl Play {
         // Cadre et ombre.
         rrect(r.x - 10.0 + 4.0, r.y - 10.0 + 10.0, r.w + 20.0, r.h + 20.0, 22.0, Color::new(0.0, 0.0, 0.1, 0.16));
         rrect(r.x - 10.0, r.y - 10.0, r.w + 20.0, r.h + 20.0, 22.0, u.border);
+        // La variante, gravée sur le cadre : « ×2 » ou le cavalier piquant.
+        let variant = variant_of(&self.level.p);
+        if variant != 0 {
+            let b = Rect::new(r.right() - 96.0, r.y - 46.0, 96.0, 44.0);
+            rrect(b.x, b.y, b.w, b.h + 20.0, 16.0, u.border);
+            let ink = alpha(WHITE, 0.92);
+            if variant == 1 {
+                text_c(&ctx.fonts.main, "×2", b.center().x, b.center().y + 2.0, 34.0, ink);
+            } else {
+                icon_knight(vec2(b.center().x, b.center().y + 4.0), 15.0, ink);
+            }
+        }
         // Cases.
         let focus = match &self.hint {
             Some((Hint::Step(st), _)) => st.focus | st.crosses | st.stars,
@@ -766,6 +880,21 @@ impl Play {
             let a = if self.glow & bit(i) != 0 { 0.35 } else { 0.18 + 0.22 * pulse };
             draw_rectangle(x, y, s, s, alpha(WHITE, a));
         }
+        // Piquants longs : à chaque pose, les cases de cavalier s'allument une seconde, en pointillé.
+        if g.knight && self.show_jumps {
+            for j in cells(self.board.stars) {
+                let age = self.t - self.placed_at[j];
+                if self.placed_at[j] < 0.0 || age > 1.0 {
+                    continue;
+                }
+                let a = 1.0 - age;
+                for i in cells(g.jump[j] & !self.board.stars) {
+                    let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
+                    draw_rectangle(x, y, s, s, alpha(WHITE, 0.22 * a));
+                    dashed_rrect(x + s * 0.12, y + s * 0.12, s * 0.76, s * 0.76, s * 0.14, (s * 0.04).max(2.0), s * 0.11, alpha(u.border, 0.75 * a));
+                }
+            }
+        }
         // Refus : zone du conflit en rouge pâle, fil rouge vers la pièce en conflit.
         if let Some(rf) = &self.refusal {
             let age = self.t - rf.t;
@@ -777,7 +906,19 @@ impl Play {
                 }
                 if let Some(j) = rf.conflict {
                     let (p0, p1) = (self.cell_center(rf.cell), self.cell_center(j));
-                    draw_line(p0.x, p0.y, p1.x, p1.y, (s * 0.06).max(3.0), Color::new(0.86, 0.12, 0.14, 0.85 * a));
+                    let red = Color::new(0.86, 0.12, 0.14, 0.85 * a);
+                    let w = (s * 0.06).max(3.0);
+                    if g.jump[rf.cell] & bit(j) != 0 {
+                        // Saut de cavalier : le fil rouge dessine le « L » (deux cases, puis une).
+                        let (dr, dc) = ((j / n) as i32 - (rf.cell / n) as i32, (j % n) as i32 - (rf.cell % n) as i32);
+                        let corner = if dr.abs() == 2 { vec2(p0.x, p1.y) } else { vec2(p1.x, p0.y) };
+                        let _ = dc;
+                        draw_line(p0.x, p0.y, corner.x, corner.y, w, red);
+                        draw_line(corner.x, corner.y, p1.x, p1.y, w, red);
+                        draw_circle(corner.x, corner.y, w * 0.5, red);
+                    } else {
+                        draw_line(p0.x, p0.y, p1.x, p1.y, w, red);
+                    }
                     draw_circle(p0.x, p0.y, s * 0.06, Color::new(0.86, 0.12, 0.14, 0.85 * a));
                     draw_circle(p1.x, p1.y, s * 0.06, Color::new(0.86, 0.12, 0.14, 0.85 * a));
                 }
@@ -927,21 +1068,37 @@ impl Play {
                     Unit::Col(_) => 1,
                     Unit::Region(_) => 2,
                 };
+                let g = &self.board.g;
+                // Pièces qui manquent à une contrainte (les phrases de « Deux par ligne » le disent).
+                let need = |u: &Unit| g.k.saturating_sub((g.mask(*u) & self.board.stars).count_ones());
                 match st.tech {
+                    Tech::Neighbors if g.knight => tr(lang, T::HintNeighborsKnight).to_string(),
                     Tech::Neighbors => tr(lang, T::HintNeighbors).to_string(),
+                    Tech::Complete if g.k > 1 => fill(tr(lang, [T::HintCompleteRowK, T::HintCompleteColK, T::HintCompleteRegionK][kind(&st.units[0])]), &[&g.k.to_string()]),
                     Tech::Complete => tr(lang, [T::HintCompleteRow, T::HintCompleteCol, T::HintCompleteRegion][kind(&st.units[0])]).to_string(),
+                    Tech::LastCells if st.stars.count_ones() > 1 => {
+                        fill(tr(lang, [T::HintLastRowK, T::HintLastColK, T::HintLastRegionK][kind(&st.units[0])]), &[&st.stars.count_ones().to_string()])
+                    }
                     Tech::LastCells => tr(lang, [T::HintLastRow, T::HintLastCol, T::HintLastRegion][kind(&st.units[0])]).to_string(),
                     Tech::Confined => {
-                        let key = match (kind(&st.units[0]), kind(&st.units[1])) {
-                            (2, 0) => T::HintRegionInRow,
-                            (2, 1) => T::HintRegionInCol,
-                            (0, 2) => T::HintRowInRegion,
-                            (1, 2) => T::HintColInRegion,
-                            (0, 1) => T::HintRowsInCols,
+                        let nd = need(&st.units[0]);
+                        let key = match (kind(&st.units[0]), kind(&st.units[1]), nd > 1) {
+                            (2, 0, false) => T::HintRegionInRow,
+                            (2, 1, false) => T::HintRegionInCol,
+                            (0, 2, false) => T::HintRowInRegion,
+                            (1, 2, false) => T::HintColInRegion,
+                            (2, 0, true) => T::HintRegionInRowK,
+                            (2, 1, true) => T::HintRegionInColK,
+                            (0, 2, true) => T::HintRowInRegionK,
+                            (1, 2, true) => T::HintColInRegionK,
+                            (0, 1, _) => T::HintRowsInCols,
                             _ => T::HintColsInRows,
                         };
-                        let m = "1";
-                        fill(tr(lang, key), &[m, m])
+                        if nd > 1 {
+                            fill(tr(lang, key), &[&nd.to_string()])
+                        } else {
+                            fill(tr(lang, key), &["1", "1"])
+                        }
                     }
                     Tech::Pair | Tech::Triple | Tech::Quad => {
                         let k0 = kind(&st.units[0]);
@@ -957,6 +1114,7 @@ impl Play {
                         };
                         fill(tr(lang, key), &[&m, &my])
                     }
+                    Tech::Squeeze if g.k > 1 => tr(lang, T::HintSqueezeK).to_string(),
                     Tech::Squeeze => tr(lang, T::HintSqueeze).to_string(),
                     Tech::Contradiction => tr(lang, if st.stars != 0 { T::HintContraStar } else { T::HintContraCross }).to_string(),
                 }
@@ -999,6 +1157,105 @@ impl Play {
         } else {
             text_wrap_c(f, tr(ctx.lang, T::HintMore), r.center().x, r.y + 70.0, 24.0, r.w - 40.0, alpha(u.ink, 0.6));
         }
+    }
+
+    /// Leçon muette d'une variante, 5 s (verdict §7.1).
+    ///
+    /// - Deux par ligne : une ligne s'allume ; deux pièces s'y posent, puis une troisième est refusée.
+    /// - Piquants longs : une pièce est posée ; ses 16 cases interdites s'allument ; une pièce à un saut de
+    ///   cavalier est refusée, et le fil rouge dessine le « L ».
+    fn draw_lesson(&self, ctx: &Ctx, u: &Universe, view: Rect, age: f32) {
+        let f = &ctx.fonts.main;
+        let k = (age / 0.25).min(1.0);
+        draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.55 * k));
+        let card = Rect::new(50.0, 230.0, V_W - 100.0, 820.0);
+        rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.2 * k));
+        rrect(card.x, card.y, card.w, card.h, 36.0, alpha(u.panel, k));
+        let variant = variant_of(&self.level.p);
+        let title = tr(ctx.lang, if variant == 1 { T::VariantTwo } else { T::VariantKnight });
+        text_c(f, title, V_W * 0.5, card.y + 70.0, 52.0, alpha(u.ink, k));
+        // Une mini-grille d'une seule couleur : la règle, sans les régions.
+        let (rows, cols) = if variant == 1 { (3usize, 6usize) } else { (5, 5) };
+        let cs = 88.0;
+        let x0 = V_W * 0.5 - cols as f32 * cs * 0.5;
+        let y0 = card.y + 140.0;
+        let base = u.regions[u.order[1] as usize];
+        rrect(x0 - 8.0, y0 - 8.0, cols as f32 * cs + 16.0, rows as f32 * cs + 16.0, 18.0, alpha(u.border, k));
+        let at = |r: usize, c: usize| vec2(x0 + (c as f32 + 0.5) * cs, y0 + (r as f32 + 0.5) * cs);
+        let red = Color::new(0.86, 0.12, 0.14, 0.85);
+        for r in 0..rows {
+            for c in 0..cols {
+                let (x, y) = (x0 + c as f32 * cs, y0 + r as f32 * cs);
+                let mut col = base;
+                if variant == 1 && r == 1 && age > 0.5 {
+                    col = mix(base, WHITE, 0.45 * ((age - 0.5) / 0.3).min(1.0));
+                }
+                draw_rectangle(x, y, cs + 0.5, cs + 0.5, alpha(col, k));
+                draw_rectangle_lines(x, y, cs, cs, 1.5, alpha(u.border, 0.25 * k));
+            }
+        }
+        let refused = |p: Vec2, t: f32| {
+            // La pièce refusée tremble, puis s'efface.
+            let a = (1.0 - (t - 0.6).max(0.0) / 0.6).clamp(0.0, 1.0);
+            let shake = (t * 40.0).sin() * 6.0 * (1.0 - t / 0.6).max(0.0);
+            if a > 0.0 {
+                univers::draw_piece_fx(u, p + vec2(shake, 0.0), cs, 1.0, self.t, univers::PieceFx { bristle: 1.0, lift: 0.0 });
+            }
+            a
+        };
+        if variant == 1 {
+            let pieces = [(1.2, 0usize), (2.0, 3usize)];
+            for (t, c) in pieces {
+                if age > t {
+                    univers::draw_piece(u, at(1, c), cs, ((age - t) / 0.28).min(1.0), self.t + c as f32);
+                }
+            }
+            if age > 3.0 {
+                let a = refused(at(1, 5), age - 3.0);
+                if a > 0.0 {
+                    let w = 5.0;
+                    for (_, c) in pieces {
+                        let (p0, p1) = (at(1, 5), at(1, c));
+                        draw_line(p0.x, p0.y, p1.x, p1.y, w, alpha(red, a));
+                    }
+                }
+            }
+        } else {
+            let mid = (2usize, 2usize);
+            if age > 0.6 {
+                univers::draw_piece(u, at(mid.0, mid.1), cs, ((age - 0.6) / 0.28).min(1.0), self.t);
+            }
+            if age > 1.3 {
+                let a = ((age - 1.3) / 0.3).min(1.0);
+                let i = mid.0 * 5 + mid.1;
+                let touch = regions::puzzle::touching(5, i);
+                let jump = regions::puzzle::knight_jumps(5, i);
+                for j in cells(touch | jump) {
+                    let (x, y) = (x0 + (j % 5) as f32 * cs, y0 + (j / 5) as f32 * cs);
+                    draw_rectangle(x, y, cs, cs, alpha(WHITE, 0.3 * a));
+                    if jump & bit(j) != 0 {
+                        dashed_rrect(x + 10.0, y + 10.0, cs - 20.0, cs - 20.0, 12.0, 3.5, 10.0, alpha(u.border, 0.8 * a));
+                    } else {
+                        univers::draw_cross(u, vec2(x + cs * 0.5, y + cs * 0.5), cs, true, false);
+                    }
+                }
+            }
+            if age > 3.0 {
+                let (pr, pc) = (0usize, 1usize);
+                let a = refused(at(pr, pc), age - 3.0);
+                if a > 0.0 {
+                    let (p0, p1) = (at(pr, pc), at(mid.0, mid.1));
+                    let corner = vec2(p0.x, p1.y);
+                    draw_line(p0.x, p0.y, corner.x, corner.y, 5.0, alpha(red, a));
+                    draw_line(corner.x, corner.y, p1.x, p1.y, 5.0, alpha(red, a));
+                }
+            }
+        }
+        let rule = tr(ctx.lang, if variant == 1 { T::VariantTwoRule } else { T::VariantKnightRule });
+        text_wrap_c(f, rule, V_W * 0.5, y0 + rows as f32 * cs + 50.0, 30.0, card.w - 70.0, alpha(u.ink, 0.85 * k));
+        // Le temps qui reste, en fine barre.
+        let left = (1.0 - age / 5.4).clamp(0.0, 1.0);
+        rrect(card.x + 60.0, card.bottom() - 36.0, (card.w - 120.0) * left, 10.0, 5.0, alpha(u.accent, 0.8 * k));
     }
 
     fn draw_tuto(&self, ctx: &Ctx, u: &Universe) {
@@ -1054,6 +1311,9 @@ impl Play {
                 (o.errors == 0, tr(ctx.lang, T::NoMistake).to_string()),
                 (o.under, fill(tr(ctx.lang, T::UnderTime), &[&fmt_time(self.level.target_secs())])),
             ];
+            if matches!(self.kind, PlayKind::Trial(_)) {
+                text_c(f, tr(ctx.lang, T::TrialWon), cx, card.y + 270.0, 40.0, u.accent);
+            }
             for (j, (ok, txt)) in lines.iter().enumerate() {
                 let y = card.y + 310.0 + j as f32 * 52.0;
                 let col = if *ok { rgb(46, 160, 90) } else { alpha(u.ink, 0.35) };
@@ -1077,7 +1337,8 @@ impl Play {
             }
         } else {
             text_c(f, tr(ctx.lang, T::Lost), cx, card.y + 90.0, 70.0, u.ink);
-            text_wrap_c(f, tr(ctx.lang, T::LostReason), cx, card.y + 170.0, 34.0, card.w - 80.0, u.ink);
+            let why = if self.sudden_death { T::TrialLost } else { T::LostReason };
+            text_wrap_c(f, tr(ctx.lang, why), cx, card.y + 170.0, 34.0, card.w - 80.0, u.ink);
         }
         let (a, b, c) = outcome_rects();
         let shift = card.y - 300.0;

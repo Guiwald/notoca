@@ -382,6 +382,22 @@ fn build(step: u8) -> (Puzzle, Bits, Bits, Vec<(f32, Act)>, Goal, Bits) {
 mod tests {
     use super::*;
 
+    /// Les grilles du tutoriel sont tirées au démarrage avec des graines fixes : elles ne doivent jamais
+    /// changer (un changement du générateur les déplacerait). Empreinte prise avec le code de la v0.1.1.
+    #[test]
+    fn tutorial_grids_are_pinned() {
+        let mut text = String::new();
+        for step in 0..STEPS {
+            let (p, stars, crosses, _, _, _) = build(step);
+            text.push_str(&format!("{}|{:?}|{}|{};", p.regions, p.solution, stars, crosses));
+        }
+        let h = text.bytes().fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+        println!("empreinte du tutoriel : {h:#x}");
+        assert_eq!(h, TUTO_PIN);
+    }
+
+    const TUTO_PIN: u64 = 0x17d67a0a3930149;
+
     /// Chaque écran se construit, ses hérissons posés sont justes, et son but est atteignable.
     #[test]
     fn every_screen_is_sound() {

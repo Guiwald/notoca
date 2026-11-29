@@ -61,6 +61,57 @@ Dans l'ordre conseillé :
    présentation de chaque déblocage (verdict §4).
 8. **Finitions** : le code de secours, le Mode vitesse, le rejeu accéléré, la liste « zéro fuite » (§9).
 
+## Avancement de la v1 (session du 29/11/2026)
+
+### Essai au générateur (`examples/trial.rs`, 40 s par profil sur 10 fils)
+
+| Profil | Bonnes grilles par minute | Score p10 / p50 / p90 |
+|---|---|---|
+| Dimanche impair : Piquants longs 9×9, Paire au plus, score ≤ 70 | 45 000 | 55 / 108 / 143 |
+| Dimanche pair : Deux par ligne 8×8, Paire au plus, score ≤ 60 | 90 000 | 57 / 81 / 101 |
+| E4 : Piquants longs 9×9 à 11×11, de la Paire au Triplet | 19 700 | 73 / 124 / 167 |
+| Deux par ligne 10×10 (toutes techniques) | 3 500 | 184 / 426 / 738 |
+| Lucifer : Deux par ligne 10×10, au moins 1 Impasse | 8 700 | 183 / 423 / 736 |
+| Lucifer : une pièce 11×11, au moins 2 Impasses | 54 | 21 / 46 / 85 (sans durcir) |
+| Lucifer : Piquants longs 11×11, au moins 2 Impasses | 31 000 | 113 / 253 / 516 |
+| Samedi : 10×10, Triplet au plus, score 100 à 150 | 600 | 45 / 76 / 103 (avant durcissement) |
+| Chrono palier 11 : 11×11, Triplet au plus, score ≤ 130 | 785 | 20 / 43 / 74 |
+| Épreuve : 9×9, Triplet exigé, score 100 à 120 | 550 | 38 / 69 / 95 |
+| Porte : 11×11, Impasse exigée | 74 | 21 / 46 / 84 |
+
+Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
+
+### Décisions techniques
+
+- **Piquants longs** : `Puzzle.knight` (absent des anciens fichiers : faux) et `Geom::with_rules`. Le masque
+  `Geom.nbr` contient les voisines **et** les cases de cavalier ; `Geom.touch` et `Geom.jump` les gardent
+  séparées pour le dessin. Le solveur exact bloque depuis les deux lignes précédentes ; `gen::place_row` ajoute
+  les sauts de cavalier. Un test retrouve les comptes du verdict (2 / 20 / 158 / 1 960 en cavalier).
+- **Expert** (`campaign::expert_spec`) : un tableau par chapitre, sur le modèle du §8.1. Première grille ≤ 72
+  (60 % des 121 de la dernière Difficile). `CAMPAIGN_VERSION` d'Expert : 2.
+- **Ouverture d'Expert** : les 30 premières grilles de Difficile toutes finies, ou l'Épreuve (marque
+  `epreuve` dans `owned`). Lucifer : les 20 premières d'Expert, ou la Porte (marque `porte`).
+- **Épreuve** : `assets/epreuve.json` (5 grilles). Chaque essai est compté dès qu'il commence
+  (`trial_tries`) ; une grille interrompue reprend au même essai.
+- **Défi du jour** : `EPOCH` = lundi 30/11/2026 (jour 20 787). Graine de la grille n° i : `0xDA11_0000 + 7919 i`.
+  Liste de 1 470 grilles épinglée (`daily::tests::embedded_list_is_frozen`, empreinte `0x25217346a0980369`).
+- **Sauvegarde** : `#[nserde(default)]` sur `SaveData`, `Resume` et `DayResult` ; une sauvegarde illisible est
+  copiée sous `regions_save_v1_illisible` avant toute écriture ; un test relit une sauvegarde de la v0.1.1.
+- **Expert par lots** (`genlevels::make_pooled`) : chercher grille par grille une fenêtre étroite (une Impasse
+  exactement, score précis) prenait plus d'une heure par grille. Un lot de candidates par forme de grille,
+  durcies vers une cible au hasard, puis chaque case prend la sienne : 40 s. Les grilles 11×11 à une seule
+  Impasse plafonnent vers 160 de score : le chapitre E3 a été recalé dessus (verdict §10 : on relâche le score).
+- **Lucifer** (`examples/genlucifer.rs`) : un lot de 240 candidates par type (A : 11×11 ; B : Deux par ligne
+  10×10 ; C : Piquants longs 11×11), durcies vers une cible, filtrées au 80e centile du nombre de pas. Les Douze
+  alternent A, B, C ; XIII à XXX exigent de 2 à 5 Impasses. Les grilles B ont toutes au moins 4 Impasses.
+  Scores : A de 157 à 252, B de 261 à 330, C de 216 à 337. **Non éprouvées par la joueuse experte.**
+- **La Porte** : `assets/porte.json`, 5 grilles 11×11, 1 ou 2 Impasses, score de 150 à 260.
+- **Chrono** (`src/chrono.rs`, `examples/genchrono.rs`) : réserves de 14 manches par palier (8 au palier 12),
+  graine par grille, score de 40 % du plafond au plafond. Après la réserve, les mêmes manches reviennent avec
+  une symétrie des grilles.
+- **Progression** (`src/progress.rs`) : tout se recalcule depuis les compteurs (Sentier, patine, récompenses,
+  insignes, Carnet) ; les déblocages sont des identifiants texte (`uni:flotte`, `fx:kintsugi`…).
+
 ## Règles de travail
 
 - **Un seul rédacteur** pour `src/main.rs`, `src/play.rs`, `src/i18n.rs` et `src/save.rs`. On peut déléguer à

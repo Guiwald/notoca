@@ -9,16 +9,21 @@ use crate::rng::Rng;
 
 /// Une solution au hasard : `k` pièces par ligne et par colonne, sans contact.
 pub fn random_solution(n: usize, k: usize, rng: &mut Rng) -> Bits {
+    random_solution_rules(n, k, false, rng)
+}
+
+/// Une solution au hasard, avec la variante cavalier si `knight`.
+pub fn random_solution_rules(n: usize, k: usize, knight: bool, rng: &mut Rng) -> Bits {
     loop {
         let mut col = vec![0u8; n];
-        if let Some(s) = place_row(n, k, 0, 0, 0, &mut col, rng, &mut 0) {
+        if let Some(s) = place_row(n, k, knight, 0, 0, 0, &mut col, rng, &mut 0) {
             return s;
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn place_row(n: usize, k: usize, r: usize, stars: Bits, prev: Bits, col: &mut [u8], rng: &mut Rng, tries: &mut u32) -> Option<Bits> {
+fn place_row(n: usize, k: usize, knight: bool, r: usize, stars: Bits, prev: Bits, col: &mut [u8], rng: &mut Rng, tries: &mut u32) -> Option<Bits> {
     if r == n {
         return Some(stars);
     }
@@ -34,6 +39,12 @@ fn place_row(n: usize, k: usize, r: usize, stars: Bits, prev: Bits, col: &mut [u
             if c >= 0 && (c as usize) < n {
                 blocked |= bit((pr + 1) * n + c as usize);
             }
+        }
+    }
+    if knight {
+        // Les sauts de cavalier des pièces déjà posées (lignes r - 1 et r - 2).
+        for i in cells(stars) {
+            blocked |= crate::puzzle::knight_jumps(n, i);
         }
     }
     let mut options: Vec<Vec<usize>> = if k == 1 {
@@ -60,7 +71,7 @@ fn place_row(n: usize, k: usize, r: usize, stars: Bits, prev: Bits, col: &mut [u
         let feasible = col.iter().all(|&x| (k as u32 - x as u32) <= rows_left);
         if feasible {
             let row_bits = opt.iter().fold(0, |b, &c| b | bit(r * n + c));
-            if let Some(s) = place_row(n, k, r + 1, stars | row_bits, row_bits, col, rng, tries) {
+            if let Some(s) = place_row(n, k, knight, r + 1, stars | row_bits, row_bits, col, rng, tries) {
                 return Some(s);
             }
         }
@@ -186,8 +197,13 @@ fn movable(g: &Geom, solution: Bits, reg: &[u8]) -> Vec<(usize, u8)> {
 /// Retouche les frontières jusqu'à ce que `solution` soit la seule solution. Rend `None` si l'on n'y
 /// arrive pas en `budget` retouches.
 pub fn make_unique(n: usize, k: usize, solution: Bits, reg: &mut Vec<u8>, rng: &mut Rng, budget: usize) -> bool {
+    make_unique_rules(n, k, false, solution, reg, rng, budget)
+}
+
+/// [`make_unique`] avec la variante cavalier.
+pub fn make_unique_rules(n: usize, k: usize, knight: bool, solution: Bits, reg: &mut Vec<u8>, rng: &mut Rng, budget: usize) -> bool {
     for _ in 0..budget {
-        let g = Geom::new(n, k as u32, reg);
+        let g = Geom::with_rules(n, k as u32, knight, reg);
         let sols = exact::solutions(&g, 0, 2);
         let alt = match sols.iter().find(|&&s| s != solution) {
             None => return sols.len() == 1 && sols[0] == solution,
@@ -259,9 +275,16 @@ pub fn grow_regions_k2(n: usize, solution: Bits, spread: f32, rng: &mut Rng) -> 
 
 /// Une grille à solution unique, résoluble par le solveur humain jusqu'à `max`.
 pub fn generate(n: usize, k: usize, spread: f32, max: Tech, rng: &mut Rng) -> (Puzzle, Grade) {
+    generate_rules(n, k, false, spread, max, rng)
+}
+
+/// [`generate`] avec la variante cavalier (« Piquants longs ») si `knight`.
+pub fn generate_rules(n: usize, k: usize, knight: bool, spread: f32, max: Tech, rng: &mut Rng) -> (Puzzle, Grade) {
     assert!(k == 1 || k == 2);
+    assert!(!(knight && k == 2), "pas de cumul des variantes");
+    assert!(!knight || n >= 7, "aucun placement « Piquants longs » sous 7×7");
     loop {
-        let sol = random_solution(n, k, rng);
+        let sol = random_solution_rules(n, k, knight, rng);
         let mut reg = if k == 1 {
             grow_regions(n, sol, spread, rng)
         } else {
@@ -270,13 +293,13 @@ pub fn generate(n: usize, k: usize, spread: f32, max: Tech, rng: &mut Rng) -> (P
                 None => continue,
             }
         };
-        if !make_unique(n, k, sol, &mut reg, rng, 60) {
+        if !make_unique_rules(n, k, knight, sol, &mut reg, rng, 60) {
             continue;
         }
-        let g = Geom::new(n, k as u32, &reg);
+        let g = Geom::with_rules(n, k as u32, knight, &reg);
         let gr = human::grade(&g, max);
         if gr.solved {
-            return (Puzzle::new(n, k as u32, &reg, sol), gr);
+            return (Puzzle::new(n, k as u32, &reg, sol).with_knight(knight), gr);
         }
     }
 }
@@ -286,14 +309,15 @@ pub fn generate(n: usize, k: usize, spread: f32, max: Tech, rng: &mut Rng) -> (P
 pub fn harden(p: &Puzzle, max: Tech, score_cap: u32, iters: usize, rng: &mut Rng) -> (Puzzle, Grade) {
     let n = p.n as usize;
     let k = p.k as usize;
+    let kn = p.knight;
     let sol = p.solution_bits();
     let mut reg = p.region_ids();
-    let mut best = human::grade(&Geom::new(n, k as u32, &reg), max);
+    let mut best = human::grade(&Geom::with_rules(n, k as u32, kn, &reg), max);
     for _ in 0..iters {
         if best.score >= score_cap {
             break;
         }
-        let g = Geom::new(n, k as u32, &reg);
+        let g = Geom::with_rules(n, k as u32, kn, &reg);
         let moves = movable(&g, sol, &reg);
         if moves.is_empty() {
             break;
@@ -301,7 +325,7 @@ pub fn harden(p: &Puzzle, max: Tech, score_cap: u32, iters: usize, rng: &mut Rng
         let (i, to) = *rng.pick(&moves);
         let old = reg[i];
         reg[i] = to;
-        let g2 = Geom::new(n, k as u32, &reg);
+        let g2 = Geom::with_rules(n, k as u32, kn, &reg);
         let ok = exact::count_solutions(&g2, 2) == 1;
         let gr = if ok { human::grade(&g2, max) } else { Grade::default() };
         if ok && gr.solved && gr.score > best.score {
@@ -310,7 +334,7 @@ pub fn harden(p: &Puzzle, max: Tech, score_cap: u32, iters: usize, rng: &mut Rng
             reg[i] = old;
         }
     }
-    (Puzzle::new(n, k as u32, &reg, sol), best)
+    (Puzzle::new(n, k as u32, &reg, sol).with_knight(kn), best)
 }
 
 /// Vérifie une grille : régions connexes, une solution unique égale à celle annoncée.
@@ -330,6 +354,23 @@ pub fn check(p: &Puzzle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seeded_generation_is_pinned() {
+        let mut text = String::new();
+        for (n, k, seed) in [(8usize, 1usize, 21u64), (9, 2, 22)] {
+            let mut rng = Rng::new(seed);
+            let (p, gr) = generate(n, k, 0.5, Tech::Contradiction, &mut rng);
+            text.push_str(&format!("{}|{:?}|{};", p.regions, p.solution, gr.score));
+        }
+        let h = text.bytes().fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+        println!("empreinte du générateur : {h:#x}");
+        // Une génération à graine fixe donne toujours la même grille (la v0.1.1 comprise).
+        assert_eq!(h, GEN_PIN);
+    }
+
+    /// Empreinte prise avec le code de la v0.1.1 : le chemin sans variante n'a pas bougé.
+    const GEN_PIN: u64 = 0x61ae47140d1c6505;
 
     #[test]
     fn solutions_are_valid() {
@@ -363,6 +404,20 @@ mod tests {
             assert!(check(&p), "grille 2★ {n}×{n} invalide");
             assert!(gr.solved);
             assert_eq!(p.solution.len(), 2 * n);
+        }
+    }
+
+    #[test]
+    fn generates_knight_grids() {
+        let mut rng = Rng::new(9);
+        for n in [9, 10] {
+            let s = random_solution_rules(n, 1, true, &mut rng);
+            let reg: Vec<u8> = (0..n * n).map(|i| (i / n) as u8).collect();
+            assert!(Geom::with_rules(n, 1, true, &reg).is_solution(s), "solution cavalier {n}×{n}");
+            let (p, gr) = generate_rules(n, 1, true, 0.5, Tech::Contradiction, &mut rng);
+            assert!(p.knight);
+            assert!(check(&p), "grille cavalier {n}×{n} invalide");
+            assert!(gr.solved);
         }
     }
 }

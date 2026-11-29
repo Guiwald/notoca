@@ -36,7 +36,7 @@ pub fn solutions(g: &Geom, forbidden: Bits, limit: usize) -> Vec<Bits> {
         out: Vec::new(),
         limit,
     };
-    s.go(0, 0, 0);
+    s.go(0, 0, 0, 0);
     s.out
 }
 
@@ -58,7 +58,8 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn go(&mut self, r: usize, stars: Bits, prev: Bits) {
+    /// `prev` et `prev2` : les pièces des deux lignes précédentes (un saut de cavalier porte à deux lignes).
+    fn go(&mut self, r: usize, stars: Bits, prev: Bits, prev2: Bits) {
         if self.out.len() >= self.limit {
             return;
         }
@@ -67,9 +68,9 @@ impl<'a> Search<'a> {
             self.out.push(stars);
             return;
         }
-        // Cases interdites dans cette ligne : voisines des pièces de la ligne précédente.
+        // Cases interdites dans cette ligne : ce qu'excluent les pièces des deux lignes précédentes.
         let mut blocked = self.forbidden;
-        for i in crate::puzzle::cells(prev) {
+        for i in crate::puzzle::cells(prev | prev2) {
             blocked |= self.g.nbr[i];
         }
         for ci in 0..self.choices.len() {
@@ -112,7 +113,7 @@ impl<'a> Search<'a> {
                 }
             }
             if alive {
-                self.go(r + 1, stars | row_bits, row_bits);
+                self.go(r + 1, stars | row_bits, row_bits, prev);
             }
             for &c in &self.choices[ci] {
                 self.col[c] -= 1;
@@ -146,6 +147,25 @@ mod tests {
         assert!(all.contains(&want));
         for s in &all {
             assert!(g.is_solution(*s));
+        }
+    }
+
+    /// Placements sans contact, une région par ligne : les comptes recomptés du verdict (§1), sans et avec
+    /// la variante cavalier.
+    #[test]
+    fn placement_counts_match_the_verdict() {
+        let plain = [(5, 14), (6, 90), (7, 646), (8, 5242)];
+        let knight = [(5, 0), (6, 0), (7, 2), (8, 20), (9, 158), (10, 1960)];
+        for (n, want) in plain {
+            let reg: Vec<u8> = (0..n * n).map(|i| (i / n) as u8).collect();
+            assert_eq!(solutions(&Geom::new(n, 1, &reg), 0, 1_000_000).len(), want, "{n}×{n}");
+        }
+        for (n, want) in knight {
+            let reg: Vec<u8> = (0..n * n).map(|i| (i / n) as u8).collect();
+            let g = Geom::with_rules(n, 1, true, &reg);
+            let all = solutions(&g, 0, 1_000_000);
+            assert_eq!(all.len(), want, "cavalier {n}×{n}");
+            assert!(all.iter().all(|&s| g.is_solution(s)));
         }
     }
 }

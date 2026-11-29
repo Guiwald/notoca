@@ -1,11 +1,11 @@
-//! Pont vers Android par JNI : la langue du téléphone et la fenêtre de partage (WhatsApp…).
+//! Pont vers Android par JNI : la langue du téléphone, son fuseau horaire et la fenêtre de partage
+//! (WhatsApp…).
 //! Ailleurs, ces fonctions ne font rien (le web passe par `web/regions_storage.js`).
 
 #[cfg(target_os = "android")]
 #[allow(dead_code)]
 mod imp {
     use macroquad::miniquad::native::android::{attach_jni_env, ndk_sys, ndk_utils, ACTIVITY};
-    use std::ffi::CString;
 
     unsafe fn clear_exception(env: *mut ndk_sys::JNIEnv) -> bool {
         if (**env).ExceptionCheck.unwrap()(env) != 0 {
@@ -15,9 +15,36 @@ mod imp {
         false
     }
 
+    /// Une chaîne Java, construite en UTF-16 : `NewStringUTF` attend de l'UTF-8 « modifié », où les
+    /// émojis du message partagé (hors du plan de base) seraient refusés.
     unsafe fn jstr(env: *mut ndk_sys::JNIEnv, s: &str) -> ndk_sys::jstring {
-        let c = CString::new(s.replace('\0', "")).unwrap();
-        (**env).NewStringUTF.unwrap()(env, c.as_ptr())
+        let utf16: Vec<u16> = s.replace('\0', "").encode_utf16().collect();
+        (**env).NewString.unwrap()(env, utf16.as_ptr() as _, utf16.len() as _)
+    }
+
+    /// Le décalage du fuseau horaire du téléphone (minutes), heure d'été comprise.
+    pub fn tz_offset_min() -> Option<i32> {
+        unsafe {
+            let env = attach_jni_env();
+            let cls = (**env).FindClass.unwrap()(env, b"java/util/TimeZone\0".as_ptr() as _);
+            if cls.is_null() || clear_exception(env) {
+                return None;
+            }
+            let m = (**env).GetStaticMethodID.unwrap()(env, cls, b"getDefault\0".as_ptr() as _, b"()Ljava/util/TimeZone;\0".as_ptr() as _);
+            if m.is_null() || clear_exception(env) {
+                return None;
+            }
+            let tz = (**env).CallStaticObjectMethod.unwrap()(env, cls, m);
+            if tz.is_null() || clear_exception(env) {
+                return None;
+            }
+            let now_ms = (macroquad::miniquad::date::now() * 1000.0) as i64;
+            let off: i32 = ndk_utils::call_int_method!(env, tz, "getOffset", "(J)I", now_ms);
+            if clear_exception(env) {
+                return None;
+            }
+            Some(off / 60_000)
+        }
     }
 
     pub fn locale() -> Option<String> {
@@ -90,7 +117,11 @@ mod imp {
     pub fn share(_text: &str) -> bool {
         false
     }
+
+    pub fn tz_offset_min() -> Option<i32> {
+        None
+    }
 }
 
 #[allow(unused_imports)]
-pub use imp::{locale, share};
+pub use imp::{locale, share, tz_offset_min};

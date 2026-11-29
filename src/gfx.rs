@@ -591,3 +591,43 @@ pub fn icon_medal(c: Vec2, r: f32, tier: u8) {
     draw_circle(c.x, c.y, r * 0.72, shade(col, 1.18));
     draw_circle(c.x - r * 0.25, c.y - r * 0.25, r * 0.2, alpha(WHITE, 0.6));
 }
+
+/// Le cavalier piquant (« Piquants longs ») : un « L » de deux cases puis une, et des piquants au bout.
+pub fn icon_knight(c: Vec2, s: f32, col: Color) {
+    let a = c + vec2(-0.55 * s, -0.95 * s);
+    let b = c + vec2(-0.55 * s, 0.75 * s);
+    let e = c + vec2(0.75 * s, 0.75 * s);
+    let th = (0.3 * s).max(2.0);
+    draw_line(a.x, a.y, b.x, b.y, th, col);
+    draw_line(b.x, b.y, e.x, e.y, th, col);
+    draw_circle(b.x, b.y, th * 0.5, col);
+    draw_circle(a.x, a.y, 0.32 * s, col);
+    draw_circle(e.x, e.y, 0.32 * s, col);
+    for k in 0..5 {
+        let ang = -std::f32::consts::FRAC_PI_2 + (k as f32 - 2.0) * 0.55;
+        let d = vec2(ang.cos(), ang.sin());
+        let side = vec2(-d.y, d.x) * 0.12 * s;
+        let base = e + d * 0.25 * s;
+        draw_triangle(base - side, base + side, e + d * 0.85 * s, col);
+    }
+}
+
+/// Le saut de marches (Épreuve d'entrée) : trois marches et une flèche qui passe par-dessus.
+pub fn icon_leap(c: Vec2, s: f32, col: Color) {
+    let w = 0.5 * s;
+    for k in 0..3 {
+        let h = (k + 1) as f32 * 0.32 * s;
+        draw_rectangle(c.x - 0.75 * s + k as f32 * w, c.y + 0.85 * s - h, w - 2.0, h, col);
+    }
+    let th = (0.16 * s).max(2.0);
+    let n = 12;
+    let (cx, cy, r) = (c.x, c.y + 0.1 * s, 0.85 * s);
+    let mut last = vec2(cx - r, cy);
+    for i in 1..=n {
+        let a = std::f32::consts::PI * (1.0 - i as f32 / n as f32);
+        let p = vec2(cx + r * a.cos(), cy - r * 0.9 * a.sin());
+        draw_line(last.x, last.y, p.x, p.y, th, col);
+        last = p;
+    }
+    draw_triangle(last + vec2(-0.3 * s, -0.12 * s), last + vec2(0.3 * s, -0.12 * s), last + vec2(0.0, 0.3 * s), col);
+}

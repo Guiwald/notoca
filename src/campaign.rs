@@ -92,6 +92,10 @@ impl Level {
 #[derive(Clone, Copy, Debug)]
 pub struct Spec {
     pub n: usize,
+    /// Pièces par ligne, colonne et région (2 : « Deux par ligne »).
+    pub k: usize,
+    /// Variante « Piquants longs ».
+    pub knight: bool,
     /// Technique la plus fine nécessaire, au moins.
     pub min_tech: Tech,
     /// Technique la plus fine autorisée.
@@ -100,6 +104,9 @@ pub struct Spec {
     pub score_hi: u32,
     /// Au moins tant d'emplois de `max_tech` (leçon : 2 ; Lucifer : plusieurs impasses).
     pub min_uses_of_max: u32,
+    /// Emplois de l'Impasse : au moins, au plus.
+    pub min_contra: u32,
+    pub max_contra: u32,
     /// Grille « carte postale » : parmi les candidates, la plus symétrique.
     pub postcard: bool,
 }
@@ -178,7 +185,7 @@ pub fn spec(skill: Skill, i: usize) -> Spec {
         let w = |a: f32, b: f32| ((ch.lo as f32 + span * a).round() as u32, (ch.lo as f32 + span * b).round().max(ch.lo as f32 + span * a + 1.0) as u32);
         let n = if j < 5 { ch.sizes.0 } else { ch.sizes.1 };
         let floor = if ch.ceiling >= LastCells { LastCells } else { ch.ceiling };
-        let base = Spec { n, min_tech: floor, max_tech: ch.ceiling, score_lo: ch.lo, score_hi: ch.hi, min_uses_of_max: 0, postcard: false };
+        let base = Spec { n, k: 1, knight: false, min_tech: floor, max_tech: ch.ceiling, score_lo: ch.lo, score_hi: ch.hi, min_uses_of_max: 0, min_contra: 0, max_contra: u32::MAX, postcard: false };
         let (lo, hi) = match j {
             0 => w(0.0, 0.35),
             1 | 2 => w(0.1, 0.5),
@@ -215,19 +222,110 @@ pub fn spec(skill: Skill, i: usize) -> Spec {
         }
         return sp;
     }
-    let s = |n, min_tech, max_tech, (score_lo, score_hi): (u32, u32)| Spec { n, min_tech, max_tech, score_lo, score_hi, min_uses_of_max: 0, postcard: false };
+    let s = |n, min_tech, max_tech, (score_lo, score_hi): (u32, u32)| Spec { n, k: 1, knight: false, min_tech, max_tech, score_lo, score_hi, min_uses_of_max: 0, min_contra: 0, max_contra: u32::MAX, postcard: false };
     match skill {
-        Skill::Expert => match i {
-            0..=24 => s(10, Triple, Contradiction, window(i, 0, 24, (110, 170), (140, 220))),
-            _ => s(11, Triple, Contradiction, window(i, 25, 49, (130, 200), (170, 280))),
-        },
+        Skill::Expert => expert_spec(i),
+        // Lucifer n'est plus fait par ce cahier des charges : ses 30 grilles sont curées par
+        // `examples/genlucifer.rs` (trois types, dont les deux variantes). Gardé pour l'aperçu.
         _ => Spec { min_uses_of_max: 2 + (i as u32) / 10, ..s(11, Contradiction, Contradiction, window(i, 0, 29, (170, 260), (240, 400))) },
     }
 }
 
+/// La variante d'une grille : 0 aucune, 1 « Deux par ligne », 2 « Piquants longs ».
+pub fn variant_of(p: &Puzzle) -> u8 {
+    if p.k == 2 {
+        1
+    } else if p.knight {
+        2
+    } else {
+        0
+    }
+}
+
+/// Expert (verdict §7.2) : 5 chapitres de 10 grilles, chacun sur le modèle du §8.1 (leçon, pratique,
+/// respiration, pics, carte postale).
+///
+/// - E1 : une pièce, 10×10 et 11×11, Triplet exigé, Quadruplet possible, au plus une Impasse ;
+/// - E2 : « Deux par ligne », une leçon en 8×8 puis des 10×10, très guidées au début ;
+/// - E3 : une pièce, 11×11, une Impasse exigée ;
+/// - E4 : « Piquants longs », de 9×9 à 11×11, de la Paire au Triplet ;
+/// - E5 : le mélange, antichambre de Lucifer.
+///
+/// La première grille a un score d'au plus 60 % de la dernière de Difficile (121) : 72. Les fenêtres des grilles à
+/// Impasse ont été abaissées à ce que donne le générateur (essai du 29/11/2026), comme le prévoit le verdict §10.
+fn expert_spec(i: usize) -> Spec {
+    use Tech::*;
+    let (ch, j) = (i / 10, i % 10);
+    // (taille, pièces, cavalier, technique min, max, score, impasses min, max)
+    type Row = (usize, usize, bool, Tech, Tech, (u32, u32), (u32, u32));
+    let x = Contradiction;
+    let e1: [Row; 10] = [
+        (10, 1, false, Triple, Triple, (50, 72), (0, 0)),
+        (10, 1, false, Triple, Quad, (70, 110), (0, 0)),
+        (10, 1, false, Triple, Quad, (80, 120), (0, 0)),
+        (10, 1, false, Pair, Triple, (50, 80), (0, 0)),
+        (10, 1, false, Triple, x, (110, 150), (0, 1)),
+        (11, 1, false, Triple, Quad, (100, 140), (0, 0)),
+        (11, 1, false, Triple, x, (110, 160), (0, 1)),
+        (11, 1, false, x, x, (140, 200), (1, 1)),
+        (10, 1, false, Triple, Triple, (60, 95), (0, 0)),
+        (11, 1, false, Triple, Quad, (100, 150), (0, 0)),
+    ];
+    let e2: [Row; 10] = [
+        (8, 2, false, LastCells, Pair, (20, 60), (0, 0)),
+        (10, 2, false, LastCells, Squeeze, (40, 120), (0, 0)),
+        (10, 2, false, Squeeze, Pair, (60, 150), (0, 0)),
+        (8, 2, false, LastCells, Pair, (40, 80), (0, 0)),
+        (10, 2, false, Pair, Triple, (120, 220), (0, 0)),
+        (10, 2, false, Pair, Triple, (140, 240), (0, 0)),
+        (10, 2, false, Triple, Quad, (160, 280), (0, 0)),
+        (10, 2, false, Triple, x, (180, 300), (0, 1)),
+        (10, 2, false, Squeeze, Pair, (80, 160), (0, 0)),
+        (10, 2, false, Pair, Triple, (140, 260), (0, 0)),
+    ];
+    let e3: [Row; 10] = [
+        (10, 1, false, x, x, (90, 150), (1, 1)),
+        (11, 1, false, x, x, (110, 160), (1, 1)),
+        (11, 1, false, x, x, (115, 165), (1, 1)),
+        (11, 1, false, Triple, Quad, (90, 130), (0, 0)),
+        (11, 1, false, x, x, (125, 175), (1, 1)),
+        (11, 1, false, x, x, (125, 175), (1, 1)),
+        (11, 1, false, x, x, (130, 185), (1, 1)),
+        (11, 1, false, x, x, (135, 200), (1, 1)),
+        (11, 1, false, Triple, Quad, (100, 140), (0, 0)),
+        (11, 1, false, x, x, (125, 185), (1, 1)),
+    ];
+    let e4: [Row; 10] = [
+        (9, 1, true, LastCells, Pair, (30, 70), (0, 0)),
+        (9, 1, true, Pair, Pair, (50, 90), (0, 0)),
+        (9, 1, true, Pair, Triple, (60, 100), (0, 0)),
+        (9, 1, true, LastCells, Pair, (30, 70), (0, 0)),
+        (10, 1, true, Pair, Triple, (90, 130), (0, 0)),
+        (10, 1, true, Pair, Triple, (100, 140), (0, 0)),
+        (10, 1, true, Triple, Triple, (110, 150), (0, 0)),
+        (11, 1, true, Triple, Triple, (140, 190), (0, 0)),
+        (10, 1, true, LastCells, Pair, (60, 100), (0, 0)),
+        (11, 1, true, Pair, Triple, (110, 160), (0, 0)),
+    ];
+    let e5: [Row; 10] = [
+        (11, 1, false, x, x, (170, 240), (2, 2)),
+        (10, 2, false, Triple, x, (185, 330), (0, 1)),
+        (11, 1, true, Triple, x, (150, 230), (0, 1)),
+        (11, 1, false, Triple, Quad, (100, 140), (0, 0)),
+        (11, 1, false, x, x, (170, 260), (2, 2)),
+        (10, 2, false, x, x, (180, 320), (1, 1)),
+        (11, 1, true, x, x, (180, 260), (1, 1)),
+        (11, 1, false, x, x, (190, 300), (2, 3)),
+        (10, 1, true, Pair, Triple, (90, 130), (0, 0)),
+        (10, 2, false, Triple, x, (185, 320), (0, 1)),
+    ];
+    let (n, k, knight, min_tech, max_tech, (score_lo, score_hi), (min_contra, max_contra)) = [e1, e2, e3, e4, e5][ch.min(4)][j];
+    Spec { n, k, knight, min_tech, max_tech, score_lo, score_hi, min_uses_of_max: if i == 0 { 2 } else { 0 }, min_contra, max_contra, postcard: j == 9 }
+}
+
 /// Version des niveaux de chaque campagne : à augmenter quand on régénère une campagne (la progression
 /// enregistrée de cette campagne repart alors de zéro).
-pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [2, 2, 2, 1, 1];
+pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [2, 2, 2, 2, 2];
 
 /// Les niveaux d'une campagne, embarqués dans le jeu.
 pub fn load(skill: Skill) -> Vec<Level> {
@@ -241,10 +339,55 @@ pub fn load(skill: Skill) -> Vec<Level> {
     Vec::<Level>::deserialize_json(text).unwrap_or_default()
 }
 
+/// L'Épreuve d'entrée d'Expert : sa réserve de grilles (verdict §4.2).
+pub fn load_trial() -> Vec<Level> {
+    Vec::<Level>::deserialize_json(include_str!("../assets/epreuve.json")).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::gen;
+
+    /// L'Épreuve : 5 grilles 9×9, score de 100 à 120, Triplet exigé, rien de plus fin.
+    #[test]
+    fn trial_grids_fit_the_verdict() {
+        let l = load_trial();
+        assert_eq!(l.len(), 5);
+        for lv in &l {
+            assert!(gen::check(&lv.p));
+            assert_eq!(lv.p.n, 9);
+            assert!((100..=120).contains(&lv.score), "score {}", lv.score);
+            assert_eq!(lv.hardest(), Tech::Triple);
+        }
+    }
+
+    /// Expert suit le verdict §7.2 : variantes par chapitre, première grille à 60 % au plus de la dernière
+    /// de Difficile.
+    #[test]
+    fn expert_chapters_have_their_variants() {
+        let l = load(Skill::Expert);
+        assert_eq!(l.len(), 50);
+        let last_hard = load(Skill::Hard).last().unwrap().score;
+        assert!(l[0].score * 100 <= last_hard * 60, "première grille Expert {} > 60 % de {}", l[0].score, last_hard);
+        for (i, lv) in l.iter().enumerate() {
+            let sp = spec(Skill::Expert, i);
+            assert_eq!(lv.p.n as usize, sp.n, "Expert {}", i + 1);
+            assert_eq!(lv.p.k as usize, sp.k, "Expert {}", i + 1);
+            assert_eq!(lv.p.knight, sp.knight, "Expert {}", i + 1);
+            let gr = human::grade(&lv.p.geom(), Tech::Contradiction);
+            let c = gr.uses_of(Tech::Contradiction);
+            assert!(lv.hardest() >= sp.min_tech && lv.hardest() <= sp.max_tech, "Expert {} : technique", i + 1);
+            assert!((sp.score_lo..=sp.score_hi).contains(&lv.score), "Expert {} : score {}", i + 1, lv.score);
+            assert!((sp.min_contra..=sp.max_contra).contains(&c), "Expert {} : {c} Impasses", i + 1);
+            if lv.p.knight {
+                assert!((9..=11).contains(&lv.p.n));
+            }
+        }
+        assert!(l[10..20].iter().all(|lv| lv.p.k == 2));
+        assert!(l[30..40].iter().all(|lv| lv.p.knight));
+        assert_eq!(l[10].p.n, 8);
+    }
     use crate::human;
 
     /// Chaque niveau embarqué est valide (solution unique) et sa difficulté annoncée est exacte.
@@ -252,9 +395,6 @@ mod tests {
     fn embedded_levels_are_sound() {
         for skill in Skill::ALL {
             let levels = load(skill);
-            if levels.is_empty() {
-                continue;
-            }
             assert_eq!(levels.len(), skill.levels(), "{skill:?}");
             for (i, l) in levels.iter().enumerate() {
                 assert!(gen::check(&l.p), "{skill:?} niveau {}", i + 1);
@@ -273,19 +413,23 @@ mod tests {
         fn fnv(b: &[u8]) -> u64 {
             b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
         }
-        let pinned: [(Skill, u32, u64); 3] = [
+        let pinned: [(Skill, u32, u64); 5] = [
             (Skill::Easy, 2, 0xf0954a1d9b6c66fe),
             (Skill::Medium, 2, 0xeea592efe9b1cd2b),
             (Skill::Hard, 2, 0xff2b50f302340581),
+            (Skill::Expert, 2, 0x9cebf0e2ef4e4bf6),
+            (Skill::Lucifer, 2, 0x87d88ae9b3e585af),
         ];
         for (skill, ver, hash) in pinned {
             let text = match skill {
                 Skill::Easy => include_str!("../assets/levels_easy.json"),
                 Skill::Medium => include_str!("../assets/levels_medium.json"),
-                _ => include_str!("../assets/levels_hard.json"),
+                Skill::Hard => include_str!("../assets/levels_hard.json"),
+                Skill::Expert => include_str!("../assets/levels_expert.json"),
+                Skill::Lucifer => include_str!("../assets/levels_lucifer.json"),
             };
             if CAMPAIGN_VERSION[skill.index()] == ver {
-                assert_eq!(fnv(text.as_bytes()), hash, "{skill:?} a changé sans nouvelle version");
+                assert_eq!(fnv(text.as_bytes()), hash, "{skill:?} a changé sans nouvelle version ({:#x})", fnv(text.as_bytes()));
             }
         }
     }

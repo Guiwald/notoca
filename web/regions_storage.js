@@ -31,13 +31,17 @@
         // Rend 1 (partage ouvert), 2 (copié), 0 (échec).
         importObject.env.regions_share = function (tp, tl) {
             var text = str(tp, tl);
+            function copy() {
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(function () { }); return 2; }
+                } catch (e) { }
+                return 0;
+            }
             try {
-                if (navigator.share) { navigator.share({ text: text }).catch(function () { }); return 1; }
+                // Feuille de partage refusée ou fermée sans choix : on copie quand même le texte.
+                if (navigator.share) { navigator.share({ text: text }).catch(function (e) { if (!e || e.name !== "AbortError") copy(); }); return 1; }
             } catch (e) { }
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return 2; }
-            } catch (e) { }
-            return 0;
+            return copy();
         };
         // Jours depuis 1970 en heure locale, et décalage horaire (minutes).
         importObject.env.regions_tz_offset_min = function () {

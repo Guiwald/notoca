@@ -6,6 +6,7 @@ use regions::campaign::{Skill, CAMPAIGN_VERSION};
 const SKILLS: usize = Skill::COUNT;
 
 #[derive(Clone, Debug, Default, SerJson, DeJson)]
+#[nserde(default)]
 pub struct DayResult {
     /// Jour (jours depuis le 1er janvier 1970, UTC).
     pub day: u32,
@@ -15,9 +16,13 @@ pub struct DayResult {
     pub auto_cross: bool,
 }
 
-/// Une grille de campagne en cours, pour la reprendre si le jeu a été fermé.
+/// Une grille en cours, pour la reprendre si le jeu a été fermé.
 #[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
+#[nserde(default)]
 pub struct Resume {
+    /// Le mode : 0 campagne (`skill`, `level`), 1 Épreuve d'entrée, 2 la Porte, 3 défi du jour (`level` est
+    /// alors le jour).
+    pub mode: u8,
     pub skill: u8,
     pub level: u32,
     pub stars: Vec<u8>,
@@ -27,9 +32,13 @@ pub struct Resume {
     pub errors: u32,
     pub hints: u32,
     pub elapsed: f32,
+    /// Journal des pièces justes, dans l'ordre de pose : la case, puis 0 (rien), 1 (une erreur depuis la
+    /// pièce précédente) ou 2 (un indice). Sert aux cases du message partagé.
+    pub log: Vec<u8>,
 }
 
 #[derive(Clone, Debug, SerJson, DeJson)]
+#[nserde(default)]
 pub struct SaveData {
     /// Code de langue choisi, vide tant que le joueur n'a pas choisi.
     pub lang: String,
@@ -72,6 +81,13 @@ pub struct SaveData {
     /// Grille de campagne en cours.
     #[nserde(default)]
     pub current: Option<Resume>,
+    /// Épreuve d'entrée : essais faits (chaque essai prend la grille suivante de la réserve).
+    pub trial_tries: u32,
+    /// La Porte de Lucifer : essais faits.
+    pub gate_tries: u32,
+    /// Grille de l'Épreuve d'entrée en cours (chaque mode a sa grille en cours, pour ne jamais effacer celle
+    /// d'un autre).
+    pub trial_current: Option<Resume>,
 }
 
 impl Default for SaveData {
@@ -97,24 +113,43 @@ impl Default for SaveData {
             perfect_total: 0,
             tips: Vec::new(),
             current: None,
+            trial_tries: 0,
+            gate_tries: 0,
+            trial_current: None,
         }
     }
 }
 
 const KEY: &str = "regions_save_v1";
+/// Copie d'une sauvegarde illisible, gardée avant qu'on écrive par-dessus.
+const KEY_BACKUP: &str = "regions_save_v1_illisible";
 
-/// Grilles Difficiles à finir pour ouvrir Expert.
-pub const EXPERT_AFTER: usize = 25;
-/// Grilles Expert à finir pour ouvrir Lucifer.
+/// Grilles Difficiles à finir (les trois premiers chapitres, toutes) pour ouvrir Expert.
+pub const EXPERT_AFTER: usize = 30;
+/// Grilles Expert à finir (les deux premiers chapitres, toutes) pour ouvrir Lucifer.
 pub const LUCIFER_AFTER: usize = 20;
 
 impl SaveData {
     pub fn load() -> SaveData {
-        let mut s = backend::read(KEY).and_then(|t| SaveData::deserialize_json(&t).ok()).unwrap_or_default();
+        let text = backend::read(KEY);
+        let mut s = match text.as_deref().map(SaveData::parse) {
+            Some(Some(s)) => s,
+            Some(None) => {
+                // Illisible : on garde le texte de côté plutôt que de le perdre à la prochaine écriture.
+                backend::write(KEY_BACKUP, text.as_deref().unwrap_or(""));
+                SaveData::default()
+            }
+            None => SaveData::default(),
+        };
         if s.upgrade() {
             s.store();
         }
         s
+    }
+
+    /// Lit une sauvegarde (sans la remettre d'aplomb).
+    pub fn parse(text: &str) -> Option<SaveData> {
+        SaveData::deserialize_json(text).ok()
     }
 
     /// Remet d'aplomb une sauvegarde lue. Renvoie vrai si quelque chose a changé.
@@ -124,12 +159,20 @@ impl SaveData {
         self.best.resize(SKILLS, Vec::new());
         self.campaign_ver.resize(SKILLS, 1);
         self.skill = self.skill.min(SKILLS as u8 - 1);
+        // La v0.1 ouvrait Expert après 25 grilles Difficiles quelconques : qui l'avait garde son accès.
+        if self.campaign_ver[Skill::Expert.index()] < 2 && self.done_count(Skill::Hard) >= 25 && self.give(OWN_TRIAL) {
+            changed = true;
+        }
         for sk in 0..SKILLS {
             if self.campaign_ver[sk] != CAMPAIGN_VERSION[sk] {
                 // Les niveaux ont changé : leurs étoiles ne valent plus, mais le total gagné reste.
                 self.stars[sk].clear();
                 self.best[sk].clear();
                 self.campaign_ver[sk] = CAMPAIGN_VERSION[sk];
+                // Une grille en cours de cette campagne n'est plus la même grille.
+                if self.current.as_ref().map_or(false, |r| r.mode == 0 && r.skill as usize == sk) {
+                    self.current = None;
+                }
                 changed = true;
             }
         }
@@ -195,11 +238,17 @@ impl SaveData {
         gained
     }
 
-    /// Expert s'ouvre avec 25 grilles Difficiles finies ; Lucifer avec 20 grilles Expert.
+    /// Les `count` premières grilles d'une campagne sont toutes finies.
+    pub fn first_done(&self, skill: Skill, count: usize) -> bool {
+        (0..count).all(|i| self.level_stars(skill, i) > 0)
+    }
+
+    /// Expert s'ouvre avec les chapitres D1 à D3 finis, ou l'Épreuve d'entrée réussie ; Lucifer avec les
+    /// chapitres E1 et E2, ou la Porte franchie.
     pub fn skill_open(&self, skill: Skill) -> bool {
         match skill {
-            Skill::Expert => self.done_count(Skill::Hard) >= EXPERT_AFTER,
-            Skill::Lucifer => self.done_count(Skill::Expert) >= LUCIFER_AFTER,
+            Skill::Expert => self.first_done(Skill::Hard, EXPERT_AFTER) || self.owns(OWN_TRIAL),
+            Skill::Lucifer => self.first_done(Skill::Expert, LUCIFER_AFTER) || self.owns(OWN_GATE),
             _ => true,
         }
     }
@@ -216,6 +265,21 @@ impl SaveData {
         true
     }
 
+    /// La grille en cours d'un mode (`Resume::mode`) : chacun a la sienne.
+    pub fn resume_slot(&mut self, mode: u8) -> &mut Option<Resume> {
+        match mode {
+            1 => &mut self.trial_current,
+            _ => &mut self.current,
+        }
+    }
+
+    pub fn resume_of(&self, mode: u8) -> Option<&Resume> {
+        match mode {
+            1 => self.trial_current.as_ref(),
+            _ => self.current.as_ref(),
+        }
+    }
+
     pub fn tip_seen(&self, id: &str) -> bool {
         self.tips.iter().any(|t| t == id)
     }
@@ -227,8 +291,107 @@ impl SaveData {
     }
 }
 
+/// Marque « Épreuve d'entrée réussie ».
+pub const OWN_TRIAL: &str = "epreuve";
+/// Marque « Porte de Lucifer franchie ».
+pub const OWN_GATE: &str = "porte";
+
 pub fn locale() -> Option<String> {
     backend::locale()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une sauvegarde de la v0.1.1, telle qu'écrite par cette version (grille en cours comprise).
+    const V011: &str = r#"{"lang":"fr","sound":true,"auto_cross":false,"show_timer":true,"pattern_level":1,"skill":0,"stars":[[3,2,3],[1],[],[],[]],"best":[[41,60,52],[300],[],[],[]],"campaign_ver":[2,2,2,1,1],"universe":"pre","owned":[],"equipped":[],"seen":[],"daily":[],"chrono_best":0,"stars_total":9,"solved_total":4,"perfect_total":3,"tips":["tuto_done"],"current":{"skill":0,"level":3,"stars":[2],"crosses":[0,1],"auto":[],"wrong":[7],"errors":1,"hints":0,"elapsed":12.5}}"#;
+
+    /// Une sauvegarde v0.1.1 qui avait ouvert Expert (25 grilles Difficiles, pas forcément les premières) et
+    /// l'avait choisi.
+    fn v011_expert() -> String {
+        let hard: Vec<String> = (0..30).map(|i| if [3, 9, 20].contains(&i) { "0".into() } else { "1".into() }).collect();
+        V011.replace(r#""stars":[[3,2,3],[1],[],[],[]]"#, &format!(r#""stars":[[3,2,3],[1],[{}],[2,1],[]]"#, hard.join(",")))
+            .replace(r#""skill":0"#, r#""skill":3"#)
+            .replace(r#""campaign_ver":[2,2,2,1,1]"#, r#""campaign_ver":[2,2,2,1,1]"#)
+    }
+
+    #[test]
+    fn v011_expert_unlock_survives() {
+        let mut s = SaveData::parse(&v011_expert()).expect("lisible");
+        assert_eq!(s.done_count(Skill::Hard), 27);
+        assert!(!s.first_done(Skill::Hard, EXPERT_AFTER));
+        s.upgrade();
+        assert!(s.skill_open(Skill::Expert), "Expert, ouvert en v0.1.1, doit le rester");
+        assert_eq!(s.sk(), Skill::Expert);
+        // La campagne Expert a changé : ses étoiles repartent de zéro, mais l'accès reste.
+        assert!(s.stars[Skill::Expert.index()].is_empty());
+    }
+
+    #[test]
+    fn reads_a_v011_save() {
+        let mut s = SaveData::parse(V011).expect("sauvegarde v0.1.1 illisible");
+        s.upgrade();
+        assert_eq!(s.lang, "fr");
+        assert_eq!(s.pattern_level, 1);
+        assert_eq!(s.level_stars(Skill::Easy, 0), 3);
+        assert_eq!(s.level_best(Skill::Medium, 0), 300);
+        assert_eq!(s.stars_total, 9);
+        assert!(s.tip_seen("tuto_done"));
+        let r = s.current.as_ref().expect("grille en cours perdue");
+        assert_eq!((r.mode, r.skill, r.level, r.errors), (0, 0, 3, 1));
+        assert!(r.log.is_empty());
+        assert_eq!(s.trial_tries, 0);
+    }
+
+    /// Ce qu'on écrit se relit à l'identique.
+    #[test]
+    fn round_trip() {
+        let mut s = SaveData::parse(V011).unwrap();
+        s.upgrade();
+        s.give(OWN_TRIAL);
+        let t = s.serialize_json();
+        let back = SaveData::parse(&t).unwrap();
+        assert_eq!(back.serialize_json(), t);
+        assert!(back.skill_open(Skill::Expert));
+    }
+
+    /// Une campagne régénérée efface sa grille en cours, pas celle des autres.
+    #[test]
+    fn regenerated_campaign_drops_its_resume() {
+        let mut s = SaveData::parse(V011).unwrap();
+        s.campaign_ver[0] = 1;
+        s.upgrade();
+        assert!(s.current.is_none());
+        assert!(s.stars[0].is_empty());
+        let mut s = SaveData::parse(V011).unwrap();
+        assert_ne!(s.campaign_ver[3], CAMPAIGN_VERSION[3], "Expert est bien régénéré dans ce cas");
+        s.upgrade();
+        assert!(s.current.is_some(), "la grille Facile en cours reste");
+    }
+
+    /// Chaque mode a sa grille en cours : l'Épreuve n'efface pas la campagne.
+    #[test]
+    fn resume_slots_are_separate() {
+        let mut s = SaveData::parse(V011).unwrap();
+        *s.resume_slot(1) = Some(Resume { mode: 1, level: 2, ..Default::default() });
+        assert!(s.current.is_some());
+        assert_eq!(s.resume_of(1).map(|r| r.level), Some(2));
+        assert_eq!(s.resume_of(0).map(|r| r.level), Some(3));
+    }
+
+    #[test]
+    fn expert_opens_after_three_hard_chapters() {
+        let mut s = SaveData::default();
+        assert!(!s.skill_open(Skill::Expert));
+        for i in 0..29 {
+            s.campaign_won(Skill::Hard, i, 1, 100, false);
+        }
+        assert!(!s.skill_open(Skill::Expert));
+        s.campaign_won(Skill::Hard, 29, 1, 100, false);
+        assert!(s.skill_open(Skill::Expert));
+        assert!(!s.skill_open(Skill::Lucifer));
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
