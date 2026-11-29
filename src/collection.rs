@@ -1,0 +1,954 @@
+//! Progression et cosmétiques (verdict §4) : ce que le joueur a mérité (le Sentier, la patine, les
+//! récompenses de mode, les insignes), le Carnet de déductions, la cérémonie d'un déblocage sur l'écran de
+//! fin, la Vitrine et le Sentier.
+//!
+//! Les règles (seuils, récompenses) sont dans `regions::progress` ; ce module les applique à la sauvegarde
+//! et les dessine. Les déblocages sont des identifiants texte : `uni:flotte`, `piece:pre:1`,
+//! `saison:geo:2`, `fx:kintsugi`, `fx:etincelles`, `cadre:bois`, `chrono:fantome`, `insigne:4`…
+
+use macroquad::prelude::*;
+
+use regions::campaign::{Level, Skill};
+use regions::daily;
+use regions::human::{self, Tech};
+use regions::progress::{self, Badge, Stats, CARNET_CARDS, STAMP_AFTER};
+
+use crate::effects::{self, Frame, Victory};
+use crate::gfx::*;
+use crate::i18n::{tr, T};
+use crate::sfx::Sfx;
+use crate::ui::{self, Input};
+use crate::univers::{self, Universe, UNIVERSES};
+use crate::Ctx;
+
+// -------------------------------------------------------------------------------------------------
+// Ce que le joueur a mérité
+// -------------------------------------------------------------------------------------------------
+
+/// Les compteurs de la progression, recalculés depuis la sauvegarde.
+pub fn stats(ctx: &Ctx) -> Stats {
+    let s = &ctx.save;
+    let today = crate::platform::today();
+    let mut golds = 0;
+    let mut perfect_hard = 0;
+    for skill in [Skill::Easy, Skill::Medium, Skill::Hard, Skill::Expert] {
+        let levels = &ctx.campaigns[skill.index()];
+        for (i, l) in levels.iter().enumerate() {
+            let best = s.level_best(skill, i);
+            if best > 0 && l.medal(best) == 3 {
+                golds += 1;
+            }
+            if matches!(skill, Skill::Hard | Skill::Expert) && s.is_flawless(skill, i) {
+                perfect_hard += 1;
+            }
+        }
+    }
+    let daily_golds = s.daily.iter().filter(|r| r.medal == 3).count() as u32;
+    // Colliers complets : les mois du premier défi à aujourd'hui.
+    let res: Vec<(u32, u8, bool)> = s.daily.iter().map(|r| (r.day, r.medal, r.late())).collect();
+    let mut necklaces = 0;
+    let (y0, m0, _) = daily::ymd(daily::DAY0);
+    let (y1, m1, _) = daily::ymd(today.max(daily::DAY0));
+    let (mut y, mut m) = (y0, m0);
+    while (y, m) <= (y1, m1) {
+        if daily::pearls(&daily::necklace(y, m, &res, today)) >= daily::NECKLACE_FULL {
+            necklaces += 1;
+        }
+        if m == 12 {
+            y += 1;
+            m = 1;
+        } else {
+            m += 1;
+        }
+    }
+    let lucifer_first_try = (0..s.luc_won.len()).filter(|&i| s.lucifer_golden(i)).count() as u32;
+    Stats {
+        sentier: s.sentier_stars(),
+        golds: golds + daily_golds,
+        trial: s.owns(crate::save::OWN_TRIAL),
+        chrono_tiers: s.chrono_best,
+        chrono_golds: s.chrono.iter().filter(|r| r.medal == 3).count() as u32,
+        lucifer_won: s.luc_won.iter().filter(|&&d| d > 0).count() as u32,
+        lucifer_first_try,
+        stamps: s.carnet.iter().filter(|&&c| c >= STAMP_AFTER).count() as u32,
+        necklaces,
+        best_streak: daily::streak(&crate::daily_screen::on_time_days(&s.daily), today).best,
+        perfect_hard,
+        solved: s.solved_total,
+        expert_e1: s.first_done(Skill::Expert, 10),
+        expert_e2: s.first_done(Skill::Expert, 20),
+        expert_e4: (30..40).all(|i| s.level_stars(Skill::Expert, i) > 0),
+        daily_golds,
+    }
+}
+
+/// Donne tout ce qui est mérité (sans le présenter : voir [`next_ceremony`]). Rend vrai si quelque chose
+/// est nouveau.
+pub fn grant(ctx: &mut Ctx) -> bool {
+    let st = stats(ctx);
+    let mut new = false;
+    for id in progress::earned(&st) {
+        new |= ctx.save.give(&id);
+    }
+    for (k, uni) in progress::UNIVERSES.iter().enumerate() {
+        let won = ctx.save.patina.get(k).copied().unwrap_or(0);
+        for id in progress::patina_earned(uni, won) {
+            new |= ctx.save.give(&id);
+        }
+    }
+    for b in Badge::ALL {
+        if b.level(&st).0 > 0 {
+            new |= ctx.save.give(&b.id());
+        }
+    }
+    if new {
+        ctx.save.store();
+    }
+    new
+}
+
+/// Une grille gagnée : la patine de l'univers en cours (chaque victoire compte), et le Carnet (les
+/// techniques dont la grille a eu besoin ; sans indice, elles comptent pour le tampon « maîtrisée », mais
+/// une seule fois par grille : `first` est faux quand on rejoue une grille déjà gagnée).
+pub fn on_grid_won(ctx: &mut Ctx, level: &Level, hints: u32, first: bool) {
+    let k = ctx.universe.min(progress::UNIVERSES.len() - 1);
+    let s = &mut ctx.save;
+    if s.patina.len() < progress::UNIVERSES.len() {
+        s.patina.resize(progress::UNIVERSES.len(), 0);
+    }
+    if s.patina_since.len() < progress::UNIVERSES.len() {
+        s.patina_since.resize(progress::UNIVERSES.len(), 0);
+    }
+    s.patina[k] += 1;
+    if s.patina_since[k] == 0 {
+        s.patina_since[k] = crate::platform::today();
+    }
+    let gr = human::grade(&level.p.geom(), Tech::Contradiction);
+    if s.carnet.len() < CARNET_CARDS {
+        s.carnet.resize(CARNET_CARDS, 0);
+    }
+    for card in progress::cards_of(&gr.uses, level.p.k, level.p.knight) {
+        s.carnet_open |= 1 << card;
+        if hints == 0 && first {
+            s.carnet[card] += 1;
+        }
+    }
+}
+
+/// Un indice a servi : sa carte du Carnet s'ouvre.
+pub fn on_hint(ctx: &mut Ctx, tech: Tech) {
+    ctx.save.carnet_open |= 1 << tech.index();
+}
+
+/// Les déblocages qu'on présente (pas les clés invisibles ni l'univers de départ).
+fn presentable(id: &str) -> bool {
+    !id.starts_with("cle:") && id != "uni:pre" && id != "uni:geo" && parse(id).is_some()
+}
+
+/// L'univers d'un objet propre à un univers (variante de pièce, saison), s'il est encore fermé : l'objet
+/// attend, marqué d'un cadenas (§4.5).
+fn locked_universe(ctx: &Ctx, id: &str) -> Option<usize> {
+    match parse(id)? {
+        Item::Piece(u, _) | Item::Season(u, _) if !ctx.save.owns(&format!("uni:{}", progress::UNIVERSES[u])) => Some(u),
+        _ => None,
+    }
+}
+
+/// Le prochain déblocage à présenter sur un écran de fin (un seul par écran). Il n'est marqué vu qu'une
+/// fois la cérémonie fermée ([`ceremony_seen`]) : quitter l'écran avant la garde pour la fois suivante.
+pub fn next_ceremony(ctx: &Ctx) -> Option<String> {
+    ctx.save.owned.iter().find(|o| presentable(o) && !ctx.save.seen.contains(o) && locked_universe(ctx, o).is_none()).cloned()
+}
+
+/// La cérémonie de `id` a été vue.
+pub fn ceremony_seen(ctx: &mut Ctx, id: &str) {
+    if !ctx.save.seen.iter().any(|s| s == id) {
+        ctx.save.seen.push(id.to_string());
+        ctx.save.store();
+    }
+}
+
+/// Des nouveautés que le joueur n'a pas encore vues dans la Vitrine (le point sur son bouton).
+pub fn vitrine_news(ctx: &Ctx) -> bool {
+    ctx.save.owned.iter().filter(|o| presentable(o)).count() as u32 > ctx.save.vitrine_seen
+}
+
+// -------------------------------------------------------------------------------------------------
+// Les objets de la collection
+// -------------------------------------------------------------------------------------------------
+
+/// Un objet de la collection, lu dans son identifiant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Item {
+    Uni(usize),
+    /// Variante de pièce (1 à 3, 4 et 5 : prestige).
+    Piece(usize, u8),
+    Season(usize, u8),
+    Fx(Victory),
+    /// L'effet de pose « Étincelles ».
+    Sparkles,
+    Frame(Frame),
+    /// Récompenses du Chrono : 0 sablier, 1 Fantôme, 2 comète, 3 chrono doré.
+    Chrono(u8),
+    Badge(usize),
+}
+
+pub fn parse(id: &str) -> Option<Item> {
+    let mut p = id.split(':');
+    let kind = p.next()?;
+    let a = p.next().unwrap_or("");
+    let b = p.next().unwrap_or("");
+    let uni = |s: &str| progress::UNIVERSES.iter().position(|&u| u == s);
+    let variant = |s: &str| -> Option<u8> {
+        match s {
+            "1" | "2" | "3" => s.parse().ok(),
+            "porcepic" | "doree" | "intercepteur" | "lanterne" => Some(4),
+            "aviateur" => Some(5),
+            _ => None,
+        }
+    };
+    match kind {
+        "uni" => uni(a).map(Item::Uni),
+        "piece" => Some(Item::Piece(uni(a)?, variant(b)?)),
+        "saison" => Some(Item::Season(uni(a)?, b.parse().ok()?)),
+        "fx" if a == "etincelles" => Some(Item::Sparkles),
+        "fx" => Victory::ALL.iter().copied().find(|v| v.id() == id).map(Item::Fx),
+        "cadre" => Frame::from_id(id).map(Item::Frame),
+        "chrono" => ["sablier", "fantome", "comete", "dore"].iter().position(|&c| c == a).map(|k| Item::Chrono(k as u8)),
+        "insigne" => a.parse().ok().filter(|&k: &usize| k < 12).map(Item::Badge),
+        _ => None,
+    }
+}
+
+/// La catégorie d'équipement d'un objet : on n'en équipe qu'un par catégorie.
+fn category(id: &str) -> Option<String> {
+    Some(match parse(id)? {
+        Item::Piece(u, _) => format!("piece:{}", progress::UNIVERSES[u]),
+        Item::Season(u, _) => format!("saison:{}", progress::UNIVERSES[u]),
+        Item::Fx(_) => "fx".into(),
+        Item::Sparkles => "pose".into(),
+        Item::Frame(_) => "cadre".into(),
+        Item::Chrono(0) | Item::Chrono(3) => "cadran".into(),
+        Item::Chrono(2) => "comete".into(),
+        _ => return None,
+    })
+}
+
+pub fn equipped(ctx: &Ctx, id: &str) -> bool {
+    ctx.save.equipped.iter().any(|e| e == id)
+}
+
+/// Équipe un objet (ou change d'univers) ; le toucher à nouveau le retire, sauf un univers.
+pub fn equip(ctx: &mut Ctx, id: &str) {
+    if !ctx.save.owns(id) || locked_universe(ctx, id).is_some() {
+        return;
+    }
+    if let Some(Item::Uni(k)) = parse(id) {
+        ctx.universe = k;
+        ctx.save.universe = UNIVERSES[k].id.to_string();
+        ctx.save.store();
+        return;
+    }
+    let Some(cat) = category(id) else { return };
+    let was = equipped(ctx, id);
+    ctx.save.equipped.retain(|e| category(e).as_deref() != Some(&cat));
+    if !was {
+        ctx.save.equipped.push(id.to_string());
+        // Une variante ou une saison d'un autre univers : on passe dans cet univers (§4.9).
+        if let Some(Item::Piece(u, _) | Item::Season(u, _)) = parse(id) {
+            ctx.universe = u;
+            ctx.save.universe = UNIVERSES[u].id.to_string();
+        }
+    }
+    ctx.save.store();
+}
+
+/// L'effet de victoire équipé.
+pub fn victory(ctx: &Ctx) -> Victory {
+    ctx.save.equipped.iter().find_map(|e| match parse(e) {
+        Some(Item::Fx(v)) => Some(v),
+        _ => None,
+    }).unwrap_or(Victory::Default)
+}
+
+/// Le cadre équipé.
+pub fn frame(ctx: &Ctx) -> Frame {
+    ctx.save.equipped.iter().find_map(|e| match parse(e) {
+        Some(Item::Frame(f)) => Some(f),
+        _ => None,
+    }).unwrap_or(Frame::Plain)
+}
+
+/// Dessine un objet en vignette (dans un carré de côté `size`) ; `lit` à 0 : sa silhouette.
+pub fn draw_item(id: &str, c: Vec2, size: f32, t: f32, lit: f32) {
+    let Some(item) = parse(id) else { return };
+    match item {
+        Item::Uni(k) => {
+            let u = UNIVERSES[k];
+            let s = size * 0.45;
+            for (i, ci) in [0usize, 1, 2, 3].iter().enumerate() {
+                let x = c.x - s + (i % 2) as f32 * s;
+                let y = c.y - s + (i / 2) as f32 * s;
+                draw_rectangle(x, y, s, s, u.regions[u.order[*ci] as usize]);
+            }
+            draw_rectangle_lines(c.x - s, c.y - s, 2.0 * s, 2.0 * s, 3.0, u.border);
+            univers::draw_piece(&u, c + vec2(-s * 0.5, -s * 0.5), s, 1.0, t);
+            univers::draw_piece(&u, c + vec2(s * 0.5, s * 0.5), s, 1.0, t + 1.3);
+        }
+        Item::Piece(k, v) => {
+            let u = UNIVERSES[k].dressed(v, 0);
+            rrect(c.x - size * 0.45, c.y - size * 0.45, size * 0.9, size * 0.9, size * 0.15, u.regions[u.order[1] as usize]);
+            univers::draw_piece(&u, c, size * 0.8, 1.0, t);
+        }
+        Item::Season(k, s) => {
+            let u = UNIVERSES[k].dressed(0, s);
+            let r = Rect::new(c.x - size * 0.45, c.y - size * 0.45, size * 0.9, size * 0.9);
+            rrect(r.x, r.y, r.w, r.h, size * 0.15, u.bg_bottom);
+            rrect(r.x, r.y, r.w, r.h * 0.5, size * 0.15, u.bg_top);
+            univers::draw_piece(&u, c + vec2(0.0, size * 0.1), size * 0.5, 1.0, t);
+        }
+        Item::Fx(v) => effects::draw_victory_thumb(v, c, size, t),
+        Item::Sparkles => effects::draw_sparkles_thumb(c, size, t),
+        Item::Frame(f) => effects::draw_frame_thumb(f, c, size),
+        Item::Chrono(k) => {
+            let col = if k == 3 { rgb(242, 194, 48) } else { INK };
+            match k {
+                0 => {
+                    // Sablier.
+                    let h = size * 0.35;
+                    draw_triangle(c + vec2(-h * 0.7, -h), c + vec2(h * 0.7, -h), c, col);
+                    draw_triangle(c + vec2(-h * 0.7, h), c + vec2(h * 0.7, h), c, col);
+                }
+                1 => {
+                    // Le Fantôme : une barre et sa fine ligne.
+                    rrect(c.x - size * 0.4, c.y - 6.0, size * 0.8, 12.0, 6.0, alpha(INK, 0.25));
+                    rrect(c.x - size * 0.4, c.y - 6.0, size * 0.45, 12.0, 6.0, INK);
+                    draw_line(c.x + size * 0.15, c.y - 16.0, c.x + size * 0.15, c.y + 16.0, 3.0, rgb(230, 90, 60));
+                }
+                2 => effects::draw_comet_thumb(c, size, t),
+                _ => {
+                    draw_circle(c.x, c.y, size * 0.36, col);
+                    draw_circle(c.x, c.y, size * 0.28, WHITE);
+                    draw_line(c.x, c.y, c.x, c.y - size * 0.2, 3.0, INK);
+                    draw_line(c.x, c.y, c.x + size * 0.14, c.y, 3.0, INK);
+                }
+            }
+        }
+        Item::Badge(k) => draw_badge(Badge::ALL[k], c, size * 0.42, 3),
+    }
+    if lit < 1.0 {
+        // La silhouette dans l'ombre : on assombrit la vignette.
+        rrect(c.x - size * 0.5, c.y - size * 0.5, size, size, size * 0.18, Color::new(0.05, 0.05, 0.1, 0.85 * (1.0 - lit)));
+    }
+}
+
+/// Un insigne dessiné et chiffré, sans mots (§4.6) ; `level` 1 bronze, 2 argent, 3 or (0 : à venir).
+pub fn draw_badge(b: Badge, c: Vec2, r: f32, level: u8) {
+    let metal = if level == 0 { rgb(200, 200, 205) } else { medal_color(level) };
+    draw_circle(c.x, c.y + r * 0.08, r * 1.05, Color::new(0.0, 0.0, 0.1, 0.22));
+    draw_circle(c.x, c.y, r, metal);
+    draw_circle(c.x, c.y, r * 0.8, shade(metal, 1.12));
+    let ink = shade(metal, 0.5);
+    match b {
+        Badge::FullSky => {
+            for k in 0..5 {
+                let a = k as f32 * std::f32::consts::TAU / 5.0;
+                icon_star(c + vec2(a.cos(), a.sin()) * r * 0.42, r * 0.2, ink);
+            }
+        }
+        Badge::Hedgehog100 | Badge::Hedgehog300 | Badge::Hedgehog1000 => {
+            let n = match b {
+                Badge::Hedgehog100 => "100",
+                Badge::Hedgehog300 => "300",
+                _ => "1000",
+            };
+            let u = UNIVERSES[0];
+            univers::draw_piece(&u, c + vec2(0.0, -r * 0.18), r * 0.9, 1.0, 0.0);
+            draw_rectangle(c.x - r * 0.5, c.y + r * 0.25, r, r * 0.3, alpha(ink, 0.25));
+            let _ = n;
+            for k in 0..n.len() {
+                draw_circle(c.x - r * 0.3 + k as f32 * r * 0.2, c.y + r * 0.4, r * 0.06, ink);
+            }
+        }
+        Badge::Lightning | Badge::GoldLightning => {
+            let p = |x: f32, y: f32| c + vec2(x, y) * r;
+            draw_triangle(p(0.15, -0.7), p(-0.35, 0.1), p(0.05, 0.1), ink);
+            draw_triangle(p(-0.05, -0.1), p(0.35, -0.1), p(-0.15, 0.7), ink);
+        }
+        Badge::Dawn | Badge::GoldenDawn => {
+            crate::lucifer::draw_morning_star(c, r * 0.65, 1.0);
+            for k in 0..4 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_4;
+                let d = vec2(a.cos(), a.sin());
+                draw_line(c.x + d.x * r * 0.2, c.y + d.y * r * 0.2, c.x + d.x * r * 0.45, c.y + d.y * r * 0.45, 2.0, ink);
+            }
+        }
+        Badge::Notebook => {
+            rrect(c.x - r * 0.4, c.y - r * 0.5, r * 0.8, r, r * 0.1, ink);
+            draw_circle_lines(c.x, c.y, r * 0.22, 2.5, metal);
+            icon_check(c, r * 0.18, metal);
+        }
+        Badge::Necklace => {
+            for k in 0..7 {
+                let a = std::f32::consts::PI * (0.15 + 0.7 * k as f32 / 6.0);
+                draw_circle(c.x - a.cos() * r * 0.55, c.y + a.sin() * r * 0.3 - r * 0.1, r * 0.11, ink);
+            }
+        }
+        Badge::Streak30 => {
+            crate::daily_screen::icon_flame(c + vec2(0.0, -r * 0.05), r * 0.38, ink);
+        }
+        Badge::Flawless50 => {
+            icon_check(c, r * 0.4, ink);
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// La cérémonie (§4.9)
+// -------------------------------------------------------------------------------------------------
+
+/// La carte de la cérémonie, et ses boutons « Essayer » et « ✓ ».
+pub fn ceremony_rects() -> (Rect, Rect) {
+    let card = ceremony_card();
+    let a = Rect::new(card.x + 40.0, card.bottom() - 130.0, card.w * 0.6 - 50.0, 96.0);
+    let b = Rect::new(a.right() + 20.0, a.y, card.right() - 40.0 - a.right() - 20.0, 96.0);
+    (a, b)
+}
+
+fn ceremony_card() -> Rect {
+    Rect::new(110.0, 380.0, V_W - 220.0, 520.0)
+}
+
+/// Dessine la cérémonie d'un déblocage, `age` secondes après son début (au plus 1,5 s ; un toucher
+/// l'écourte), puis ses boutons.
+pub fn draw_ceremony(ctx: &Ctx, u: &Universe, id: &str, age: f32, view: Rect) {
+    let f = &ctx.fonts.main;
+    let k = (age / 0.25).min(1.0);
+    draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.05, 0.06, 0.1, 0.5 * k));
+    let card = ceremony_card();
+    rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.25 * k));
+    rrect(card.x, card.y, card.w, card.h, 36.0, alpha(u.panel, k));
+    // L'étagère, et l'objet qui s'éclaire puis saute dessus.
+    let shelf = card.y + 330.0;
+    draw_rectangle(card.x + 60.0, shelf, card.w - 120.0, 12.0, alpha(shade(u.panel, 0.7), k));
+    let lit = ((age - 0.3) / 0.6).clamp(0.0, 1.0);
+    let jump = if age > 0.9 && age < 1.5 && !ctx.save.reduce_motion { ((age - 0.9) / 0.6 * std::f32::consts::PI).sin() * 40.0 } else { 0.0 };
+    let c = vec2(V_W * 0.5, shelf - 90.0 - jump);
+    if lit > 0.0 {
+        draw_circle(c.x, c.y, 110.0 * lit, Color::new(1.0, 0.95, 0.7, 0.25 * lit));
+    }
+    draw_item(id, c, 160.0, age, lit);
+    if age > 0.9 {
+        icon_star(c + vec2(-110.0, -50.0), 14.0, rgb(255, 196, 40));
+        icon_star(c + vec2(105.0, -70.0), 10.0, rgb(255, 196, 40));
+    }
+    let (a, b) = ceremony_rects();
+    if age > 1.5 {
+        if tryable(id) {
+            rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
+            text_c(f, tr(ctx.lang, T::TryIt), a.center().x, a.center().y - 2.0, fit_size(f, tr(ctx.lang, T::TryIt), 36.0, a.w - 20.0), u.on_accent);
+            rrect(b.x, b.y, b.w, b.h, 28.0, shade(u.panel, 0.92));
+            icon_check(b.center(), 22.0, u.ink);
+        } else {
+            // Rien à essayer (un insigne, le Fantôme qui apparaît de lui-même) : seulement « ✓ ».
+            rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
+            icon_check(a.center(), 22.0, u.on_accent);
+        }
+    }
+}
+
+/// Un déblocage qu'on peut essayer tout de suite depuis sa cérémonie (pas un insigne, ni le Fantôme).
+fn tryable(id: &str) -> bool {
+    !matches!(parse(id), Some(Item::Badge(_)) | Some(Item::Chrono(1)) | None)
+}
+
+/// Les étapes de la cérémonie : rien, sauter à la fin, ou fermer (en ayant équipé ou non).
+pub enum CeremonyAction {
+    None,
+    Skip,
+    Close { equip: bool },
+}
+
+/// `rects` : « Essayer » puis « ✓ ». Pour un déblocage qu'on ne peut pas essayer, le premier bouton est
+/// aussi un « ✓ » (et `equip` n'y fait rien).
+pub fn ceremony_input(inp: &Input, age: f32, rects: (Rect, Rect)) -> CeremonyAction {
+    if age < 1.5 {
+        return if inp.released && age > 0.2 { CeremonyAction::Skip } else { CeremonyAction::None };
+    }
+    if ui::clicked(inp, rects.0) {
+        CeremonyAction::Close { equip: true }
+    } else if ui::clicked(inp, rects.1) {
+        CeremonyAction::Close { equip: false }
+    } else {
+        CeremonyAction::None
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Le Sentier (§4.3)
+// -------------------------------------------------------------------------------------------------
+
+/// La fine barre de l'accueil : la prochaine borne en silhouette, et « 14/20 ★ ». Rend vrai si on la touche.
+pub fn sentier_bar(ctx: &Ctx, inp: &Input, u: &Universe, y: f32, t: f32) -> bool {
+    let f = &ctx.fonts.main;
+    let stars = ctx.save.sentier_stars();
+    let r = Rect::new(150.0, y - 28.0, V_W - 300.0, 56.0);
+    rrect(r.x, r.y, r.w, r.h, 28.0, alpha(u.panel, 0.85));
+    let Some((next, id)) = progress::next_milestone(stars) else {
+        icon_star(vec2(r.center().x, r.center().y), 18.0, rgb(255, 196, 40));
+        return ui::clicked(inp, r);
+    };
+    let prev = progress::SENTIER.iter().rev().map(|m| m.0).find(|&s| s <= stars).unwrap_or(0);
+    let frac = (stars - prev) as f32 / (next - prev).max(1) as f32;
+    let bar = Rect::new(r.x + 70.0, r.center().y - 6.0, r.w - 200.0, 12.0);
+    rrect(bar.x, bar.y, bar.w, bar.h, 6.0, alpha(u.ink, 0.15));
+    rrect(bar.x, bar.y, bar.w * frac, bar.h, 6.0, rgb(255, 196, 40));
+    draw_item(id, vec2(r.x + 34.0, r.center().y), 44.0, t, 0.0);
+    icon_star(vec2(r.right() - 30.0, r.center().y), 12.0, rgb(255, 196, 40));
+    draw_text_right(f, &format!("{stars}/{next}"), r.right() - 48.0, r.center().y, 24.0, u.ink);
+    ui::clicked(inp, r)
+}
+
+/// L'écran du Sentier : le chemin et ses bornes. Rend vrai pour revenir.
+pub fn sentier(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe) -> bool {
+    univers::draw_background(u, view, t);
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    if crate::back_button(ctx, inp, u) {
+        return true;
+    }
+    text_c(f, tr(ctx.lang, T::Sentier), V_W * 0.5, 70.0, 52.0, u.ink);
+    let stars = ctx.save.sentier_stars();
+    icon_star(vec2(V_W * 0.5 - 40.0, 140.0), 18.0, rgb(255, 196, 40));
+    draw_text_left(f, &stars.to_string(), V_W * 0.5 - 16.0, 140.0, 34.0, u.ink);
+    // Le chemin serpente du bas vers le haut ; une borne par palier d'étoiles.
+    let n = progress::SENTIER.len();
+    let pos = |k: usize| {
+        let y = 1180.0 - k as f32 * 82.0;
+        let x = V_W * 0.5 + (k as f32 * 1.3).sin() * 170.0;
+        vec2(x, y)
+    };
+    for k in 0..n - 1 {
+        let (a, b) = (pos(k), pos(k + 1));
+        let reached = stars >= progress::SENTIER[k + 1].0;
+        draw_line(a.x, a.y, b.x, b.y, 10.0, alpha(u.ink, if reached { 0.45 } else { 0.15 }));
+    }
+    for (k, &(need, id)) in progress::SENTIER.iter().enumerate() {
+        let c = pos(k);
+        let got = stars >= need;
+        draw_circle(c.x, c.y, 40.0, if got { u.panel } else { shade(u.panel, 0.8) });
+        draw_item(id, c, 58.0, t, if got { 1.0 } else { 0.0 });
+        let side = if c.x > V_W * 0.5 { -1.0 } else { 1.0 };
+        let label = format!("{need}");
+        let tx = c.x + side * 70.0;
+        icon_star(vec2(tx, c.y), 11.0, if got { rgb(255, 196, 40) } else { alpha(u.ink, 0.3) });
+        if side > 0.0 {
+            draw_text_left(f, &label, tx + 18.0, c.y, 26.0, alpha(u.ink, if got { 0.9 } else { 0.5 }));
+        } else {
+            draw_text_right(f, &label, tx - 18.0, c.y, 26.0, alpha(u.ink, if got { 0.9 } else { 0.5 }));
+        }
+    }
+    false
+}
+
+// -------------------------------------------------------------------------------------------------
+// La Vitrine (§4.8)
+// -------------------------------------------------------------------------------------------------
+
+/// L'écran de la Vitrine : l'onglet ouvert et l'univers regardé.
+pub struct Vitrine {
+    pub tab: usize,
+    pub page: usize,
+    /// Carte du Carnet retournée (sa phrase).
+    pub card: Option<usize>,
+}
+
+/// La condition d'un objet verrouillé, en pictogramme et en chiffres : (étoiles, autre).
+fn draw_condition(ctx: &Ctx, id: &str, c: Vec2, ink: Color) {
+    let f = &ctx.fonts.main;
+    let small = |txt: &str, x: f32| text_c(f, txt, x, c.y, 22.0, ink);
+    // Le Sentier.
+    if let Some(&(need, _)) = progress::SENTIER.iter().find(|(_, s)| *s == id) {
+        icon_star(vec2(c.x - 22.0, c.y), 10.0, rgb(255, 196, 40));
+        small(&format!("{}/{need}", ctx.save.sentier_stars().min(need)), c.x + 14.0);
+        return;
+    }
+    // La patine.
+    if let Some(Item::Piece(u, v @ 1..=3)) | Some(Item::Season(u, v @ 1..=2)) = parse(id) {
+        let kind = if id.starts_with("piece") { format!("piece:{v}") } else { format!("saison:{v}") };
+        if let Some(&(need, _)) = progress::PATINA.iter().find(|(_, k)| *k == kind) {
+            let won = ctx.save.patina.get(u).copied().unwrap_or(0);
+            univers::draw_piece(&UNIVERSES[u], vec2(c.x - 26.0, c.y), 30.0, 1.0, 0.0);
+            small(&format!("{}/{need}", won.min(need)), c.x + 14.0);
+            return;
+        }
+    }
+    // Le Chrono.
+    if let Some(&(tier, _)) = progress::CHRONO_REWARDS.iter().find(|(_, s)| *s == id) {
+        icon_clock(vec2(c.x - 26.0, c.y), 10.0, ink);
+        small(&format!("{}/{tier}", ctx.save.chrono_best.min(tier)), c.x + 14.0);
+        return;
+    }
+    icon_lock(vec2(c.x, c.y - 4.0), 26.0, ink, 5.0);
+}
+
+/// Les objets d'un univers, dans l'ordre du tiroir : variantes 1 à 3, prestiges, saisons.
+fn universe_items(k: usize) -> Vec<String> {
+    let id = progress::UNIVERSES[k];
+    let mut v: Vec<String> = (1..=3).map(|n| format!("piece:{id}:{n}")).collect();
+    match id {
+        "pre" => {
+            v.push("piece:pre:porcepic".into());
+            v.push("piece:pre:aviateur".into());
+        }
+        "geo" => v.push("piece:geo:doree".into()),
+        "flotte" => v.push("piece:flotte:intercepteur".into()),
+        _ => v.push("piece:jardin:lanterne".into()),
+    }
+    v.extend((1..=2).map(|n| format!("saison:{id}:{n}")));
+    v
+}
+
+pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: &mut Vitrine) -> bool {
+    univers::draw_background(u, view, t);
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    if crate::back_button(ctx, inp, u) {
+        return true;
+    }
+    // Ouvrir la Vitrine éteint le point des nouveautés.
+    let count = ctx.save.owned.iter().filter(|o| presentable(o)).count() as u32;
+    if ctx.save.vitrine_seen != count {
+        ctx.save.vitrine_seen = count;
+        ctx.save.store();
+    }
+    text_c(f, tr(ctx.lang, T::Vitrine), V_W * 0.5, 70.0, 52.0, u.ink);
+    // Les onglets.
+    let tabs = [T::Universes, T::TabEffects, T::TabBadges, T::TabNotebook, T::TabNecklaces];
+    let tw = (V_W - 48.0) / tabs.len() as f32;
+    for (k, &tk) in tabs.iter().enumerate() {
+        let r = Rect::new(24.0 + k as f32 * tw, 130.0, tw - 8.0, 64.0);
+        let sel = v.tab == k;
+        rrect(r.x, r.y, r.w, r.h, 20.0, if sel { u.accent } else { alpha(u.panel, 0.9) });
+        let label = tr(ctx.lang, tk);
+        text_c(f, label, r.center().x, r.center().y - 2.0, fit_size(f, label, 24.0, r.w - 10.0), if sel { u.on_accent } else { u.ink });
+        if ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            v.tab = k;
+            v.card = None;
+        }
+    }
+    match v.tab {
+        0 => tab_universes(ctx, inp, t, u, v),
+        1 => tab_effects(ctx, inp, t, u),
+        2 => tab_badges(ctx, u),
+        3 => tab_notebook(ctx, inp, u, v),
+        _ => tab_necklaces(ctx, u),
+    }
+    false
+}
+
+fn tab_universes(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine) {
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    let n = UNIVERSES.len();
+    v.page = v.page.min(n - 1);
+    let k = v.page;
+    let uid = format!("uni:{}", progress::UNIVERSES[k]);
+    let open = ctx.save.owns(&uid);
+    let un = crate::current_look_of(ctx, k);
+    // L'univers, en grand : un diorama vivant 4×4 (on le touche pour le choisir).
+    let d = Rect::new(V_W * 0.5 - 170.0, 230.0, 340.0, 340.0);
+    rrect(d.x - 14.0, d.y - 14.0, d.w + 28.0, d.h + 28.0, 30.0, un.bg_bottom);
+    let s = d.w / 4.0;
+    let reg = [0usize, 0, 1, 1, 2, 0, 3, 1, 2, 2, 3, 3, 4, 2, 4, 3];
+    for i in 0..16 {
+        draw_rectangle(d.x + (i % 4) as f32 * s, d.y + (i / 4) as f32 * s, s + 0.5, s + 0.5, un.regions[un.order[reg[i]] as usize]);
+    }
+    draw_rectangle_lines(d.x, d.y, d.w, d.h, 6.0, un.border);
+    for (j, &cell) in [1usize, 7, 8, 14].iter().enumerate() {
+        univers::draw_piece(&un, vec2(d.x + (cell % 4) as f32 * s + s * 0.5, d.y + (cell / 4) as f32 * s + s * 0.5), s, 1.0, t + j as f32 * 1.7);
+    }
+    let sel = ctx.universe == k;
+    if sel {
+        draw_rectangle_lines(d.x - 20.0, d.y - 20.0, d.w + 40.0, d.h + 40.0, 6.0, u.accent);
+    }
+    if !open {
+        // Verrouillé : en silhouette, et ses deux clés avec leur progression.
+        rrect(d.x - 14.0, d.y - 14.0, d.w + 28.0, d.h + 28.0, 30.0, Color::new(0.05, 0.05, 0.1, 0.78));
+        icon_lock(d.center(), 40.0, WHITE, 8.0);
+        let st = stats(ctx);
+        let keys: Vec<(String, f32)> = match progress::UNIVERSES[k] {
+            "flotte" => vec![(format!("★ {}/20", st.sentier.min(20)), st.sentier as f32 / 20.0), ("⏭".to_string(), if st.trial { 1.0 } else { 0.0 })],
+            "jardin" => vec![(format!("★ {}/60", st.sentier.min(60)), st.sentier as f32 / 60.0), (format!("{}/10", st.golds.min(10)), st.golds as f32 / 10.0)],
+            _ => vec![],
+        };
+        for (j, (label, frac)) in keys.iter().enumerate() {
+            let y = d.bottom() + 50.0 + j as f32 * 56.0;
+            let bar = Rect::new(V_W * 0.5 - 40.0, y - 8.0, 200.0, 16.0);
+            rrect(bar.x, bar.y, bar.w, bar.h, 8.0, alpha(u.ink, 0.15));
+            rrect(bar.x, bar.y, bar.w * frac.clamp(0.0, 1.0), bar.h, 8.0, u.accent);
+            if label.starts_with('★') {
+                icon_star(vec2(V_W * 0.5 - 200.0, y), 14.0, rgb(255, 196, 40));
+                draw_text_left(f, label.trim_start_matches("★ "), V_W * 0.5 - 180.0, y, 26.0, u.ink);
+            } else if label == "⏭" {
+                icon_leap(vec2(V_W * 0.5 - 180.0, y), 14.0, u.ink);
+            } else {
+                icon_medal(vec2(V_W * 0.5 - 196.0, y + 4.0), 12.0, 3);
+                draw_text_left(f, label, V_W * 0.5 - 170.0, y, 26.0, u.ink);
+            }
+        }
+        // Ce qui est déjà gagné pour cet univers attend, sous cadenas, qu'il s'ouvre.
+        let waiting: Vec<String> = universe_items(k).into_iter().filter(|id| ctx.save.owns(id)).collect();
+        let cell = 120.0;
+        let x0 = V_W * 0.5 - waiting.len() as f32 * cell * 0.5;
+        for (j, id) in waiting.iter().enumerate() {
+            let c = vec2(x0 + (j as f32 + 0.5) * cell, d.bottom() + 260.0);
+            rrect(c.x - cell * 0.42, c.y - cell * 0.42, cell * 0.84, cell * 0.84, 20.0, alpha(u.panel, 0.9));
+            draw_item(id, c, cell * 0.7, t, 0.55);
+            icon_lock(c + vec2(cell * 0.3, cell * 0.3), 14.0, u.ink, 4.0);
+        }
+    } else if !sel && ui::clicked(inp, d) {
+        ctx.audio.play(Sfx::Unlock);
+        equip(ctx, &uid);
+    }
+    let name = tr(ctx.lang, univers::name(k));
+    text_c(f, name, V_W * 0.5, d.bottom() + if open { 46.0 } else { 160.0 }, 40.0, u.ink);
+    // Les flèches d'un univers à l'autre.
+    for (dir, c) in [(-1i32, vec2(60.0, d.center().y)), (1, vec2(V_W - 60.0, d.center().y))] {
+        let target = k as i32 + dir;
+        if target < 0 || target >= n as i32 {
+            continue;
+        }
+        ui::round_button(inp, c, 34.0, u.panel, |p| icon_arrow(p, 15.0, u.ink, dir < 0));
+        if ui::round_button_clicked(inp, c, 34.0) {
+            ctx.audio.play(Sfx::Click);
+            v.page = target as usize;
+        }
+    }
+    if !open {
+        return;
+    }
+    // Le tiroir : variantes, prestiges, saisons, et la patine.
+    let items = universe_items(k);
+    let cols = 4;
+    let cell = 130.0;
+    let x0 = V_W * 0.5 - cols as f32 * cell * 0.5;
+    let y0 = d.bottom() + 90.0;
+    for (j, id) in items.iter().enumerate() {
+        let c = vec2(x0 + (j % cols) as f32 * cell + cell * 0.5, y0 + (j / cols) as f32 * (cell + 40.0) + cell * 0.5);
+        let r = Rect::new(c.x - cell * 0.45, c.y - cell * 0.45, cell * 0.9, cell * 0.9);
+        let owned = ctx.save.owns(id);
+        let on = equipped(ctx, id);
+        rrect(r.x, r.y, r.w, r.h, 22.0, if on { mix(u.panel, u.accent, 0.3) } else { alpha(u.panel, 0.9) });
+        draw_item(id, c, cell * 0.8, t, if owned { 1.0 } else { 0.0 });
+        if on {
+            draw_rectangle_lines(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, 4.0, u.accent);
+        }
+        if !owned {
+            draw_condition(ctx, id, vec2(c.x, r.bottom() + 20.0), alpha(u.ink, 0.7));
+        } else if ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            equip(ctx, id);
+        }
+    }
+    // La patine : « 🦔 47 · 03/2027 ».
+    let won = ctx.save.patina.get(k).copied().unwrap_or(0);
+    let since = ctx.save.patina_since.get(k).copied().unwrap_or(0);
+    let py = y0 + 2.0 * (cell + 40.0) + 30.0;
+    univers::draw_piece(&UNIVERSES[k], vec2(V_W * 0.5 - 120.0, py), 50.0, 1.0, t);
+    let mut line = won.to_string();
+    if since > 0 {
+        let (y, m, _) = daily::ymd(since);
+        line.push_str(&format!(" · {m:02}/{y}"));
+    }
+    draw_text_left(f, &line, V_W * 0.5 - 80.0, py, 32.0, u.ink);
+}
+
+fn tab_effects(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe) {
+    let mut ids: Vec<&str> = Victory::ALL.iter().skip(1).map(|v| v.id()).collect();
+    ids.push("fx:etincelles");
+    ids.extend(Frame::ALL.iter().skip(1).map(|f| f.id()));
+    ids.extend(["chrono:sablier", "chrono:fantome", "chrono:comete", "chrono:dore"]);
+    let cols = 4;
+    let cell = 150.0;
+    let x0 = V_W * 0.5 - cols as f32 * cell * 0.5;
+    for (j, id) in ids.iter().enumerate() {
+        let c = vec2(x0 + (j % cols) as f32 * cell + cell * 0.5, 280.0 + (j / cols) as f32 * (cell + 40.0));
+        let r = Rect::new(c.x - cell * 0.44, c.y - cell * 0.44, cell * 0.88, cell * 0.88);
+        let owned = ctx.save.owns(id);
+        let on = equipped(ctx, id) || (*id == "chrono:fantome" && owned && !ctx.save.hide_ghost);
+        rrect(r.x, r.y, r.w, r.h, 22.0, if on { mix(u.panel, u.accent, 0.3) } else { alpha(u.panel, 0.9) });
+        draw_item(id, c, cell * 0.72, t, if owned { 1.0 } else { 0.0 });
+        if on {
+            draw_rectangle_lines(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0, 4.0, u.accent);
+        }
+        if !owned {
+            draw_condition(ctx, id, vec2(c.x, r.bottom() + 20.0), alpha(u.ink, 0.7));
+        } else if ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            if *id == "chrono:fantome" {
+                ctx.save.hide_ghost = !ctx.save.hide_ghost;
+                ctx.save.store();
+            } else {
+                equip(ctx, id);
+            }
+        }
+    }
+}
+
+fn tab_badges(ctx: &mut Ctx, u: &Universe) {
+    let f = &ctx.fonts.main;
+    let st = stats(ctx);
+    for (j, b) in Badge::ALL.iter().enumerate() {
+        let c = vec2(150.0 + (j % 3) as f32 * 210.0, 300.0 + (j / 3) as f32 * 215.0);
+        let (level, v, need) = b.level(&st);
+        draw_badge(*b, c, 62.0, level);
+        if level == 0 {
+            draw_circle(c.x, c.y, 64.0, Color::new(0.05, 0.05, 0.1, 0.55));
+        }
+        text_c(f, &format!("{v}/{need}"), c.x, c.y + 95.0, 26.0, alpha(u.ink, if level > 0 { 0.9 } else { 0.55 }));
+    }
+}
+
+/// Le nom et la phrase d'une carte du Carnet.
+fn card_text(ctx: &Ctx, k: usize) -> (&'static str, String) {
+    let l = ctx.lang;
+    let tech = [T::TechNeighbors, T::TechComplete, T::TechLastCells, T::TechConfined, T::TechSqueeze, T::TechPair, T::TechTriple, T::TechQuad, T::TechContradiction];
+    let sentence = |key: T, args: &[&str]| crate::i18n::fill(tr(l, key), args);
+    match k {
+        0 => (tr(l, tech[0]), tr(l, T::HintNeighbors).to_string()),
+        1 => (tr(l, tech[1]), tr(l, T::HintCompleteRegion).to_string()),
+        2 => (tr(l, tech[2]), tr(l, T::HintLastRegion).to_string()),
+        3 => (tr(l, tech[3]), tr(l, T::HintRegionInRow).to_string()),
+        4 => (tr(l, tech[4]), tr(l, T::HintSqueeze).to_string()),
+        5 => (tr(l, tech[5]), sentence(T::HintRegionsInRows, &["2", "2"])),
+        6 => (tr(l, tech[6]), sentence(T::HintRegionsInRows, &["3", "3"])),
+        7 => (tr(l, tech[7]), sentence(T::HintRegionsInRows, &["4", "4"])),
+        8 => (tr(l, tech[8]), tr(l, T::HintContraCross).to_string()),
+        9 => (tr(l, T::VariantTwo), tr(l, T::VariantTwoRule).to_string()),
+        _ => (tr(l, T::VariantKnight), tr(l, T::VariantKnightRule).to_string()),
+    }
+}
+
+fn tab_notebook(ctx: &mut Ctx, inp: &Input, u: &Universe, v: &mut Vitrine) {
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    for k in 0..CARNET_CARDS {
+        let r = Rect::new(36.0 + (k % 3) as f32 * 220.0, 230.0 + (k / 3) as f32 * 190.0, 204.0, 170.0);
+        let open = ctx.save.carnet_open & (1 << k) != 0;
+        let count = ctx.save.carnet.get(k).copied().unwrap_or(0);
+        let stamped = count >= STAMP_AFTER;
+        rrect(r.x, r.y, r.w, r.h, 22.0, if open { u.panel } else { shade(u.panel, 0.85) });
+        if open {
+            let (name, _) = card_text(ctx, k);
+            text_c(f, name, r.center().x, r.y + 40.0, fit_size(f, name, 28.0, r.w - 20.0), u.ink);
+            // Trois points : les grilles résolues sans indice qui l'exigeaient.
+            for j in 0..STAMP_AFTER {
+                let c = vec2(r.center().x + (j as f32 - 1.0) * 30.0, r.y + 90.0);
+                if j < count {
+                    draw_circle(c.x, c.y, 9.0, u.accent);
+                } else {
+                    draw_circle_lines(c.x, c.y, 9.0, 2.0, alpha(u.ink, 0.35));
+                }
+            }
+            if stamped {
+                // Le tampon « maîtrisée ».
+                let c = vec2(r.right() - 34.0, r.bottom() - 34.0);
+                draw_circle_lines(c.x, c.y, 24.0, 4.0, rgb(200, 60, 60));
+                icon_check(c, 12.0, rgb(200, 60, 60));
+            }
+            if ui::clicked(inp, r) {
+                ctx.audio.play(Sfx::Click);
+                v.card = if v.card == Some(k) { None } else { Some(k) };
+            }
+        } else {
+            text_c(f, "?", r.center().x, r.center().y, 60.0, alpha(u.ink, 0.25));
+        }
+    }
+    if let Some(k) = v.card {
+        let (name, sentence) = card_text(ctx, k);
+        let card = Rect::new(50.0, 980.0, V_W - 100.0, 260.0);
+        rrect(card.x, card.y, card.w, card.h, 26.0, u.panel);
+        draw_rectangle_lines(card.x + 4.0, card.y + 4.0, card.w - 8.0, card.h - 8.0, 3.0, u.accent);
+        text_c(f, name, V_W * 0.5, card.y + 40.0, 32.0, u.accent);
+        text_wrap_c(f, &sentence, V_W * 0.5, card.y + 72.0, 24.0, card.w - 50.0, u.ink);
+    }
+}
+
+fn tab_necklaces(ctx: &mut Ctx, u: &Universe) {
+    let f = &ctx.fonts.main;
+    let today = crate::platform::today();
+    let res: Vec<(u32, u8, bool)> = ctx.save.daily.iter().map(|r| (r.day, r.medal, r.late())).collect();
+    let (y0, m0, _) = daily::ymd(daily::DAY0);
+    let (y1, m1, _) = daily::ymd(today.max(daily::DAY0));
+    let mut months = Vec::new();
+    let (mut y, mut m) = (y1, m1);
+    // Du mois en cours vers le passé.
+    while (y, m) >= (y0, m0) && months.len() < 5 {
+        months.push((y, m));
+        if m == 1 {
+            y -= 1;
+            m = 12;
+        } else {
+            m -= 1;
+        }
+    }
+    for (j, &(y, m)) in months.iter().enumerate() {
+        let neck = daily::necklace(y, m, &res, today);
+        let top = 230.0 + j as f32 * 200.0;
+        let full = daily::pearls(&neck) >= daily::NECKLACE_FULL;
+        text_c(f, &format!("{m:02}/{y} · {}/{}", daily::pearls(&neck), daily::NECKLACE_FULL), V_W * 0.5, top, 28.0, if full { u.accent } else { u.ink });
+        crate::daily_screen::draw_necklace(&neck, vec2(V_W * 0.5, top + 40.0), 290.0, u.ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La sauvegarde, la Vitrine et la patine rangent les univers dans le même ordre.
+    #[test]
+    fn universe_order() {
+        assert_eq!(progress::UNIVERSES.len(), UNIVERSES.len());
+        for (k, id) in progress::UNIVERSES.iter().enumerate() {
+            assert_eq!(UNIVERSES[k].id, *id);
+            assert_eq!(univers::by_id(id), k);
+            // Chaque déblocage de patine de cet univers figure dans son tiroir de la Vitrine.
+            for pid in progress::patina_earned(id, 1000) {
+                assert!(universe_items(k).contains(&pid), "{pid}");
+            }
+        }
+    }
+
+    #[test]
+    fn ids_parse() {
+        assert_eq!(parse("uni:flotte"), Some(Item::Uni(2)));
+        assert_eq!(parse("piece:pre:porcepic"), Some(Item::Piece(0, 4)));
+        assert_eq!(parse("piece:pre:aviateur"), Some(Item::Piece(0, 5)));
+        assert_eq!(parse("saison:jardin:2"), Some(Item::Season(3, 2)));
+        assert_eq!(parse("fx:kintsugi"), Some(Item::Fx(Victory::Kintsugi)));
+        assert_eq!(parse("fx:etincelles"), Some(Item::Sparkles));
+        assert_eq!(parse("cadre:laiton"), Some(Item::Frame(Frame::Brass)));
+        assert_eq!(parse("chrono:fantome"), Some(Item::Chrono(1)));
+        assert_eq!(parse("insigne:11"), Some(Item::Badge(11)));
+        assert_eq!(parse("cle:lanternes"), None);
+        assert_eq!(parse("piece:faience:lustre"), None);
+        // Chaque borne du Sentier et chaque récompense du Chrono est un objet connu.
+        for (_, id) in progress::SENTIER {
+            assert!(parse(id).is_some(), "{id}");
+        }
+        for (_, id) in progress::CHRONO_REWARDS {
+            assert!(parse(id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn one_per_category() {
+        assert_eq!(category("piece:pre:1"), category("piece:pre:porcepic"));
+        assert_ne!(category("piece:pre:1"), category("piece:geo:1"));
+        assert_eq!(category("chrono:sablier"), category("chrono:dore"));
+        assert_ne!(category("fx:kintsugi"), category("fx:etincelles"));
+        assert_eq!(category("uni:pre"), None);
+    }
+}

@@ -43,6 +43,18 @@
             } catch (e) { }
             return copy();
         };
+        // Un texte à coller (le code de secours) : la boîte de saisie du navigateur. Rend sa longueur (0 :
+        // rien), le texte se lit ensuite avec regions_storage_take.
+        importObject.env.regions_prompt = function (mp, ml) {
+            var v = null;
+            try { v = window.prompt(str(mp, ml), ""); } catch (e) { v = null; }
+            if (v === null || v === "") { pending = null; return 0; }
+            return give(v);
+        };
+        // Le navigateur demande-t-il moins d'animations ?
+        importObject.env.regions_reduced_motion = function () {
+            try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0; } catch (e) { return 0; }
+        };
         // Jours depuis 1970 en heure locale, et décalage horaire (minutes).
         importObject.env.regions_tz_offset_min = function () {
             return -new Date().getTimezoneOffset();

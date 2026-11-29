@@ -92,8 +92,53 @@ pub fn share(text: &str) -> Shared {
     }
 }
 
+/// Un texte à coller (le code de secours) : sur le web, la boîte de saisie du navigateur (avec `message`) ;
+/// sur Android et l'ordinateur, le presse-papiers.
+pub fn paste_text(message: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let n = unsafe { regions_prompt(message.as_ptr(), message.len() as u32) };
+        if n == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; n as usize];
+        unsafe { regions_storage_take(buf.as_mut_ptr(), n) };
+        String::from_utf8(buf).ok()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = message;
+        crate::android::clipboard_text()
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    {
+        let _ = message;
+        macroquad::miniquad::window::clipboard_get()
+    }
+}
+
+/// Le système demande-t-il moins d'animations (`prefers-reduced-motion` sur le web, échelle des animations
+/// à 0 sur Android) ? Lu une fois, au premier lancement.
+pub fn prefers_reduced_motion() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        unsafe { regions_reduced_motion() != 0 }
+    }
+    #[cfg(target_os = "android")]
+    {
+        crate::android::animations_off().unwrap_or(false)
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    {
+        false
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 extern "C" {
+    fn regions_reduced_motion() -> u32;
     fn regions_share(ptr: *const u8, len: u32) -> u32;
     fn regions_tz_offset_min() -> i32;
+    fn regions_prompt(ptr: *const u8, len: u32) -> u32;
+    fn regions_storage_take(dst: *mut u8, len: u32);
 }

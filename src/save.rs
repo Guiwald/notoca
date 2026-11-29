@@ -74,6 +74,10 @@ pub struct SaveData {
     /// Code de langue choisi, vide tant que le joueur n'a pas choisi.
     pub lang: String,
     pub sound: bool,
+    /// Volumes des effets et de la mélodie, en crans baissés : 0 plein (la valeur d'une sauvegarde qui n'a pas
+    /// ces champs), 3 coupé.
+    pub fx_down: u8,
+    pub melody_down: u8,
     /// Croix automatiques (désactivées par défaut).
     pub auto_cross: bool,
     /// Chrono affiché pendant la partie.
@@ -134,6 +138,76 @@ pub struct SaveData {
     pub chrono: Vec<ChronoRecord>,
     /// Le Fantôme du Chrono masqué.
     pub hide_ghost: bool,
+    /// La patine (verdict §4.4) : grilles gagnées dans chaque univers (ordre de `progress::UNIVERSES`), et
+    /// le jour de la première.
+    pub patina: Vec<u32>,
+    pub patina_since: Vec<u32>,
+    /// Le Carnet (§4.7) : par carte, les grilles qui l'exigeaient résolues sans indice ; et les cartes
+    /// ouvertes (un bit par carte).
+    pub carnet: Vec<u32>,
+    pub carnet_open: u32,
+    /// Grilles de campagne gagnées au moins une fois sans erreur ni indice (`difficulté × 10 000 + grille`),
+    /// pour l'insigne « 50 sans faute ».
+    pub flawless: Vec<u32>,
+    /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
+    pub vitrine_seen: u32,
+    /// La réserve libre (après la dernière grille de chaque campagne) : grilles déjà gagnées, par difficulté,
+    /// et la grille en cours.
+    pub reserve_won: Vec<u32>,
+    /// Les grilles en cours de la réserve libre, une par difficulté (`Resume::level` : [`reserve_key`]).
+    pub reserve_open: Vec<Resume>,
+    /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
+    /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
+    pub speed: bool,
+    pub reduce_motion: bool,
+    pub motion_asked: bool,
+    pub quick_replay: bool,
+    pub left_handed: bool,
+    pub pair_dots: bool,
+}
+
+/// Chaque `:` du JSON est suivi d'une valeur (nanoserde 0.2 panique sur `{"x":}` dans un champ inconnu, et
+/// le jeu s'arrête alors net : un code de secours fabriqué ne doit pas pouvoir le faire tomber).
+fn json_values_complete(text: &str) -> bool {
+    let mut in_str = false;
+    let mut esc = false;
+    let mut after_colon = false;
+    for c in text.chars() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if after_colon && !c.is_whitespace() {
+            if matches!(c, ',' | '}' | ']' | ':') {
+                return false;
+            }
+            after_colon = false;
+        }
+        match c {
+            '"' => in_str = true,
+            ':' => after_colon = true,
+            _ => {}
+        }
+    }
+    !in_str && !after_colon
+}
+
+/// La clé d'une grille de la réserve libre dans les reprises : difficulté × 100 000 + rang.
+const RESERVE_KEY: u32 = 100_000;
+
+pub fn reserve_key(skill: Skill, k: u32) -> u32 {
+    skill.index() as u32 * RESERVE_KEY + k
+}
+
+/// La grille en cours de la réserve d'une difficulté : son rang.
+pub fn reserve_rank(key: u32) -> u32 {
+    key % RESERVE_KEY
 }
 
 impl Default for SaveData {
@@ -141,6 +215,8 @@ impl Default for SaveData {
         SaveData {
             lang: String::new(),
             sound: true,
+            fx_down: 0,
+            melody_down: 0,
             auto_cross: false,
             show_timer: true,
             pattern_level: 0,
@@ -170,6 +246,20 @@ impl Default for SaveData {
             luc_won_tries: Vec::new(),
             chrono: Vec::new(),
             hide_ghost: false,
+            patina: Vec::new(),
+            patina_since: Vec::new(),
+            carnet: Vec::new(),
+            carnet_open: 0,
+            flawless: Vec::new(),
+            vitrine_seen: 0,
+            reserve_won: Vec::new(),
+            reserve_open: Vec::new(),
+            speed: false,
+            reduce_motion: false,
+            motion_asked: false,
+            quick_replay: false,
+            left_handed: false,
+            pair_dots: false,
         }
     }
 }
@@ -201,8 +291,21 @@ impl SaveData {
         s
     }
 
+    /// La sauvegarde en texte (pour le code de secours).
+    pub fn to_json(&self) -> String {
+        self.serialize_json()
+    }
+
+    /// Remet d'aplomb une sauvegarde venue d'ailleurs (un code de secours).
+    pub fn upgrade_public(&mut self) {
+        self.upgrade();
+    }
+
     /// Lit une sauvegarde (sans la remettre d'aplomb).
     pub fn parse(text: &str) -> Option<SaveData> {
+        if !json_values_complete(text) {
+            return None;
+        }
         SaveData::deserialize_json(text).ok()
     }
 
@@ -299,6 +402,18 @@ impl SaveData {
         gained
     }
 
+    /// Note une grille de campagne gagnée sans erreur ni indice.
+    pub fn mark_flawless(&mut self, skill: Skill, i: usize) {
+        let key = skill.index() as u32 * 10_000 + i as u32;
+        if !self.flawless.contains(&key) {
+            self.flawless.push(key);
+        }
+    }
+
+    pub fn is_flawless(&self, skill: Skill, i: usize) -> bool {
+        self.flawless.contains(&(skill.index() as u32 * 10_000 + i as u32))
+    }
+
     /// Les `count` premières grilles d'une campagne sont toutes finies.
     pub fn first_done(&self, skill: Skill, count: usize) -> bool {
         (0..count).all(|i| self.level_stars(skill, i) > 0)
@@ -335,6 +450,7 @@ impl SaveData {
             2 => self.gate_current.as_ref(),
             3 => self.daily_open.iter().find(|r| r.level == level),
             5 => self.luc_current.as_ref(),
+            6 => self.reserve_open.iter().find(|r| r.level == level),
             _ => None,
         }
     }
@@ -350,8 +466,23 @@ impl SaveData {
                 self.daily_open.extend(r);
             }
             5 => self.luc_current = r,
+            6 => {
+                // Une seule grille en cours par difficulté de la réserve.
+                let skill = level / RESERVE_KEY;
+                self.reserve_open.retain(|x| x.level / RESERVE_KEY != skill);
+                self.reserve_open.extend(r);
+            }
             _ => {}
         }
+    }
+
+    /// La campagne est finie jusqu'à sa dernière grille : la réserve libre s'ouvre.
+    pub fn reserve_open(&self, skill: Skill) -> bool {
+        self.level_stars(skill, skill.levels() - 1) > 0
+    }
+
+    pub fn reserve_count(&self, skill: Skill) -> u32 {
+        self.reserve_won.get(skill.index()).copied().unwrap_or(0)
     }
 
     /// Le résultat du défi du jour `day`, s'il est fini.
@@ -447,6 +578,48 @@ mod tests {
         V011.replace(r#""stars":[[3,2,3],[1],[],[],[]]"#, &format!(r#""stars":[[3,2,3],[1],[{}],[2,1],[]]"#, hard.join(",")))
             .replace(r#""skill":0"#, r#""skill":3"#)
             .replace(r#""campaign_ver":[2,2,2,1,1]"#, r#""campaign_ver":[2,2,2,1,1]"#)
+    }
+
+    /// Le code de secours rend la même progression (et l'insigne « sans faute » s'y retrouve).
+    #[test]
+    fn backup_code_round_trip() {
+        let mut s = SaveData::default();
+        s.campaign_won(Skill::Hard, 3, 3, 50, true);
+        s.mark_flawless(Skill::Hard, 3);
+        s.speed = true;
+        let code = regions::backup::to_code(&s.to_json());
+        let back = SaveData::parse(&regions::backup::from_code(&code).unwrap()).unwrap();
+        assert!(back.is_flawless(Skill::Hard, 3));
+        assert!(!back.is_flawless(Skill::Hard, 4));
+        assert_eq!(back.level_stars(Skill::Hard, 3), 3);
+        assert!(back.speed);
+    }
+
+    /// Un champ disparu (ici la reprise unique de la réserve d'une version d'essai) n'empêche pas de lire.
+    #[test]
+    fn unknown_fields_are_skipped() {
+        for extra in [r#""reserve_current":null"#, r#""vol_fx":3"#, r#""zz":{"a":[1,2],"b":"c"}"#, r#""zz":[]"#, r#""zz":true"#] {
+            let text = format!(r#"{{"lang":"fr",{extra},"tips":["tuto_done"]}}"#);
+            let s = SaveData::parse(&text);
+            assert!(s.is_some(), "{text}");
+            assert!(s.unwrap().tip_seen("tuto_done"), "{text}");
+        }
+    }
+
+    /// Un JSON trafiqué est refusé sans faire tomber le jeu.
+    #[test]
+    fn crafted_json_is_refused() {
+        assert!(SaveData::parse(r#"{"zz":}"#).is_none());
+        assert!(SaveData::parse(r#"{"zz":,"lang":"fr"}"#).is_none());
+        assert!(SaveData::parse(r#"{"lang":"a:}\"b"}"#).is_some());
+        assert!(SaveData::parse(r#"{"lang":"fr","stars":[[1,2]]}"#).is_some());
+    }
+
+    /// Une sauvegarde d'avant les volumes séparés garde le son au plein.
+    #[test]
+    fn old_saves_keep_full_volume() {
+        let s = SaveData::parse(r#"{"lang":"fr","sound":true}"#).unwrap();
+        assert_eq!((s.fx_down, s.melody_down), (0, 0));
     }
 
     #[test]

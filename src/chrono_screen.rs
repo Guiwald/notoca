@@ -91,6 +91,8 @@ pub struct Run {
     pace: Vec<f32>,
     pieces_before: u32,
     pub over: Option<RunEnd>,
+    /// Un déblocage à présenter sur la carte de fin : (id, heure d'ouverture, avance, son parti).
+    ceremony: Option<(String, f32, f32, bool)>,
     auto: bool,
     t: f32,
 }
@@ -120,7 +122,7 @@ impl Run {
         let grids = chrono::run_grids(reserve, tier, n);
         let budget = chrono::budget(tier, &grids);
         let play = Box::new(Play::new(grids[0].clone(), PlayKind::Chrono(tier, 0), ctx));
-        Run { tier, budget, left: budget as f32, play, grids, idx: 0, paid: 0, between: None, pace: Vec::new(), pieces_before: 0, over: None, auto: ctx.save.auto_cross, t: 0.0 }
+        Run { tier, budget, left: budget as f32, play, grids, idx: 0, paid: 0, between: None, pace: Vec::new(), pieces_before: 0, over: None, ceremony: None, auto: ctx.save.auto_cross, t: 0.0 }
     }
 
     /// Le rythme du record (temps de la manche à chaque pièce), selon le réglage des croix automatiques.
@@ -173,10 +175,16 @@ impl Run {
             self.pace.push(self.budget as f32 - self.left);
         }
         match action {
-            PlayAction::Home | PlayAction::Menu | PlayAction::Book => return RunAction::Ladder,
+            PlayAction::Home | PlayAction::Menu | PlayAction::Book => {
+                // Les grilles déjà finies de la manche ont nourri la patine et le Carnet : on le garde.
+                crate::collection::grant(ctx);
+                ctx.save.store();
+                return RunAction::Ladder;
+            }
             PlayAction::Replay => return RunAction::Again,
             PlayAction::Next => {
-                // Grille finie.
+                // Grille finie : la patine et le Carnet la comptent.
+                crate::collection::on_grid_won(ctx, &self.grids[self.idx], self.play.board.hints, true);
                 self.pieces_before += self.play.board.solution.count_ones();
                 if self.idx + 1 < self.grids.len() {
                     self.between = Some(0.0);
@@ -190,6 +198,10 @@ impl Run {
         if self.over.is_none() && self.left <= 0.0 && !self.play.board.won() {
             self.left = 0.0;
             self.over = Some(RunEnd::TimeUp);
+            // Les grilles déjà finies de la manche ont nourri la patine et le Carnet : on le garde.
+            crate::collection::grant(ctx);
+            ctx.save.store();
+            self.ceremony = crate::collection::next_ceremony(ctx).map(|id| (id, self.t + 1.2, 0.0, false));
             ctx.audio.play(Sfx::Lose);
         }
         // Sous 15 s, un pouls grave discret, une fois par seconde.
@@ -224,9 +236,11 @@ impl Run {
             }
         }
         ctx.save.solved_total += self.grids.len() as u32;
+        crate::collection::grant(ctx);
         ctx.save.store();
         ctx.audio.play(Sfx::Win);
         self.over = Some(RunEnd::Won { medal, record });
+        self.ceremony = crate::collection::next_ceremony(ctx).map(|id| (id, self.t + 1.2, 0.0, false));
     }
 
     fn hud(&self, ctx: &Ctx) -> ChronoHud {
@@ -279,6 +293,34 @@ impl Run {
         }
         let again = Rect::new(card.x + 50.0, card.bottom() - 220.0, card.w - 100.0, 96.0);
         let back = Rect::new(card.x + 50.0, card.bottom() - 112.0, card.w - 100.0, 84.0);
+        // Un déblocage gagné pendant la manche : sa cérémonie passe avant les boutons.
+        if let Some((id, at, skip, sounded)) = &mut self.ceremony {
+            let age = self.t - *at + *skip;
+            ui::text_button(&Input { released: false, ..*inp }, ctx, again, tr(ctx.lang, T::Replay), u.accent, u.on_accent);
+            ui::text_button(&Input { released: false, ..*inp }, ctx, back, tr(ctx.lang, T::Chrono), shade(u.panel, 0.94), u.ink);
+            if age < 0.0 {
+                return RunAction::None;
+            }
+            if !*sounded {
+                *sounded = true;
+                ctx.audio.play(Sfx::Unlock);
+            }
+            crate::collection::draw_ceremony(ctx, &u, id, age, view);
+            match crate::collection::ceremony_input(inp, age, crate::collection::ceremony_rects()) {
+                crate::collection::CeremonyAction::None => {}
+                crate::collection::CeremonyAction::Skip => *skip += (1.5 - age).max(0.0),
+                crate::collection::CeremonyAction::Close { equip } => {
+                    ctx.audio.play(Sfx::Click);
+                    let id = id.clone();
+                    crate::collection::ceremony_seen(ctx, &id);
+                    if equip {
+                        crate::collection::equip(ctx, &id);
+                    }
+                    self.ceremony = None;
+                }
+            }
+            return RunAction::None;
+        }
         if ui::text_button(inp, ctx, again, tr(ctx.lang, T::Replay), u.accent, u.on_accent) {
             ctx.audio.play(Sfx::Click);
             return RunAction::Again;

@@ -339,6 +339,25 @@ pub fn load(skill: Skill) -> Vec<Level> {
     Vec::<Level>::deserialize_json(text).unwrap_or_default()
 }
 
+/// La réserve libre de chaque difficulté (verdict §8.1, §7.3), après la dernière grille de la campagne :
+/// une liste par difficulté (`examples/genreserve.rs`). Elle ne donne pas d'étoiles, mais nourrit la
+/// patine et les insignes.
+pub fn load_reserve() -> Vec<Vec<Level>> {
+    Vec::<Vec<Level>>::deserialize_json(include_str!("../assets/reserve.json")).unwrap_or_default()
+}
+
+/// La grille n° `k` (0 = la première jouée) de la réserve libre d'une difficulté : la liste, puis la même
+/// avec une symétrie, et ainsi de suite (sans fin).
+pub fn reserve_level(reserve: &[Vec<Level>], skill: Skill, k: u32) -> Option<Level> {
+    let list = reserve.get(skill.index())?;
+    if list.is_empty() {
+        return None;
+    }
+    let i = k as usize % list.len();
+    let sym = ((k as usize / list.len()) % 8) as u8;
+    Some(Level { p: crate::daily::symmetry(&list[i].p, sym), ..list[i].clone() })
+}
+
 /// La Porte de Lucifer : sa réserve de grilles (verdict §4.2), générée par `examples/genlucifer.rs`.
 pub fn load_gate() -> Vec<Level> {
     Vec::<Level>::deserialize_json(include_str!("../assets/porte.json")).unwrap_or_default()
@@ -353,6 +372,26 @@ pub fn load_trial() -> Vec<Level> {
 mod tests {
     use super::*;
     use crate::gen;
+
+    /// La réserve libre : cinq listes de 60 grilles valides, au profil du dernier chapitre ; au-delà, les
+    /// mêmes, retournées.
+    #[test]
+    fn free_reserve_is_sound() {
+        let r = load_reserve();
+        assert_eq!(r.len(), 5);
+        for (s, list) in r.iter().enumerate() {
+            assert_eq!(list.len(), 60, "réserve {s}");
+            for l in list {
+                assert!(gen::check(&l.p));
+            }
+        }
+        assert!(r[0].iter().all(|l| l.p.n == 7) && r[2].iter().all(|l| l.p.n == 10));
+        assert!(r[4].iter().all(|l| l.hardest() == Tech::Contradiction));
+        let a = reserve_level(&r, Skill::Hard, 3).unwrap();
+        let b = reserve_level(&r, Skill::Hard, 63).unwrap();
+        assert_eq!(a.score, b.score);
+        assert_ne!(a.p, b.p);
+    }
 
     /// La Porte : 5 grilles 11×11 à une pièce, une Impasse au moins.
     #[test]
@@ -468,6 +507,18 @@ mod tests {
                 assert_eq!(fnv(text.as_bytes()), hash, "{skill:?} a changé sans nouvelle version ({:#x})", fnv(text.as_bytes()));
             }
         }
+    }
+
+    /// La réserve libre publiée ne change pas non plus en douce : une partie en cours y est notée par son
+    /// rang, et au-delà de la liste les grilles reviennent retournées (`k % longueur`). L'allonger changerait
+    /// les grilles des rangs suivants : il faudrait alors une version, comme pour les campagnes.
+    #[test]
+    fn free_reserve_is_pinned() {
+        fn fnv(b: &[u8]) -> u64 {
+            b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+        }
+        let text = include_str!("../assets/reserve.json");
+        assert_eq!(fnv(text.as_bytes()), 0x4bf07aa87a5ba728, "la réserve a changé ({:#x})", fnv(text.as_bytes()));
     }
 
     #[test]

@@ -43,11 +43,14 @@ pub struct Audio {
     /// Tics du glissé, de plus en plus aigus (7 crans).
     ticks: Vec<Sound>,
     pub enabled: bool,
+    /// Les volumes séparés (verdict §9.6), de 0 à 1 : les effets (et les tics), la mélodie (les notes).
+    pub fx: f32,
+    pub melody: f32,
 }
 
 impl Audio {
     pub fn silent() -> Audio {
-        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), enabled: false }
+        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), enabled: false, fx: 1.0, melody: 1.0 }
     }
 
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
@@ -88,7 +91,14 @@ impl Audio {
                 ticks.push(snd);
             }
         }
-        Audio { sounds, scales, ticks, enabled: true }
+        Audio { sounds, scales, ticks, enabled: true, fx: 1.0, melody: 1.0 }
+    }
+
+    /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
+    pub fn configure(&mut self, on: bool, fx_down: u8, melody_down: u8) {
+        self.enabled = on;
+        self.fx = (3 - fx_down.min(3)) as f32 / 3.0;
+        self.melody = (3 - melody_down.min(3)) as f32 / 3.0;
     }
 
     pub fn play(&self, kind: Sfx) {
@@ -96,29 +106,29 @@ impl Audio {
     }
 
     pub fn play_vol(&self, kind: Sfx, volume: f32) {
-        if !self.enabled {
+        if !self.enabled || self.fx <= 0.0 {
             return;
         }
         if let Some((_, s)) = self.sounds.iter().find(|(k, _)| *k == kind) {
-            play_sound(s, PlaySoundParams { looped: false, volume });
+            play_sound(s, PlaySoundParams { looped: false, volume: volume * self.fx });
         }
     }
 
     /// Tic du glissé : `step` monte d'un cran par case (7 crans au plus).
     pub fn tick(&self, step: usize) {
-        if self.enabled && !self.ticks.is_empty() {
-            play_sound(&self.ticks[step.min(self.ticks.len() - 1)], PlaySoundParams { looped: false, volume: 0.6 });
+        if self.enabled && self.fx > 0.0 && !self.ticks.is_empty() {
+            play_sound(&self.ticks[step.min(self.ticks.len() - 1)], PlaySoundParams { looped: false, volume: 0.6 * self.fx });
         }
     }
 
     /// La note de la ligne `degree` (chaque ligne a sa note), dans le timbre de l'univers `u`.
     pub fn place(&self, u: usize, degree: usize) {
-        if !self.enabled {
+        if !self.enabled || self.melody <= 0.0 {
             return;
         }
         if let Some(scale) = self.scales.get(u).or(self.scales.first()) {
             if !scale.is_empty() {
-                play_sound(&scale[degree.min(scale.len() - 1)], PlaySoundParams { looped: false, volume: 0.7 });
+                play_sound(&scale[degree.min(scale.len() - 1)], PlaySoundParams { looped: false, volume: 0.7 * self.melody });
             }
         }
     }

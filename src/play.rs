@@ -28,6 +28,8 @@ pub enum PlayKind {
     Daily(u32),
     /// Chrono : le palier et la grille de la manche.
     Chrono(usize, usize),
+    /// La réserve libre d'une difficulté : la grille n° k (sans fin, après la dernière de la campagne).
+    Reserve(Skill, u32),
 }
 
 impl PlayKind {
@@ -40,6 +42,7 @@ impl PlayKind {
             PlayKind::Gate(_) => 2,
             PlayKind::Daily(_) => 3,
             PlayKind::Chrono(..) => 4,
+            PlayKind::Reserve(..) => 6,
         }
     }
 
@@ -52,6 +55,7 @@ impl PlayKind {
             PlayKind::Trial(i) => Some((1, Skill::Hard, i)),
             PlayKind::Gate(i) => Some((2, Skill::Expert, i)),
             PlayKind::Daily(d) => Some((3, Skill::Easy, d as usize)),
+            PlayKind::Reserve(s, k) => Some((6, s, crate::save::reserve_key(s, k) as usize)),
             PlayKind::Tutorial(_) | PlayKind::Chrono(..) => None,
         }
     }
@@ -133,6 +137,16 @@ struct Refusal {
     zone: regions::puzzle::Bits,
 }
 
+/// La cérémonie d'un déblocage sur l'écran de fin : elle s'ouvre quand la carte de fin devient active, au
+/// plus tôt à `at` ; `skip` avance son horloge (un toucher l'écourte) ; `sounded` : le son est parti.
+#[derive(Clone)]
+struct Ceremony {
+    id: String,
+    at: f32,
+    skip: f32,
+    sounded: bool,
+}
+
 pub struct Play {
     pub kind: PlayKind,
     pub level: Level,
@@ -198,7 +212,32 @@ pub struct Play {
     auto_used: bool,
     /// Défi du jour : dernier enregistrement du temps (le chrono ne recule jamais).
     saved_at: f32,
+    /// Ce que le joueur a équipé : l'effet de victoire, le cadre, les étincelles de pose, la comète du
+    /// Chrono et son cadran (0 horloge, 1 sablier, 2 doré).
+    victory: crate::effects::Victory,
+    frame: crate::effects::Frame,
+    sparkles: bool,
+    comet: bool,
+    dial: u8,
+    /// La traînée du doigt (comète du Chrono) : positions et instants.
+    trail: Vec<(Vec2, f32)>,
+    /// Un déblocage à présenter sur l'écran de fin, et l'instant où sa cérémonie commence.
+    ceremony: Option<Ceremony>,
+    /// Étoiles de la carte de fin déjà sonnées (chacune sonne quand elle apparaît).
+    stars_rung: u8,
+    /// Réglages : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par ligne ».
+    speed: bool,
+    calm: bool,
+    quick_replay: bool,
+    left_handed: bool,
+    pair_dots: bool,
+    /// Les marques après chaque geste (le rejeu accéléré), et l'instant où le rejeu a commencé.
+    history: Vec<(regions::puzzle::Bits, regions::puzzle::Bits)>,
+    replay: Option<f32>,
 }
+
+/// La durée du rejeu accéléré.
+const REPLAY_SECS: f32 = 3.0;
 
 /// Identifiant du conseil « leçon vue » d'une variante.
 fn lesson_tip(variant: u8) -> &'static str {
@@ -224,7 +263,7 @@ pub fn fmt_time(secs: u32) -> String {
 impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
         let (skill, tutorial) = match kind {
-            PlayKind::Campaign(s, _) => (s, false),
+            PlayKind::Campaign(s, _) | PlayKind::Reserve(s, _) => (s, false),
             PlayKind::Tutorial(_) => (Skill::Easy, true),
             PlayKind::Trial(_) | PlayKind::Daily(_) => (Skill::Hard, false),
             PlayKind::Gate(_) => (Skill::Expert, false),
@@ -234,7 +273,7 @@ impl Play {
         let trial = matches!(kind, PlayKind::Trial(_) | PlayKind::Gate(_));
         let gate = matches!(kind, PlayKind::Gate(_));
         let chrono = matches!(kind, PlayKind::Chrono(..));
-        let campaign = matches!(kind, PlayKind::Campaign(..));
+        let campaign = matches!(kind, PlayKind::Campaign(..) | PlayKind::Reserve(..));
         let variant = variant_of(&level.p);
         let mut look = crate::current_look(ctx);
         if level.p.knight && look.piece == univers::Piece::Hedgehog {
@@ -289,6 +328,27 @@ impl Play {
             try_counted: !lucifer,
             auto_used: auto && !tutorial,
             saved_at: 0.0,
+            victory: crate::collection::victory(ctx),
+            frame: crate::collection::frame(ctx),
+            sparkles: crate::collection::equipped(ctx, "fx:etincelles"),
+            comet: chrono && crate::collection::equipped(ctx, "chrono:comete"),
+            dial: if crate::collection::equipped(ctx, "chrono:dore") {
+                2
+            } else if crate::collection::equipped(ctx, "chrono:sablier") {
+                1
+            } else {
+                0
+            },
+            trail: Vec::new(),
+            ceremony: None,
+            stars_rung: 0,
+            speed: ctx.save.speed,
+            calm: ctx.save.reduce_motion,
+            quick_replay: ctx.save.quick_replay && !tutorial && !chrono,
+            left_handed: ctx.save.left_handed,
+            pair_dots: ctx.save.pair_dots,
+            history: vec![(0, 0)],
+            replay: None,
         };
         play.restore(ctx);
         play
@@ -357,6 +417,9 @@ impl Play {
                 // Facile, l'indice se propose de lui-même.
                 if conflict.is_none() && self.hints_free {
                     if let Some(h) = self.board.take_hint() {
+                        if let Hint::Step(st) = &h {
+                            crate::collection::on_hint(ctx, st.tech);
+                        }
                         self.hint = Some((h, self.t));
                         self.hint_stage = 1;
                         return;
@@ -487,6 +550,9 @@ impl Play {
     }
 
     fn burst(&mut self, i: usize, count: usize, ctx: &Ctx) {
+        if self.calm {
+            return;
+        }
         let c = self.cell_center(i);
         let u = &univers::UNIVERSES[ctx.universe];
         for k in 0..count {
@@ -526,9 +592,19 @@ impl Play {
             if let Some((m, _, l)) = self.kind.resume_key() {
                 ctx.save.set_resume(m, l as u32, None);
             }
+            // Une grille déjà gagnée ne compte qu'une fois au Carnet.
+            let first = match self.kind {
+                PlayKind::Campaign(skill, i) => ctx.save.level_stars(skill, i) == 0,
+                PlayKind::Daily(day) => ctx.save.day_result(day).is_none(),
+                PlayKind::Reserve(s, k) => k as u32 >= ctx.save.reserve_won.get(s.index()).copied().unwrap_or(0),
+                _ => true,
+            };
             match self.kind {
                 PlayKind::Campaign(skill, i) => {
                     ctx.save.campaign_won(skill, i, stars, secs, errors == 0);
+                    if self.board.errors == 0 && self.board.hints == 0 {
+                        ctx.save.mark_flawless(skill, i);
+                    }
                 }
                 PlayKind::Tutorial(_) => ctx.save.mark_tip("tuto_done"),
                 PlayKind::Trial(_) => {
@@ -556,13 +632,39 @@ impl Play {
                     });
                 }
                 PlayKind::Chrono(..) => {}
+                PlayKind::Reserve(s, k) => {
+                    // La réserve libre : pas d'étoiles, mais la patine et les insignes.
+                    if ctx.save.reserve_won.len() < Skill::COUNT {
+                        ctx.save.reserve_won.resize(Skill::COUNT, 0);
+                    }
+                    let won = &mut ctx.save.reserve_won[s.index()];
+                    *won = (*won).max(k + 1);
+                    ctx.save.solved_total += 1;
+                    if errors == 0 {
+                        ctx.save.perfect_total += 1;
+                    }
+                }
+            }
+            if self.quick_replay {
+                self.replay = Some(self.t);
             }
             if let PlayKind::Campaign(Skill::Lucifer, i) = self.kind {
                 ctx.save.lucifer_won(i, crate::platform::today());
             }
+            if !matches!(self.kind, PlayKind::Tutorial(_)) {
+                // La patine, le Carnet, puis ce qui est mérité ; une seule cérémonie par écran de fin, après
+                // les étoiles (l'aube de Lucifer d'abord).
+                crate::collection::on_grid_won(ctx, &self.level, self.board.hints, first);
+                crate::collection::grant(ctx);
+                let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
+                self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
+            }
             ctx.save.store();
             let u = &univers::UNIVERSES[ctx.universe];
-            if u.piece == univers::Piece::Hedgehog {
+            let own_effect = self.victory != crate::effects::Victory::Default && !self.lucifer;
+            if own_effect || self.calm {
+                // L'effet de victoire équipé remplace les feuilles et les confettis.
+            } else if u.piece == univers::Piece::Hedgehog {
                 // Douze feuilles qui tourbillonnent au-dessus du plateau.
                 let r = board_rect();
                 for k in 0..12 {
@@ -595,9 +697,6 @@ impl Play {
                 ctx.save.set_resume(m, l as u32, None);
             }
             ctx.save.store();
-        }
-        for k in 0..stars {
-            self.sched.push((self.t + 1.7 + k as f32 * 0.3, Ev::Fx(Sfx::Star)));
         }
         self.outcome = Some(Outcome { won, stars, secs, errors, record, under, t: self.t });
     }
@@ -714,9 +813,24 @@ impl Play {
                 // à montrer tant que la grille n'a pas changé.
                 self.hint_stage = (self.hint_stage + 1).min(3);
             } else if let Some(h) = self.board.take_hint() {
+                if let Hint::Step(st) = &h {
+                    crate::collection::on_hint(ctx, st.tech);
+                }
                 self.hint = Some((h, self.t));
                 self.hint_stage = 1;
             }
+        }
+        // Chrono : la comète suit le doigt pendant qu'on glisse.
+        if self.comet {
+            // Un nouveau toucher commence une nouvelle traînée (pas de trait entre deux touchers).
+            if inp.pressed {
+                self.trail.clear();
+            }
+            if inp.down && self.cell_at(inp.pos).is_some() {
+                self.trail.push((inp.pos, self.t));
+            }
+            let now = self.t;
+            self.trail.retain(|(_, t)| now - *t < crate::effects::COMET_SECS);
         }
 
         // Gestes sur le plateau.
@@ -783,6 +897,9 @@ impl Play {
             }
             self.try_counted = true;
         }
+        if changed {
+            self.history.push((self.board.stars, self.board.crosses));
+        }
         if inp.released && changed {
             self.persist(ctx);
             self.saved_at = self.t;
@@ -820,19 +937,97 @@ impl Play {
         PlayAction::None
     }
 
+    /// L'âge de la cérémonie en cours (négatif tant qu'elle attend) : elle s'ouvre quand la carte de fin
+    /// devient active (après le rejeu accéléré), au plus tôt à son heure.
+    fn ceremony_age(&self) -> Option<f32> {
+        let c = self.ceremony.as_ref()?;
+        let o = self.outcome.as_ref()?;
+        let start = c.at.max(o.t + self.outcome_delay(true));
+        Some(self.t - start + c.skip)
+    }
+
     /// Délai avant que la carte de fin réponde (l'aube de Lucifer est plus longue).
     fn outcome_delay(&self, won: bool) -> f32 {
-        match (won, self.lucifer) {
-            (true, true) => 2.8,
-            (true, false) => 1.0,
-            _ => 0.6,
+        if self.speed {
+            return 0.05 + self.extra_delay(won);
         }
+        self.extra_delay(won)
+            + match (won, self.lucifer) {
+                (true, true) => 2.8,
+                (true, false) => 1.0,
+                _ => 0.6,
+            }
+    }
+
+    /// Le rejeu accéléré retarde la carte de fin (un toucher le passe).
+    fn extra_delay(&self, won: bool) -> f32 {
+        match (won, self.replay, &self.outcome) {
+            (true, Some(r), Some(o)) => (r - o.t + REPLAY_SECS).max(0.0),
+            (true, Some(_), None) => REPLAY_SECS,
+            _ => 0.0,
+        }
+    }
+
+    /// Les pièces et les croix à montrer : pendant le rejeu, l'état de la partie à cet instant.
+    fn shown_marks(&self) -> (regions::puzzle::Bits, regions::puzzle::Bits) {
+        if let (Some(r), Some(o)) = (self.replay, &self.outcome) {
+            let k = (self.t - r) / REPLAY_SECS;
+            if o.won && (0.0..1.0).contains(&k) && self.history.len() > 1 {
+                let i = ((k * self.history.len() as f32) as usize).min(self.history.len() - 1);
+                return self.history[i];
+            }
+        }
+        (self.board.stars, self.board.crosses)
+    }
+
+    /// L'heure où la première étoile de la carte de fin apparaît (après le rejeu accéléré).
+    fn stars_start(&self, o: &Outcome) -> f32 {
+        o.t + self.extra_delay(true) + if self.speed { 0.1 } else { 1.7 }
     }
 
     fn update_outcome(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let o = self.outcome.as_ref().unwrap();
         let won = o.won;
-        if self.t - o.t < self.outcome_delay(won) {
+        let o_t = o.t;
+        // Chaque étoile sonne quand elle apparaît.
+        if won && !self.lucifer {
+            let start = self.stars_start(o);
+            while self.stars_rung < o.stars && self.t >= start + self.stars_rung as f32 * 0.3 {
+                self.stars_rung += 1;
+                ctx.audio.play(Sfx::Star);
+            }
+        }
+        if self.t - o_t < self.outcome_delay(won) {
+            // Un toucher passe le rejeu accéléré.
+            if self.replay.is_some() && inp.released && self.t - o_t > 0.3 {
+                self.replay = Some(o_t - REPLAY_SECS);
+            }
+            return PlayAction::None;
+        }
+        if let Some(age) = self.ceremony_age() {
+            // La cérémonie d'un déblocage : un toucher l'écourte, puis « Essayer » ou « ✓ ». Tant qu'elle
+            // attend ou se montre, la carte de fin ne répond pas (elle ne peut pas être passée sans être vue).
+            if age < 0.0 {
+                return PlayAction::None;
+            }
+            let c = self.ceremony.as_mut().unwrap();
+            if !c.sounded {
+                c.sounded = true;
+                ctx.audio.play(Sfx::Unlock);
+            }
+            match crate::collection::ceremony_input(inp, age, crate::collection::ceremony_rects()) {
+                crate::collection::CeremonyAction::None => {}
+                crate::collection::CeremonyAction::Skip => c.skip += (1.5 - age).max(0.0),
+                crate::collection::CeremonyAction::Close { equip } => {
+                    ctx.audio.play(Sfx::Click);
+                    let id = c.id.clone();
+                    crate::collection::ceremony_seen(ctx, &id);
+                    if equip {
+                        crate::collection::equip(ctx, &id);
+                    }
+                    self.ceremony = None;
+                }
+            }
             return PlayAction::None;
         }
         let (a, b, c) = outcome_rects();
@@ -871,7 +1066,11 @@ impl Play {
         let y = board_rect().bottom() + 40.0;
         let w = 156.0;
         let gap = (V_W - 48.0 - 4.0 * w) / 3.0;
-        [0, 1, 2, 3].map(|k| Rect::new(24.0 + k as f32 * (w + gap), y, w, 96.0))
+        // Gaucher : Annuler et Refaire passent à droite, toujours dans cet ordre.
+        [0, 1, 2, 3].map(|k| {
+            let slot = if self.left_handed { [2, 3, 0, 1][k] } else { k };
+            Rect::new(24.0 + slot as f32 * (w + gap), y, w, 96.0)
+        })
     }
 
     // -------------------------------------------------------------------------------------------
@@ -891,6 +1090,27 @@ impl Play {
         self.draw_board(ctx, u);
         if self.lucifer {
             self.draw_flames_halo(view);
+        }
+        // Les étincelles de pose, l'effet de victoire et la comète équipés (pas en animations réduites).
+        if self.sparkles && !self.calm {
+            let s = board_rect().w / self.board.n() as f32;
+            for i in cells(self.board.stars) {
+                let age = self.t - self.placed_at[i];
+                if self.placed_at[i] >= 0.0 && age < crate::effects::SPARKLES_SECS {
+                    crate::effects::draw_sparkles(self.cell_center(i), s, age);
+                }
+            }
+        }
+        if let Some(o) = &self.outcome {
+            if o.won && !self.lucifer && !self.calm && self.victory != crate::effects::Victory::Default {
+                let stars: Vec<usize> = cells(self.board.stars).collect();
+                crate::effects::draw_victory(self.victory, board_rect(), self.board.n(), &self.board.g.region_of, &stars, self.t - o.t);
+            }
+        }
+        if self.comet && !self.calm && !self.trail.is_empty() {
+            let pts: Vec<Vec2> = self.trail.iter().map(|p| p.0).collect();
+            let times: Vec<f32> = self.trail.iter().map(|p| p.1).collect();
+            crate::effects::draw_comet(&pts, self.t, &times);
         }
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             self.draw_tools(ctx, u, inp);
@@ -926,6 +1146,11 @@ impl Play {
         }
         if let Some(o) = &self.outcome {
             self.draw_outcome(ctx, u, inp, view, o);
+            if let (Some(c), Some(age)) = (&self.ceremony, self.ceremony_age()) {
+                if age >= 0.0 {
+                    crate::collection::draw_ceremony(ctx, u, &c.id, age, view);
+                }
+            }
         }
     }
 
@@ -938,6 +1163,7 @@ impl Play {
             PlayKind::Gate(_) => tr(ctx.lang, T::Gate).to_string(),
             PlayKind::Daily(day) => format!("{} · #{}", tr(ctx.lang, T::Daily), regions::daily::number(day)),
             PlayKind::Chrono(tier, _) => format!("{} · {}", tr(ctx.lang, T::Chrono), tier + 1),
+            PlayKind::Reserve(skill, k) => format!("{} · +{}", tr(ctx.lang, crate::skill_name(skill)), k + 1),
             PlayKind::Tutorial(step) => {
                 // Tutoriel : sept points, celui de l'écran en cours plus gros.
                 for k in 0..7u8 {
@@ -1000,7 +1226,11 @@ impl Play {
         let g = &self.board.g;
         // Cadre et ombre.
         rrect(r.x - 10.0 + 4.0, r.y - 10.0 + 10.0, r.w + 20.0, r.h + 20.0, 22.0, Color::new(0.0, 0.0, 0.1, 0.16));
-        rrect(r.x - 10.0, r.y - 10.0, r.w + 20.0, r.h + 20.0, 22.0, u.border);
+        if self.frame == crate::effects::Frame::Plain {
+            rrect(r.x - 10.0, r.y - 10.0, r.w + 20.0, r.h + 20.0, 22.0, u.border);
+        } else {
+            crate::effects::draw_frame(self.frame, r, u.border, self.t);
+        }
         // La variante, gravée sur le cadre : « ×2 » ou le cavalier piquant.
         let variant = variant_of(&self.level.p);
         if variant != 0 {
@@ -1164,7 +1394,8 @@ impl Play {
                 }
             }
         }
-        // Croix et pièces.
+        // Croix et pièces (pendant le rejeu accéléré, celles de l'instant rejoué).
+        let (shown_stars, shown_crosses) = self.shown_marks();
         for i in 0..n * n {
             let c = self.cell_center(i);
             let mut fx = univers::PieceFx::default();
@@ -1177,9 +1408,9 @@ impl Play {
                     fx.lift = 0.06 * (age / 0.45 * std::f32::consts::PI).sin();
                 }
             }
-            if self.board.is_star(i) {
+            if shown_stars & bit(i) != 0 {
                 // Victoire : les pièces sautent en vague, de gauche à droite, à 60 ms d'écart.
-                if let Some(o) = &self.outcome {
+                if let Some(o) = self.outcome.as_ref().filter(|_| !self.calm) {
                     if o.won {
                         let d = self.t - o.t - (i % n) as f32 * 0.06;
                         if (0.0..0.35).contains(&d) {
@@ -1200,8 +1431,23 @@ impl Play {
                 } else {
                     univers::draw_cross(u, c, s, false, true);
                 }
-            } else if self.board.is_cross(i) {
+            } else if shown_crosses & bit(i) != 0 {
                 univers::draw_cross(u, c, s, self.board.auto & bit(i) != 0, false);
+            }
+        }
+        // Repères de « Deux par ligne » : deux points au bout de chaque ligne et de chaque colonne, qui
+        // s'éteignent à mesure qu'on pose.
+        if self.pair_dots && g.k == 2 {
+            for k in 0..n {
+                let row_left = 2 - (g.rows[k] & self.board.stars).count_ones().min(2);
+                let col_left = 2 - (g.cols[k] & self.board.stars).count_ones().min(2);
+                let ry = r.y + (k as f32 + 0.5) * s;
+                let cx = r.x + (k as f32 + 0.5) * s;
+                for j in 0..2u32 {
+                    let off = (j as f32 - 0.5) * 9.0;
+                    draw_circle(r.right() + 5.0, ry + off, 3.0, if j < row_left { WHITE } else { alpha(WHITE, 0.15) });
+                    draw_circle(cx + off, r.bottom() + 5.0, 3.0, if j < col_left { WHITE } else { alpha(WHITE, 0.15) });
+                }
             }
         }
         // Brouillon : les pions fantômes, à moitié effacés, avec leur halo (jamais vérifiés).
@@ -1639,7 +1885,16 @@ impl Play {
         let low = h.left < 15.0;
         let pulse = 0.5 + 0.5 * (self.t * 5.0).sin();
         let warm = Color::new(1.0, 0.68, 0.18, 1.0);
-        icon_clock(vec2(60.0, 132.0), 20.0, if low { warm } else { u.ink });
+        let gold = rgb(214, 160, 30);
+        let dial_col = if low { warm } else if self.dial == 2 { gold } else { u.ink };
+        if self.dial == 1 {
+            // Le cadran « sablier ».
+            let c = vec2(60.0, 132.0);
+            draw_triangle(c + vec2(-13.0, -18.0), c + vec2(13.0, -18.0), c, dial_col);
+            draw_triangle(c + vec2(-13.0, 18.0), c + vec2(13.0, 18.0), c, dial_col);
+        } else {
+            icon_clock(vec2(60.0, 132.0), 20.0, dial_col);
+        }
         draw_text_left(f, &fmt_time(h.left.max(0.0).ceil() as u32), 92.0, 132.0, 38.0, if low { warm } else { u.ink });
         draw_text_right(f, &format!("{} / {}", h.grid + 1, h.grids), V_W - 40.0, 132.0, 34.0, alpha(u.ink, 0.7));
         let bar = Rect::new(40.0, 164.0, V_W - 80.0, 14.0);
@@ -1663,11 +1918,16 @@ impl Play {
 
     fn draw_outcome(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect, o: &Outcome) {
         let f = &ctx.fonts.main;
-        let delay = match (o.won, self.lucifer) {
-            (true, true) => 2.6,
-            (true, false) => 1.3,
-            _ => 0.3,
-        };
+        let delay = self.extra_delay(o.won)
+            + if self.speed {
+                0.0
+            } else {
+                match (o.won, self.lucifer) {
+                    (true, true) => 2.6,
+                    (true, false) => 1.3,
+                    _ => 0.3,
+                }
+            };
         let k = ((self.t - o.t - delay) / 0.5).clamp(0.0, 1.0);
         if k <= 0.0 {
             return;
@@ -1694,7 +1954,7 @@ impl Play {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
             // Trois étoiles qui apparaissent l'une après l'autre.
             for s in 0..3 {
-                let ts = ((self.t - o.t - 1.7 - s as f32 * 0.3) / 0.35).clamp(0.0, 1.0);
+                let ts = ((self.t - self.stars_start(o) - s as f32 * 0.3) / 0.35).clamp(0.0, 1.0);
                 let c = vec2(cx + (s as f32 - 1.0) * 130.0, card.y + 200.0 - if s == 1 { 18.0 } else { 0.0 });
                 icon_star(c, 52.0, rgb(230, 230, 236));
                 if (s as u8) < o.stars && ts > 0.0 {

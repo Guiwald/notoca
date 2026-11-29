@@ -17,6 +17,21 @@ mod imp {
 
     /// Une chaîne Java, construite en UTF-16 : `NewStringUTF` attend de l'UTF-8 « modifié », où les
     /// émojis du message partagé (hors du plan de base) seraient refusés.
+    /// Une chaîne Java lue en UTF-16 (pas en « UTF-8 modifié » : un émoji y serait coupé en deux et ferait
+    /// planter la conversion). Au-delà d'un million de caractères, on refuse.
+    unsafe fn rust_str(env: *mut ndk_sys::JNIEnv, s: ndk_sys::jstring) -> Option<String> {
+        let n = (**env).GetStringLength.unwrap()(env, s);
+        if clear_exception(env) || !(0..1_000_000).contains(&n) {
+            return None;
+        }
+        let mut buf = vec![0u16; n as usize];
+        (**env).GetStringRegion.unwrap()(env, s, 0, n, buf.as_mut_ptr());
+        if clear_exception(env) {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf))
+    }
+
     unsafe fn jstr(env: *mut ndk_sys::JNIEnv, s: &str) -> ndk_sys::jstring {
         let utf16: Vec<u16> = s.replace('\0', "").encode_utf16().collect();
         (**env).NewString.unwrap()(env, utf16.as_ptr() as _, utf16.len() as _)
@@ -79,8 +94,82 @@ mod imp {
             if tag.is_null() || clear_exception(env) {
                 return None;
             }
-            Some(ndk_utils::get_utf_str!(env, tag))
+            rust_str(env, tag)
         }
+    }
+
+    /// Le texte du presse-papiers (le code de secours copié depuis WhatsApp…).
+    pub fn clipboard_text() -> Option<String> {
+        unsafe {
+            let env = attach_jni_env();
+            if (**env).PushLocalFrame.unwrap()(env, 32) != 0 {
+                clear_exception(env);
+                return None;
+            }
+            let r = clipboard_in_frame(env);
+            (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
+            r
+        }
+    }
+
+    unsafe fn clipboard_in_frame(env: *mut ndk_sys::JNIEnv) -> Option<String> {
+        let name = jstr(env, "clipboard");
+        let cm = ndk_utils::call_object_method!(env, ACTIVITY, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", name);
+        if cm.is_null() || clear_exception(env) {
+            return None;
+        }
+        let clip = ndk_utils::call_object_method!(env, cm, "getPrimaryClip", "()Landroid/content/ClipData;");
+        if clip.is_null() || clear_exception(env) {
+            return None;
+        }
+        let item = ndk_utils::call_object_method!(env, clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", 0i32);
+        if item.is_null() || clear_exception(env) {
+            return None;
+        }
+        let cs = ndk_utils::call_object_method!(env, item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", ACTIVITY);
+        if cs.is_null() || clear_exception(env) {
+            return None;
+        }
+        let s = ndk_utils::call_object_method!(env, cs, "toString", "()Ljava/lang/String;");
+        if s.is_null() || clear_exception(env) {
+            return None;
+        }
+        rust_str(env, s)
+    }
+
+    /// Les animations sont-elles coupées dans les réglages d'Android (échelle de durée des animations à 0) ?
+    pub fn animations_off() -> Option<bool> {
+        unsafe {
+            let env = attach_jni_env();
+            if (**env).PushLocalFrame.unwrap()(env, 16) != 0 {
+                clear_exception(env);
+                return None;
+            }
+            let r = animations_in_frame(env);
+            (**env).PopLocalFrame.unwrap()(env, std::ptr::null_mut());
+            r
+        }
+    }
+
+    unsafe fn animations_in_frame(env: *mut ndk_sys::JNIEnv) -> Option<bool> {
+        let resolver = ndk_utils::call_object_method!(env, ACTIVITY, "getContentResolver", "()Landroid/content/ContentResolver;");
+        if resolver.is_null() || clear_exception(env) {
+            return None;
+        }
+        let cls = (**env).FindClass.unwrap()(env, b"android/provider/Settings$Global\0".as_ptr() as _);
+        if cls.is_null() || clear_exception(env) {
+            return None;
+        }
+        let m = (**env).GetStaticMethodID.unwrap()(env, cls, b"getFloat\0".as_ptr() as _, b"(Landroid/content/ContentResolver;Ljava/lang/String;F)F\0".as_ptr() as _);
+        if m.is_null() || clear_exception(env) {
+            return None;
+        }
+        let key = jstr(env, "animator_duration_scale");
+        let v = (**env).CallStaticFloatMethod.unwrap()(env, cls, m, resolver, key, 1.0f64);
+        if clear_exception(env) {
+            return None;
+        }
+        Some(v == 0.0)
     }
 
     /// Ouvre la fenêtre de partage d'Android avec ce texte. Rend faux en cas d'échec.
@@ -143,10 +232,18 @@ mod imp {
         false
     }
 
+    pub fn clipboard_text() -> Option<String> {
+        None
+    }
+
+    pub fn animations_off() -> Option<bool> {
+        None
+    }
+
     pub fn tz_offset_min() -> Option<i32> {
         None
     }
 }
 
 #[allow(unused_imports)]
-pub use imp::{locale, share, tz_offset_min};
+pub use imp::{animations_off, clipboard_text, locale, share, tz_offset_min};

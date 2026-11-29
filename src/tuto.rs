@@ -16,7 +16,6 @@ use crate::gfx::*;
 use crate::play::{Play, PlayAction, PlayKind};
 use crate::sfx::Sfx;
 use crate::ui::{self, Input};
-use crate::univers;
 use crate::Ctx;
 
 pub const STEPS: u8 = 7;

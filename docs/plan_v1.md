@@ -127,8 +127,30 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   le Chrono qui ne compte plus le temps d'une grille finie, aube dorée figée à la victoire et tentative comptée
   au premier geste, outils inactifs dans le tutoriel, fuseau horaire lu une fois par minute avec des cadres de
   références JNI, « Continuer » sur l'accueil du défi).
+- **v0.4.0** (29/11/2026) : la collection (`collection.rs` : patine, Carnet, insignes, Sentier, Vitrine,
+  cérémonie des déblocages), les effets équipables (`effects.rs` : cadres, effets de victoire, étincelles,
+  comète), la réserve libre de chaque difficulté (`assets/reserve.json`, 5 × 60 grilles, épinglée), les réglages
+  de la v1 (Mode vitesse, Animations réduites lues dans le système au premier lancement, rejeu accéléré, gaucher,
+  repères « Deux par ligne ») et le code de secours (`backup.rs` : `NOTOCA1-…`, compressé, somme de contrôle).
+  Relue deux fois par des sous-agents ; corrigé après la première relecture : une cérémonie n'est marquée vue
+  qu'une fois fermée, et la carte de fin attend qu'elle soit passée ; le son du déblocage part une fois ;
+  l'insigne « 50 sans faute » compte les grilles gagnées sans erreur ni indice (`flawless`) ; les récompenses
+  d'un univers encore fermé attendent sous cadenas ; le Carnet ne compte qu'une fois chaque grille ; la fin
+  d'une manche du Chrono présente ses déblocages ; les Animations réduites coupent aussi les effets équipés.
+  Corrigé après la deuxième relecture : le collage sur Android lit le presse-papiers en UTF-16 (un émoji y
+  faisait planter le jeu) ; « Rejouer » dans la réserve rejoue la même grille, et chaque difficulté de la
+  réserve garde sa propre grille en cours ; les étoiles de la carte de fin sonnent quand elles apparaissent
+  (rejeu accéléré, Mode vitesse) ; un glissé ou un geste sous l'en-tête ne bascule plus un réglage ; un code
+  fabriqué (`{"x":}`) ne fait plus tomber le jeu ; l'alphabet du code n'a plus `_` ni `.` (mise en forme de
+  WhatsApp et de Telegram) ; quitter une manche du Chrono garde la patine et le Carnet ; gaucher : Annuler
+  reste à gauche de Refaire. Ajouté : les volumes séparés des effets et de la mélodie (§9.6, trois crans).
+  Vérifié sur l'émulateur : défilement des réglages, envoi du code (feuille de partage), copie, collage,
+  confirmation et restauration, volumes, langue du système lue en UTF-16. Sur le web : la cérémonie (toucher ignoré pendant l'attente, `seen` écrit à la
+  fermeture, patine, Carnet, `flawless`).
 - **Pas vérifié** : le partage sur le web (feuille de partage et repli presse-papiers, surtout sur iPhone), les
-  sons des nouveaux timbres (Atelier, Flotte, Jardin), WhatsApp en vrai.
+  sons des nouveaux timbres (Atelier, Flotte, Jardin), WhatsApp en vrai, le code de secours sur le web
+  (`window.prompt`) et sur iPhone, le collage d'un texte avec émoji sur Android (le chemin UTF-16 est vérifié
+  avec un code normal et la langue du système), les effets sur les univers sombres et les grandes grilles.
 
 ### Écrans ajoutés (un module par écran, `main.rs` et `play.rs` ne font que les brancher)
 
@@ -147,6 +169,21 @@ Pousser sur `main` publie aussi le web : pour essayer une version avant sa sorti
 `cargo install --locked --git https://github.com/not-fl3/cargo-quad-apk --rev d411c8fe… cargo-quad-apk`,
 puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme installée, `ANDROID_HOME` et
 `NDK_HOME` vers ce miroir, et `cargo quad-apk build --release --nosign` sur une copie de travail.
+
+## Liste « zéro fuite » (verdict §9.10), à repasser avant chaque version
+
+- Aucune barre de progression par région, aucune couleur qui change selon les régions trouvées (les éclairs
+  de pose suivent la pièce posée, jamais la solution).
+- Le message partagé ne contient ni couleur de région ni position (tests `share_matches_the_verdict` et
+  `share_details`) : seulement le numéro, la taille, la variante, le temps, la médaille, les compteurs, une
+  case par pièce dans l'ordre de pose, la série.
+- Le Brouillon n'est jamais vérifié : ses pions ne passent jamais par `Board` (ni erreur, ni croix
+  automatique, ni indice).
+- Les croix automatiques ne partent que d'une pièce juste posée, jamais d'un pion fantôme.
+- Aucune animation n'« attend » une case : rien ne s'allume sur une case de la solution avant qu'on l'ait
+  trouvée (les cases de cavalier s'allument autour d'une pièce posée, l'indice ne montre que sa déduction).
+- Le Rideau du défi : la grille n'est jamais visible chrono arrêté (pause, arrière-plan) ; au Chrono, la pause
+  cache la grille.
 
 ## Règles de travail
 
@@ -169,3 +206,15 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - pour tester une langue : `adb shell cmd locale set-app-locales fr.guiwald.regions --locales fr-FR`, après
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
+
+## Où reprendre (29/11/2026, 23 h)
+
+- **v0.4.0** : voir « Versions publiées ». Après la publication : vérifier l'APK de la Release et le web,
+  envoyer le compte rendu.
+- **v1.0** : repasser la liste « zéro fuite », une relecture finale de tout le diff depuis la v0.1.1, le tag
+  `v1.0.0`, la Release, le web, l'état de la session.
+- **Œufs de Pâques** (demande de Guillaume du 29/11/2026) : la recherche est faite, les propositions sont dans
+  `docs/idees/oeufs_de_paques.md`. Lot 1, une v1.1 « Calendrier vivant » à sortir avant le 20/12/2026 (le
+  24/12 est le défi #25) : `calendrier.rs`, le réglage, les moments rares, le logo qui ne se touche pas, Nadal,
+  Inocentada, les douze raisins, la fève et la Befana, les numéros brodés. Cinq questions attendent Guillaume
+  (§5 du document), dont les dates personnelles : aucune dans le code public.

@@ -52,7 +52,7 @@ pub const SENTIER: [(u32, &str); 12] = [
     (340, "cadre:laiton"),
     (420, "fx:pluie"),
     (510, "cadre:neon"),
-    (600, "insigne:ciel"),
+    (600, "insigne:0"),
 ];
 
 /// La prochaine borne du Sentier : (étoiles, déblocage), ou rien si tout est franchi.

@@ -2,7 +2,9 @@
 
 mod android;
 mod chrono_screen;
+mod collection;
 mod daily_screen;
+mod effects;
 mod gfx;
 mod i18n;
 mod lucifer;
@@ -41,6 +43,8 @@ pub struct Ctx {
     pub daily: Vec<Level>,
     /// Les réserves du Chrono, une par palier.
     pub chrono: Vec<Vec<Level>>,
+    /// La réserve libre de chaque difficulté.
+    pub reserve: Vec<Vec<Level>>,
     /// Univers choisi (indice dans `univers::UNIVERSES`).
     pub universe: usize,
     /// Message court affiché en bas de l'écran, et son âge (secondes).
@@ -49,7 +53,12 @@ pub struct Ctx {
 
 /// L'habillage en cours : l'univers choisi, avec sa variante de pièce et sa saison équipées.
 pub fn current_look(ctx: &Ctx) -> univers::Universe {
-    let u = univers::UNIVERSES[ctx.universe.min(univers::UNIVERSES.len() - 1)];
+    current_look_of(ctx, ctx.universe)
+}
+
+/// L'univers `k`, habillé de sa variante de pièce et de sa saison équipées.
+pub fn current_look_of(ctx: &Ctx, k: usize) -> univers::Universe {
+    let u = univers::UNIVERSES[k.min(univers::UNIVERSES.len() - 1)];
     let id = u.id;
     let mut variant = 0u8;
     let mut season = 0u8;
@@ -90,10 +99,12 @@ const LUCIFER_READY: bool = true;
 enum Screen {
     Home,
     Levels { skill: Skill, page: usize },
-    Settings,
+    Settings { scroll: f32, moved: f32, pending: Option<String> },
     Langs,
     Credits,
-    Universes,
+    /// La Vitrine (la collection) et le Sentier.
+    Vitrine(collection::Vitrine),
+    Sentier,
     /// L'Épreuve d'entrée d'Expert : la carte qui la présente.
     Trial,
     /// La Porte de Lucifer : la carte qui la présente.
@@ -158,6 +169,16 @@ fn start_gate(ctx: &mut Ctx) -> Option<Screen> {
     Some(Screen::Play(Box::new(Play::new(ctx.gate[i].clone(), PlayKind::Gate(i), ctx))))
 }
 
+/// La prochaine grille de la réserve libre d'une difficulté (la grille en cours s'il y en a une).
+fn start_reserve(ctx: &mut Ctx, skill: Skill) -> Option<Screen> {
+    let k = match ctx.save.reserve_open.iter().find(|r| r.mode == 6 && r.skill as usize == skill.index()) {
+        Some(r) => save::reserve_rank(r.level),
+        None => ctx.save.reserve_count(skill),
+    };
+    let level = campaign::reserve_level(&ctx.reserve, skill, k)?;
+    Some(Screen::Play(Box::new(Play::new(level, PlayKind::Reserve(skill, k), ctx))))
+}
+
 /// Le défi du jour `day` (aujourd'hui, ou un jour de l'archive).
 fn start_daily(ctx: &mut Ctx, day: u32) -> Option<Screen> {
     if day > platform::today() {
@@ -201,13 +222,26 @@ async fn main() {
     let mut audio_ready = false;
     rand::srand((get_time() * 1000.0) as u64);
     // v0.1 : seul le Pré est ouvert.
-    let universe = if univers::by_id(&save.universe) == 0 { 0 } else { 0 };
+    let universe = 0;
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
     let trial = campaign::load_trial();
     let gate = campaign::load_gate();
     let daily = regions::daily::load();
     let chrono = regions::chrono::load();
-    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, universe, toast: None };
+    let reserve = campaign::load_reserve();
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, reserve, universe, toast: None };
+    // Ce que le joueur a mérité (Atelier dès le début, les clés des autres univers…), et son univers.
+    collection::grant(&mut ctx);
+    let k = univers::by_id(&ctx.save.universe);
+    if ctx.save.owns(&format!("uni:{}", univers::UNIVERSES[k].id)) {
+        ctx.universe = k;
+    }
+    // La préférence du système pour les animations, lue une seule fois : ensuite, c'est le réglage du jeu.
+    if !ctx.save.motion_asked {
+        ctx.save.motion_asked = true;
+        ctx.save.reduce_motion = platform::prefers_reduced_motion();
+        ctx.save.store();
+    }
     // Premier lancement : le tutoriel.
     let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
     let mut press_pos = Vec2::ZERO;
@@ -217,7 +251,7 @@ async fn main() {
     loop {
         if !audio_ready && loader.is_done() {
             if let Some(mut a) = loader.retrieve() {
-                a.enabled = ctx.save.sound;
+                a.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
                 ctx.audio = a;
             }
             audio_ready = true;
@@ -230,7 +264,8 @@ async fn main() {
             press_pos = mouse;
         }
         let down = is_mouse_button_down(MouseButton::Left);
-        let mut scroll = mouse_wheel().1 * 0.5;
+        // Défilement : positif quand le contenu doit monter (doigt qui glisse vers le haut, molette vers le bas).
+        let mut scroll = -mouse_wheel().1 * 0.5;
         if down {
             if let Some(y) = last_mouse_y {
                 scroll += y - mouse.y;
@@ -252,6 +287,7 @@ async fn main() {
                     PlayAction::Home => match p.kind {
                         PlayKind::Campaign(s, i) => Some(Screen::Levels { skill: s, page: i / 25 }),
                         PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Reserve(s, _) => Some(Screen::Levels { skill: s, page: (s.levels() - 1) / 25 }),
                         PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
                     PlayAction::Menu => Some(Screen::Home),
@@ -273,10 +309,16 @@ async fn main() {
                             start_gate(&mut ctx)
                         }
                         PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Reserve(s, k) => {
+                            // Rejouer la même grille de la réserve (la reprise est déjà effacée).
+                            ctx.save.set_resume(6, save::reserve_key(s, k), None);
+                            campaign::reserve_level(&ctx.reserve, s, k).map(|l| Screen::Play(Box::new(Play::new(l, PlayKind::Reserve(s, k), &mut ctx))))
+                        }
                         PlayKind::Tutorial(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
                     PlayAction::Next => match p.kind {
                         PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&mut ctx, s, i + 1)),
+                        PlayKind::Campaign(s, _) if ctx.save.reserve_open(s) => start_reserve(&mut ctx, s),
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
                         PlayKind::Trial(_) if ctx.save.skill_open(Skill::Expert) => {
                             ctx.save.skill = Skill::Expert.index() as u8;
@@ -289,6 +331,7 @@ async fn main() {
                             Some(Screen::Levels { skill: Skill::Lucifer, page: 0 })
                         }
                         PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+                        PlayKind::Reserve(s, _) => start_reserve(&mut ctx, s),
                         PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
                     },
                 }
@@ -304,10 +347,23 @@ async fn main() {
             }
             Screen::Home => home(&mut ctx, &inp, view, t, &u),
             Screen::Levels { skill, page } => levels(&mut ctx, &inp, view, t, &u, *skill, page),
-            Screen::Settings => settings(&mut ctx, &inp, view, t, &u),
+            Screen::Settings { scroll, moved, pending } => settings(&mut ctx, &inp, view, t, &u, scroll, moved, pending),
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
-            Screen::Universes => universes(&mut ctx, &inp, view, t, &u),
+            Screen::Vitrine(v) => {
+                if collection::vitrine(&mut ctx, &inp, view, t, &u, v) {
+                    Some(Screen::Home)
+                } else {
+                    None
+                }
+            }
+            Screen::Sentier => {
+                if collection::sentier(&mut ctx, &inp, view, t, &u) {
+                    Some(Screen::Home)
+                } else {
+                    None
+                }
+            }
             Screen::Trial => trial_card(&mut ctx, &inp, view, t, &u),
             Screen::Gate => gate_card(&mut ctx, &inp, view, t, &u),
             Screen::Daily(h) => match daily_screen::hub(&mut ctx, &inp, view, t, &u, h) {
@@ -403,6 +459,11 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     let font = ctx.fonts.main.clone();
     let f = &font;
     title_logo(ctx, u, 400.0, t);
+    // Le prochain but, toujours visible : la fine barre du Sentier.
+    if collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t) {
+        ctx.audio.play(Sfx::Click);
+        return Some(Screen::Sentier);
+    }
     text_wrap_c(f, tr(ctx.lang, T::Tagline), V_W * 0.5, 470.0, 28.0, V_W - 120.0, alpha(u.ink, 0.75));
 
     // Choix de la difficulté : trois au choix, puis Expert et Lucifer à débloquer.
@@ -470,10 +531,15 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     // Jouer : le prochain niveau.
     let play = Rect::new(110.0, 880.0, V_W - 220.0, 120.0);
     let nl = ctx.save.next_level(sk, count);
-    let label = format!("{} · {}", tr(ctx.lang, if done > 0 { T::Continue } else { T::Play }), nl + 1);
+    let free = done >= count && ctx.save.reserve_open(sk);
+    let label = if free {
+        format!("{} · +{}", tr(ctx.lang, T::FreeReserve), ctx.save.reserve_count(sk) + 1)
+    } else {
+        format!("{} · {}", tr(ctx.lang, if done > 0 { T::Continue } else { T::Play }), nl + 1)
+    };
     if ui::text_button(inp, ctx, play, &label, if sk == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent }, if sk == Skill::Lucifer { WHITE } else { u.on_accent }) {
         ctx.audio.play(Sfx::Click);
-        next = Some(start_level(ctx, sk, nl));
+        next = if free { start_reserve(ctx, sk) } else { Some(start_level(ctx, sk, nl)) };
     }
     let bw = (V_W - 48.0 - 2.0 * 14.0) / 3.0;
     let row = [T::Campaign, T::Universes, T::Settings];
@@ -483,9 +549,13 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             ctx.audio.play(Sfx::Click);
             next = Some(match k {
                 0 => Screen::Levels { skill: sk, page: nl / 25 },
-                1 => Screen::Universes,
-                _ => Screen::Settings,
+                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None }),
+                _ => Screen::Settings { scroll: 0.0, moved: 0.0, pending: None },
             });
+        }
+        if k == 1 && collection::vitrine_news(ctx) {
+            // Une nouveauté pas encore vue dans la Vitrine : un point.
+            draw_circle(r.right() - 20.0, r.y + 12.0, 10.0, u.accent);
         }
     }
     // Modes à venir.
@@ -614,11 +684,35 @@ fn choice_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     hit
 }
 
+/// Un volume en trois crans (et coupé), sans mots : trois points, pleins jusqu'au cran choisi. Un toucher
+/// baisse d'un cran, et du silence on revient au plein.
+fn volume_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, level: u8) -> bool {
+    let f = &ctx.fonts.main;
+    let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
+    rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
+    draw_text_left(f, label, r.x + 30.0, r.y + 55.0, fit_size(f, label, 34.0, r.w - 230.0), u.ink);
+    let pill = Rect::new(r.right() - 190.0, r.y + 30.0, 160.0, 50.0);
+    rrect(pill.x, pill.y, pill.w, pill.h, 25.0, if level > 0 { u.accent } else { rgb(200, 202, 212) });
+    for k in 0..3u8 {
+        let c = vec2(pill.center().x + (k as f32 - 1.0) * 36.0, pill.center().y);
+        if k < level {
+            draw_circle(c.x, c.y, 11.0, u.on_accent);
+        } else {
+            draw_circle_lines(c.x, c.y, 10.0, 3.0, if level > 0 { u.on_accent } else { WHITE });
+        }
+    }
+    let hit = ui::clicked(inp, r);
+    if hit {
+        ctx.audio.play(Sfx::Click);
+    }
+    hit
+}
+
 fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, desc: Option<&str>, on: bool) -> bool {
     let f = &ctx.fonts.main;
     let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
     rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
-    draw_text_left(f, label, r.x + 30.0, r.y + if desc.is_some() { 38.0 } else { 55.0 }, 34.0, u.ink);
+    draw_text_left(f, label, r.x + 30.0, r.y + if desc.is_some() { 38.0 } else { 55.0 }, fit_size(f, label, 34.0, r.w - 190.0), u.ink);
     if let Some(d) = desc {
         draw_text_left(f, d, r.x + 30.0, r.y + 80.0, fit_size(f, d, 21.0, r.w - 200.0), alpha(u.ink, 0.6));
     }
@@ -634,69 +728,185 @@ fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     hit
 }
 
-fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
+/// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours. `pending` : un code
+/// collé et valable, qui attend la confirmation avant de remplacer la progression.
+fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, scroll: &mut f32, moved: &mut f32, pending: &mut Option<String>) -> Option<Screen> {
     univers::draw_background(u, view, t);
-    let f = &ctx.fonts.main;
-    if back_button(ctx, inp, u) {
-        return Some(Screen::Home);
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    if let Some(json) = pending.clone() {
+        return backup_confirm(ctx, inp, view, u, &json, pending);
     }
-    text_c(f, tr(ctx.lang, T::Settings), V_W * 0.5, 70.0, 56.0, u.ink);
-    let mut y = 180.0;
-    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Sound), None, ctx.save.sound) {
-        ctx.save.sound = !ctx.save.sound;
-        ctx.audio.enabled = ctx.save.sound;
-        ctx.save.store();
+    *scroll -= inp.scroll;
+    // Un glissé n'est pas un toucher : rien ne bascule si le doigt a bougé (même s'il est revenu à son point
+    // de départ), ni si le geste a commencé ou fini sous l'en-tête.
+    if inp.pressed {
+        *moved = 0.0;
     }
-    y += 130.0;
-    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::AutoCross), Some(tr(ctx.lang, T::AutoCrossDesc)), ctx.save.auto_cross) {
-        ctx.save.auto_cross = !ctx.save.auto_cross;
-        ctx.save.store();
-    }
-    y += 130.0;
-    if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::ShowTimer), None, ctx.save.show_timer) {
-        ctx.save.show_timer = !ctx.save.show_timer;
-        ctx.save.store();
-    }
-    y += 130.0;
-    let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
-    if choice_row(ctx, inp, u, y, tr(ctx.lang, T::Patterns), tr(ctx.lang, T::PatternsDesc), level) {
-        ctx.save.pattern_level = (ctx.save.pattern_level + 1) % 3;
-        ctx.save.store();
-    }
-    if ctx.save.owns("chrono:fantome") {
-        // Le Fantôme du Chrono (gagné au palier 4) : masquable.
-        y += 130.0;
-        if toggle_row(ctx, inp, u, y, tr(ctx.lang, T::Ghost), Some(tr(ctx.lang, T::GhostDesc)), !ctx.save.hide_ghost) {
-            ctx.save.hide_ghost = !ctx.save.hide_ghost;
+    *moved += inp.scroll.abs();
+    let still = *moved < 24.0 && inp.pos.distance(inp.press_pos) < 24.0;
+    let header = inp.pos.y <= 150.0 || inp.press_pos.y <= 150.0;
+    let raw = *inp;
+    let inp = &Input { released: inp.released && still && !header, ..*inp };
+    let mut y = 180.0 + *scroll;
+    let step = 130.0;
+    let toggles: Vec<(T, Option<T>, bool, u8)> = {
+        let s = &ctx.save;
+        let mut v = vec![(T::Sound, None, s.sound, 0)];
+        if s.sound {
+            v.push((T::VolEffects, None, false, 10));
+            v.push((T::VolMelody, None, false, 11));
+        }
+        v.extend([
+            (T::AutoCross, Some(T::AutoCrossDesc), s.auto_cross, 1),
+            (T::ShowTimer, None, s.show_timer, 2),
+        ]);
+        v.push((T::Patterns, Some(T::PatternsDesc), false, 3));
+        if s.owns("chrono:fantome") {
+            v.push((T::Ghost, Some(T::GhostDesc), !s.hide_ghost, 4));
+        }
+        v.extend([
+            (T::SpeedMode, Some(T::SpeedModeDesc), s.speed, 5),
+            (T::ReducedMotion, Some(T::ReducedMotionDesc), s.reduce_motion, 6),
+            (T::QuickReplay, Some(T::QuickReplayDesc), s.quick_replay, 7),
+            (T::LeftHanded, Some(T::LeftHandedDesc), s.left_handed, 8),
+            (T::PairDots, Some(T::PairDotsDesc), s.pair_dots, 9),
+        ]);
+        v
+    };
+    for (label, desc, on, id) in toggles {
+        let hit = if id == 10 || id == 11 {
+            let down = if id == 10 { ctx.save.fx_down } else { ctx.save.melody_down };
+            let level = 3 - down.min(3);
+            volume_row(ctx, inp, u, y, tr(ctx.lang, label), level)
+        } else if id == 3 {
+            let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
+            choice_row(ctx, inp, u, y, tr(ctx.lang, label), tr(ctx.lang, T::PatternsDesc), level)
+        } else {
+            toggle_row(ctx, inp, u, y, tr(ctx.lang, label), desc.map(|d| tr(ctx.lang, d)), on)
+        };
+        if hit && inp.pos.y > 150.0 {
+            let s = &mut ctx.save;
+            match id {
+                0 => {
+                    s.sound = !s.sound;
+                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
+                }
+                10 => {
+                    s.fx_down = (s.fx_down + 1) % 4;
+                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
+                }
+                11 => {
+                    s.melody_down = (s.melody_down + 1) % 4;
+                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
+                }
+                1 => s.auto_cross = !s.auto_cross,
+                2 => s.show_timer = !s.show_timer,
+                3 => s.pattern_level = (s.pattern_level + 1) % 3,
+                4 => s.hide_ghost = !s.hide_ghost,
+                5 => s.speed = !s.speed,
+                6 => s.reduce_motion = !s.reduce_motion,
+                7 => s.quick_replay = !s.quick_replay,
+                8 => s.left_handed = !s.left_handed,
+                _ => s.pair_dots = !s.pair_dots,
+            }
             ctx.save.store();
         }
+        y += step;
     }
-    y += 150.0;
+    y += 20.0;
     let half = (V_W - 100.0) / 2.0;
-    let lr = Rect::new(40.0, y, half, 100.0);
     let mut next = None;
-    if ui::text_button(inp, ctx, lr, &format!("{} : {}", tr(ctx.lang, T::Language), ctx.lang.name()), u.panel, u.ink) {
+    let lr = Rect::new(40.0, y, half, 100.0);
+    if ui::text_button(inp, ctx, lr, &format!("{} : {}", tr(ctx.lang, T::Language), ctx.lang.name()), u.panel, u.ink) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Langs);
     }
     let cr = Rect::new(60.0 + half, y, half, 100.0);
-    if ui::text_button(inp, ctx, cr, tr(ctx.lang, T::Credits), u.panel, u.ink) {
+    if ui::text_button(inp, ctx, cr, tr(ctx.lang, T::Credits), u.panel, u.ink) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Credits);
     }
-    let tr_rect = Rect::new(40.0, y + 124.0, V_W - 80.0, 100.0);
-    if ui::text_button(inp, ctx, tr_rect, tr(ctx.lang, T::Tutorial), u.panel, u.ink) {
+    y += 124.0;
+    let tr_rect = Rect::new(40.0, y, V_W - 80.0, 100.0);
+    if ui::text_button(inp, ctx, tr_rect, tr(ctx.lang, T::Tutorial), u.panel, u.ink) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Tuto(Box::new(tuto::Tuto::new(0, ctx))));
     }
+    // Le code de secours : l'envoyer (feuille de partage), ou en coller un.
+    y += 150.0;
+    draw_text_left(f, tr(ctx.lang, T::Backup), 50.0, y, 34.0, u.ink);
+    let h = text_wrap_c(f, tr(ctx.lang, T::BackupDesc), V_W * 0.5, y + 24.0, 22.0, V_W - 100.0, alpha(u.ink, 0.65));
+    y += 40.0 + h;
+    let sr = Rect::new(40.0, y, half, 100.0);
+    if ui::text_button(inp, ctx, sr, tr(ctx.lang, T::BackupSave), u.accent, u.on_accent) && inp.pos.y > 150.0 {
+        ctx.audio.play(Sfx::Click);
+        let code = regions::backup::to_code(&ctx.save.to_json());
+        daily_screen::share(ctx, &code);
+    }
+    let pr = Rect::new(60.0 + half, y, half, 100.0);
+    if ui::text_button(inp, ctx, pr, tr(ctx.lang, T::BackupLoad), u.panel, u.ink) && inp.pos.y > 150.0 {
+        ctx.audio.play(Sfx::Click);
+        match platform::paste_text(tr(ctx.lang, T::BackupPrompt)) {
+            None => ctx.toast = Some((tr(ctx.lang, T::BackupNone).to_string(), 0.0)),
+            Some(text) => match regions::backup::from_code(&text).filter(|j| save::SaveData::parse(j).is_some()) {
+                Some(json) => *pending = Some(json),
+                None => ctx.toast = Some((tr(ctx.lang, T::BackupBad).to_string(), 0.0)),
+            },
+        }
+    }
+    y += 140.0;
+    // Le défilement s'arrête aux bords de la liste.
+    let content = y - *scroll - 180.0;
+    let room = view.bottom() - 200.0;
+    *scroll = scroll.clamp(-(content - room).max(0.0), 0.0);
+    // L'en-tête reste en place, au-dessus de la liste.
+    draw_rectangle(view.x, view.y, view.w, 150.0 - view.y, u.bg_top);
+    if back_button(ctx, &raw, u) {
+        return Some(Screen::Home);
+    }
+    text_c(f, tr(ctx.lang, T::Settings), V_W * 0.5, 70.0, 56.0, u.ink);
     next
+}
+
+/// Confirmer avant de remplacer la progression par celle d'un code de secours.
+fn backup_confirm(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, json: &str, pending: &mut Option<String>) -> Option<Screen> {
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.5));
+    let card = Rect::new(70.0, 420.0, V_W - 140.0, 420.0);
+    rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
+    text_wrap_c(f, tr(ctx.lang, T::BackupConfirm), V_W * 0.5, card.y + 50.0, 36.0, card.w - 80.0, u.ink);
+    let a = Rect::new(card.x + 40.0, card.bottom() - 140.0, (card.w - 100.0) / 2.0, 100.0);
+    let b = Rect::new(a.right() + 20.0, a.y, a.w, 100.0);
+    if ui::text_button(inp, ctx, a, tr(ctx.lang, T::Replace), u.accent, u.on_accent) {
+        ctx.audio.play(Sfx::Unlock);
+        if let Some(mut s) = save::SaveData::parse(json) {
+            s.upgrade_public();
+            ctx.save = s;
+            ctx.save.store();
+            ctx.audio.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
+            ctx.lang = Lang::from_code(&ctx.save.lang).unwrap_or(ctx.lang);
+            collection::grant(ctx);
+            let k = univers::by_id(&ctx.save.universe);
+            ctx.universe = if ctx.save.owns(&format!("uni:{}", univers::UNIVERSES[k].id)) { k } else { 0 };
+            ctx.toast = Some((tr(ctx.lang, T::BackupDone).to_string(), 0.0));
+        }
+        *pending = None;
+        return Some(Screen::Home);
+    }
+    if ui::text_button(inp, ctx, b, tr(ctx.lang, T::Cancel), shade(u.panel, 0.92), u.ink) {
+        ctx.audio.play(Sfx::Click);
+        *pending = None;
+    }
+    None
 }
 
 fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     univers::draw_background(u, view, t);
     let f = &ctx.fonts.main;
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings);
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
     }
     text_c(f, tr(ctx.lang, T::Language), V_W * 0.5, 70.0, 56.0, u.ink);
     for (k, &l) in Lang::ALL.iter().enumerate() {
@@ -707,7 +917,7 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
             ctx.lang = l;
             ctx.save.lang = l.code().to_string();
             ctx.save.store();
-            return Some(Screen::Settings);
+            return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
         }
     }
     None
@@ -717,7 +927,7 @@ fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe
     univers::draw_background(u, view, t);
     let f = &ctx.fonts.main;
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings);
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
     }
     title_logo(ctx, u, 480.0, t);
     text_wrap_c(f, tr(ctx.lang, T::Dedication), V_W * 0.5, 600.0, 40.0, V_W - 120.0, u.accent);
@@ -726,51 +936,6 @@ fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe
     None
 }
 
-fn universes(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
-    univers::draw_background(u, view, t);
-    let f = &ctx.fonts.main;
-    if back_button(ctx, inp, u) {
-        return Some(Screen::Home);
-    }
-    text_c(f, tr(ctx.lang, T::Universes), V_W * 0.5, 70.0, 56.0, u.ink);
-    for (k, un) in univers::UNIVERSES.iter().enumerate() {
-        let r = Rect::new(40.0, 160.0 + k as f32 * 250.0, V_W - 80.0, 220.0);
-        let sel = k == ctx.universe;
-        let p = ui::pressed_on(inp, r);
-        let off = if p { 4.0 } else { 0.0 };
-        rrect(r.x + 2.0, r.y + 8.0, r.w, r.h, 30.0, Color::new(0.0, 0.0, 0.1, 0.16));
-        rrect(r.x, r.y + off, r.w, r.h, 30.0, un.bg_top);
-        if sel {
-            draw_rectangle_lines(r.x + 4.0, r.y + 4.0 + off, r.w - 8.0, r.h - 8.0, 8.0, un.accent);
-        }
-        // Aperçu : une mini-grille 3×3 et deux pièces.
-        let s = 56.0;
-        let x0 = r.x + 30.0;
-        let y0 = r.y + 26.0 + off;
-        for i in 0..9 {
-            draw_rectangle(x0 + (i % 3) as f32 * s, y0 + (i / 3) as f32 * s, s, s, un.regions[[0, 0, 1, 2, 0, 1, 2, 2, 1][i]]);
-        }
-        draw_rectangle_lines(x0, y0, 3.0 * s, 3.0 * s, 5.0, un.border);
-        univers::draw_piece(un, vec2(x0 + s * 0.5, y0 + s * 0.5), s, 1.0, t);
-        univers::draw_piece(un, vec2(x0 + s * 2.5, y0 + s * 1.5), s, 1.0, t + 1.0);
-        let name = tr(ctx.lang, univers::name(k));
-        draw_text_left(f, name, r.x + 240.0, r.y + 80.0 + off, 46.0, un.ink);
-        let open = k == 0;
-        if !open {
-            // Pas encore prêt : voilé, avec un cadenas et « Bientôt ».
-            rrect(r.x, r.y + off, r.w, r.h, 30.0, Color::new(0.95, 0.94, 0.9, 0.72));
-            icon_lock(vec2(r.right() - 70.0, r.center().y - 14.0 + off), 18.0, u.ink, 6.0);
-            text_c(f, tr(ctx.lang, T::Soon), r.right() - 70.0, r.center().y + 34.0 + off, 26.0, u.ink);
-        }
-        if open && ui::clicked(inp, r) {
-            ctx.audio.play(Sfx::Click);
-            ctx.universe = k;
-            ctx.save.universe = un.id.to_string();
-            ctx.save.store();
-        }
-    }
-    None
-}
 
 /// L'Épreuve d'entrée : ce qu'elle est, et le bouton pour la tenter.
 fn trial_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
