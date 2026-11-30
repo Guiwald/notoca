@@ -45,6 +45,57 @@ pub struct ChronoRecord {
     pub pace_auto: Vec<f32>,
 }
 
+/// Une date à fêter (anniversaire, souvenir…), gardée sur ce seul appareil : un jour, un mois et un
+/// pictogramme, jamais de nom.
+#[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
+#[nserde(default)]
+pub struct DateToCelebrate {
+    pub month: u8,
+    pub day: u8,
+    /// 0 gâteau, 1 cœur, 2 étoile, 3 hérisson.
+    pub icon: u8,
+}
+
+/// La somme de contrôle d'un code cadeau : des poids impairs, donc tout signe changé se voit.
+fn gift_sum(d: [u32; 3]) -> u32 {
+    (d[0] * 7 + d[1] * 13 + d[2] * 19 + 5) % 32
+}
+
+/// Les pictogrammes d'une date à fêter.
+pub const DATE_ICONS: u8 = 4;
+
+impl DateToCelebrate {
+    /// Le code cadeau de la date : « FETE- » et quatre signes (la date, le pictogramme, une somme de
+    /// contrôle), à envoyer en privé.
+    pub fn gift_code(&self) -> String {
+        const A: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let v = ((self.month as u32 - 1) * 31 + (self.day as u32 - 1)) * DATE_ICONS as u32 + self.icon as u32;
+        let d = [v / 1024 % 32, v / 32 % 32, v % 32];
+        format!("FETE-{}{}{}{}", A[d[0] as usize] as char, A[d[1] as usize] as char, A[d[2] as usize] as char, A[gift_sum(d) as usize] as char)
+    }
+
+    /// Relit un code cadeau (espaces, minuscules et texte autour ignorés). Rien si le code est abîmé ou si la
+    /// date n'existe pas.
+    pub fn from_gift(text: &str) -> Option<DateToCelebrate> {
+        const A: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let up: String = text.to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+        let body = &up[up.find("FETE-")? + 5..];
+        let digits: Vec<u32> = body.bytes().take(4).map(|b| A.iter().position(|&c| c == b).map(|p| p as u32)).collect::<Option<_>>()?;
+        if digits.len() != 4 {
+            return None;
+        }
+        let v = digits[0] * 1024 + digits[1] * 32 + digits[2];
+        if gift_sum([digits[0], digits[1], digits[2]]) != digits[3] {
+            return None;
+        }
+        let icon = (v % DATE_ICONS as u32) as u8;
+        let md = v / DATE_ICONS as u32;
+        let (month, day) = (md / 31 + 1, md % 31 + 1);
+        let days_in = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        (month <= 12 && day <= days_in[month as usize - 1]).then_some(DateToCelebrate { month: month as u8, day: day as u8, icon })
+    }
+}
+
 /// Une grille en cours, pour la reprendre si le jeu a été fermé.
 #[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
 #[nserde(default)]
@@ -81,6 +132,8 @@ pub struct SaveData {
     /// Le « Calendrier vivant » coupé (les décors de certains jours, les moments rares). Allumé par défaut :
     /// le champ absent d'une ancienne sauvegarde vaut faux.
     pub calendar_off: bool,
+    /// Les dates à fêter du joueur (huit au plus), sur ce seul appareil.
+    pub dates: Vec<DateToCelebrate>,
     /// Croix automatiques (désactivées par défaut).
     pub auto_cross: bool,
     /// Chrono affiché pendant la partie.
@@ -306,6 +359,7 @@ impl Default for SaveData {
             fx_down: 0,
             melody_down: 0,
             calendar_off: false,
+            dates: Vec::new(),
             auto_cross: false,
             show_timer: true,
             pattern_level: 0,
@@ -749,6 +803,21 @@ mod tests {
         assert_eq!(s.done_count(Skill::Easy), 2);
         assert_eq!(s.next_level(Skill::Easy, 50), 2);
         assert_eq!(s.skill_stars(Skill::Easy), 3);
+    }
+
+    /// Le code cadeau d'une date à fêter fait l'aller-retour, et refuse un code abîmé ou une date impossible.
+    #[test]
+    fn gift_codes() {
+        for (m, d, i) in [(1u8, 1u8, 0u8), (2, 29, 3), (12, 31, 1), (7, 14, 2)] {
+            let x = DateToCelebrate { month: m, day: d, icon: i };
+            let code = x.gift_code();
+            assert_eq!(DateToCelebrate::from_gift(&format!("Pour toi : {} !", code.to_lowercase())), Some(x), "{code}");
+        }
+        let good = DateToCelebrate { month: 3, day: 9, icon: 0 }.gift_code();
+        let mut bad = good.clone().into_bytes();
+        bad[6] = if bad[6] == b'2' { b'3' } else { b'2' };
+        assert_eq!(DateToCelebrate::from_gift(&String::from_utf8(bad).unwrap()), None);
+        assert_eq!(DateToCelebrate::from_gift("bonjour"), None);
     }
 
     /// Un JSON trafiqué est refusé sans faire tomber le jeu.

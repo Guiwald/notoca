@@ -103,6 +103,8 @@ enum Screen {
     Settings { scroll: f32, moved: f32, pending: Option<String> },
     Langs,
     Credits,
+    /// Les dates à fêter du joueur ; `edit` : celle qu'on règle.
+    Dates { edit: Option<usize> },
     /// La Vitrine (la collection) et le Sentier.
     Vitrine(collection::Vitrine),
     Sentier,
@@ -358,6 +360,7 @@ async fn main() {
             Screen::Settings { scroll, moved, pending } => settings(&mut ctx, &inp, view, t, &u, scroll, moved, pending),
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
+            Screen::Dates { edit } => dates(&mut ctx, &inp, view, t, &u, edit),
             Screen::Vitrine(v) => {
                 if collection::vitrine(&mut ctx, &inp, view, t, &u, v) {
                     Some(Screen::Home)
@@ -451,6 +454,23 @@ fn home_fetes(ctx: &Ctx, view: Rect, t: f32) {
     use regions::calendrier::{self as cal, Evenement as E};
     let (day, sec, ev) = live_now(ctx);
     let calm = ctx.save.reduce_motion;
+    // Une date à fêter du joueur (même Calendrier vivant coupé : c'est la sienne) : des confettis qui
+    // tombent, et son pictogramme posé sur la petite grille du logo.
+    let (_, mm, dd) = regions::daily::ymd(day);
+    if let Some(d) = ctx.save.dates.iter().find(|d| (d.month as u32, d.day as u32) == (mm, dd)) {
+        let cols = [rgb(240, 120, 140), rgb(255, 196, 40), rgb(110, 180, 240), rgb(130, 200, 120), rgb(190, 140, 230)];
+        for k in 0..70u32 {
+            let h = (k.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0;
+            let h2 = (k.wrapping_mul(40_503) % 997) as f32 / 997.0;
+            let speed = 40.0 + 50.0 * h2;
+            let y = view.y + ((h * view.h + if calm { 0.0 } else { t * speed }) % (view.h + 40.0)) - 20.0;
+            let x = view.x + h2 * view.w + 12.0 * (t * 1.3 + k as f32).sin();
+            let a = if calm { 0.0 } else { t * 2.0 + k as f32 };
+            let d2 = vec2(a.cos(), a.sin()) * 7.0;
+            draw_line(x - d2.x, y - d2.y, x + d2.x, y + d2.y, 5.0, cols[k as usize % cols.len()]);
+        }
+        draw_date_icon(d.icon, vec2(V_W * 0.5 + 120.0, 400.0 - 250.0 + 6.0), 70.0, &univers::UNIVERSES[0], t);
+    }
     if ev.contains(&E::Nadal) {
         fetes::draw_snow(view, t, calm);
     }
@@ -509,7 +529,8 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) {
     let sol = [1usize, 3, 0, 2];
     for r in 0..4 {
         for c in 0..4 {
-            let reg = [[0, 0, 1, 1], [0, 2, 2, 1], [3, 2, 2, 1], [3, 3, 3, 1]][r][c];
+            // Une vraie grille (une pièce par région, sans contact), à solution unique.
+            let reg = [[0, 0, 1, 1], [0, 2, 2, 1], [3, 2, 2, 1], [3, 3, 2, 1]][r][c];
             draw_rectangle(x0 + c as f32 * s, y0 + r as f32 * s, s, s, u.regions[reg]);
         }
     }
@@ -681,7 +702,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             ctx.audio.play(Sfx::Click);
             next = Some(match k {
                 0 => Screen::Levels { skill: sk, page: nl / 25 },
-                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None }),
+                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None, replay: None }),
                 _ => Screen::Settings { scroll: 0.0, moved: 0.0, pending: None },
             });
         }
@@ -978,6 +999,12 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Tuto(Box::new(tuto::Tuto::new(0, ctx))));
     }
+    y += 124.0;
+    let dr = Rect::new(40.0, y, V_W - 80.0, 100.0);
+    if ui::text_button(inp, ctx, dr, tr(ctx.lang, T::DatesToCelebrate), u.panel, u.ink) && inp.pos.y > 150.0 {
+        ctx.audio.play(Sfx::Click);
+        next = Some(Screen::Dates { edit: None });
+    }
     // Le code de secours : l'envoyer (feuille de partage), ou en coller un.
     y += 150.0;
     draw_text_left(f, tr(ctx.lang, T::Backup), 50.0, y, 34.0, u.ink);
@@ -1063,6 +1090,163 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
             ctx.save.lang = l.code().to_string();
             ctx.save.store();
             return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+        }
+    }
+    None
+}
+
+/// Le pictogramme d'une date à fêter : 0 gâteau, 1 cœur, 2 étoile, 3 hérisson.
+fn draw_date_icon(k: u8, c: Vec2, s: f32, u: &univers::Universe, t: f32) {
+    match k {
+        0 => {
+            rrect(c.x - s * 0.42, c.y - s * 0.05, s * 0.84, s * 0.45, s * 0.08, rgb(240, 170, 190));
+            rrect(c.x - s * 0.42, c.y - s * 0.05, s * 0.84, s * 0.12, s * 0.06, rgb(255, 245, 235));
+            for j in 0..3 {
+                let x = c.x + (j as f32 - 1.0) * s * 0.24;
+                draw_rectangle(x - s * 0.03, c.y - s * 0.3, s * 0.06, s * 0.25, rgb(120, 170, 230));
+                draw_circle(x, c.y - s * 0.36 - 0.02 * s * (t * 7.0 + j as f32).sin(), s * 0.06, rgb(255, 190, 60));
+            }
+        }
+        1 => {
+            let col = rgb(220, 70, 90);
+            draw_circle(c.x - s * 0.17, c.y - s * 0.1, s * 0.2, col);
+            draw_circle(c.x + s * 0.17, c.y - s * 0.1, s * 0.2, col);
+            draw_triangle(vec2(c.x - s * 0.36, c.y - s * 0.03), vec2(c.x + s * 0.36, c.y - s * 0.03), vec2(c.x, c.y + s * 0.38), col);
+        }
+        2 => icon_star(c, s * 0.42, rgb(255, 196, 40)),
+        _ => univers::draw_piece(&univers::UNIVERSES[0], c, s, 1.0, t),
+    }
+    let _ = u;
+}
+
+/// Les dates à fêter (anniversaires, souvenirs) : jour, mois et pictogramme, jamais de nom, gardés sur ce
+/// seul appareil. On peut en offrir une par un code cadeau, ou en recevoir une.
+fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, edit: &mut Option<usize>) -> Option<Screen> {
+    univers::draw_background(u, view, t);
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    if back_button(ctx, inp, u) {
+        if edit.is_some() {
+            *edit = None;
+            return None;
+        }
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+    }
+    text_c(f, tr(ctx.lang, T::DatesToCelebrate), V_W * 0.5, 70.0, fit_size(f, tr(ctx.lang, T::DatesToCelebrate), 48.0, 480.0), u.ink);
+    // L'éditeur d'une date : le jour et le mois avec leurs flèches, puis le pictogramme.
+    if let Some(i) = *edit {
+        let Some(d) = ctx.save.dates.get(i).cloned() else {
+            *edit = None;
+            return None;
+        };
+        let mut d = d;
+        let days_in = [31u8, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        let card = Rect::new(40.0, 200.0, V_W - 80.0, 700.0);
+        rrect(card.x, card.y, card.w, card.h, 30.0, alpha(u.panel, 0.94));
+        draw_date_icon(d.icon, vec2(V_W * 0.5, card.y + 110.0), 120.0, u, t);
+        let mut changed = false;
+        for (col, x) in [(0, V_W * 0.5 - 150.0), (1, V_W * 0.5 + 150.0)] {
+            let v = if col == 0 { d.day } else { d.month };
+            text_c(f, &format!("{v:02}"), x, card.y + 300.0, 90.0, u.ink);
+            // ◀ moins un, ▶ plus un, de part et d'autre du nombre.
+            for (dir, dx) in [(-1i32, -100.0), (1, 100.0)] {
+                let c = vec2(x + dx, card.y + 300.0);
+                ui::round_button(inp, c, 34.0, u.panel, |p| icon_arrow(p.into(), 14.0, u.ink, dir < 0));
+                if ui::round_button_clicked(inp, c, 34.0) {
+                    ctx.audio.play(Sfx::Click);
+                    changed = true;
+                    if col == 0 {
+                        let max = days_in[d.month as usize - 1];
+                        d.day = ((d.day as i32 - 1 + dir).rem_euclid(max as i32) + 1) as u8;
+                    } else {
+                        d.month = ((d.month as i32 - 1 + dir).rem_euclid(12) + 1) as u8;
+                        d.day = d.day.min(days_in[d.month as usize - 1]);
+                    }
+                }
+            }
+        }
+        text_c(f, "/", V_W * 0.5, card.y + 300.0, 90.0, alpha(u.ink, 0.5));
+        for k in 0..save::DATE_ICONS {
+            let c = vec2(V_W * 0.5 + (k as f32 - 1.5) * 130.0, card.y + 540.0);
+            let r = Rect::new(c.x - 55.0, c.y - 55.0, 110.0, 110.0);
+            rrect(r.x, r.y, r.w, r.h, 24.0, if k == d.icon { mix(u.panel, u.accent, 0.35) } else { shade(u.panel, 0.95) });
+            draw_date_icon(k, c, 80.0, u, t);
+            if ui::clicked(inp, r) {
+                ctx.audio.play(Sfx::Click);
+                d.icon = k;
+                changed = true;
+            }
+        }
+        let ok = Rect::new(V_W * 0.5 - 150.0, card.bottom() + 30.0, 300.0, 100.0);
+        let done = ui::text_button(inp, ctx, ok, "", u.accent, u.on_accent);
+        icon_check(ok.center(), 22.0, u.on_accent);
+        if done {
+            ctx.audio.play(Sfx::Click);
+            *edit = None;
+        }
+        if changed {
+            ctx.save.dates[i] = d;
+            ctx.save.store();
+        }
+        return None;
+    }
+    let h = text_wrap_c(f, tr(ctx.lang, T::DatesDesc), V_W * 0.5, 150.0, 26.0, V_W - 120.0, alpha(u.ink, 0.7));
+    let mut y = 170.0 + h;
+    let mut remove = None;
+    for (i, d) in ctx.save.dates.clone().iter().enumerate() {
+        let r = Rect::new(40.0, y, V_W - 80.0, 96.0);
+        rrect(r.x, r.y, r.w, r.h, 24.0, alpha(u.panel, 0.92));
+        draw_date_icon(d.icon, vec2(r.x + 60.0, r.center().y), 64.0, u, t);
+        draw_text_left(f, &format!("{:02}/{:02}", d.day, d.month), r.x + 110.0, r.center().y, 44.0, u.ink);
+        // Offrir (le code cadeau par la feuille de partage), puis effacer.
+        let gift = Rect::new(r.right() - 250.0, r.y + 16.0, 160.0, 64.0);
+        if ui::text_button(inp, ctx, gift, tr(ctx.lang, T::GiftSend), shade(u.panel, 0.92), u.ink) {
+            ctx.audio.play(Sfx::Click);
+            let code = d.gift_code();
+            daily_screen::share(ctx, &code);
+        }
+        let del = vec2(r.right() - 44.0, r.center().y);
+        ui::round_button(inp, del, 26.0, shade(u.panel, 0.9), |p| {
+            draw_line(p.x - 9.0, p.y - 9.0, p.x + 9.0, p.y + 9.0, 4.0, u.ink);
+            draw_line(p.x - 9.0, p.y + 9.0, p.x + 9.0, p.y - 9.0, 4.0, u.ink);
+        });
+        if ui::round_button_clicked(inp, del, 26.0) {
+            ctx.audio.play(Sfx::Erase);
+            remove = Some(i);
+        } else if ui::clicked(inp, Rect::new(r.x, r.y, r.w - 270.0, r.h)) {
+            ctx.audio.play(Sfx::Click);
+            *edit = Some(i);
+        }
+        y += 110.0;
+    }
+    if let Some(i) = remove {
+        ctx.save.dates.remove(i);
+        ctx.save.store();
+    }
+    // Ajouter (aujourd'hui, à régler), ou coller un code cadeau.
+    let half = (V_W - 100.0) / 2.0;
+    if ctx.save.dates.len() < 8 {
+        let add = Rect::new(40.0, y + 10.0, half, 100.0);
+        if ui::text_button(inp, ctx, add, "+", u.accent, u.on_accent) {
+            ctx.audio.play(Sfx::Click);
+            let (_, m, d) = regions::daily::ymd(platform::today());
+            ctx.save.dates.push(save::DateToCelebrate { month: m as u8, day: d as u8, icon: 0 });
+            ctx.save.store();
+            *edit = Some(ctx.save.dates.len() - 1);
+        }
+    }
+    let paste = Rect::new(60.0 + half, y + 10.0, half, 100.0);
+    if ui::text_button(inp, ctx, paste, tr(ctx.lang, T::BackupLoad), u.panel, u.ink) {
+        ctx.audio.play(Sfx::Click);
+        match platform::paste_text(tr(ctx.lang, T::GiftPrompt)).as_deref().and_then(save::DateToCelebrate::from_gift) {
+            Some(d) if ctx.save.dates.len() < 8 => {
+                if !ctx.save.dates.contains(&d) {
+                    ctx.save.dates.push(d);
+                    ctx.save.store();
+                }
+                ctx.toast = Some((tr(ctx.lang, T::GiftAdded).to_string(), 0.0));
+            }
+            _ => ctx.toast = Some((tr(ctx.lang, T::BackupBad).to_string(), 0.0)),
         }
     }
     None

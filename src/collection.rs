@@ -562,6 +562,8 @@ pub struct Vitrine {
     pub page: usize,
     /// Carte du Carnet retournée (sa phrase).
     pub card: Option<usize>,
+    /// Almanach : la fête qu'on revoit, et depuis quand.
+    pub replay: Option<(usize, f32)>,
 }
 
 /// La condition d'un objet verrouillé, en pictogramme et en chiffres : (étoiles, autre).
@@ -625,7 +627,7 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
     }
     text_c(f, tr(ctx.lang, T::Vitrine), V_W * 0.5, 70.0, 52.0, u.ink);
     // Les onglets.
-    let tabs = [T::Universes, T::TabEffects, T::TabBadges, T::TabNotebook, T::TabNecklaces];
+    let tabs = [T::Universes, T::TabEffects, T::TabBadges, T::TabNotebook, T::TabNecklaces, T::TabAlmanac];
     let tw = (V_W - 48.0) / tabs.len() as f32;
     for (k, &tk) in tabs.iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * tw, 130.0, tw - 8.0, 64.0);
@@ -644,9 +646,79 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
         1 => tab_effects(ctx, inp, t, u),
         2 => tab_badges(ctx, u),
         3 => tab_notebook(ctx, inp, u, v),
-        _ => tab_necklaces(ctx, u),
+        4 => tab_necklaces(ctx, u),
+        _ => tab_almanac(ctx, inp, t, u, v),
     }
     false
+}
+
+/// Les fêtes de l'Almanach : (mois, jour) et ce qu'on y voit. Le numéro brodé suit les défis ronds.
+const ALMANAC: [(u32, u32); 4] = [(12, 24), (12, 28), (12, 31), (1, 6)];
+
+/// L'Almanach (`docs/idees/oeufs_de_paques.md`) : les fêtes de l'année, sans un mot. Celles déjà passées
+/// depuis le premier défi sont en couleur et se revoient d'un toucher ; celles à venir, en silhouette. Les
+/// secrets n'y sont jamais listés.
+fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine) {
+    let f = &ctx.fonts.main;
+    let today = crate::platform::today();
+    let (ty, _, _) = daily::ymd(today);
+    // Le défi rond suivant (ou le dernier passé, s'il n'y en a plus).
+    let n_today = if today >= daily::DAY0 { daily::number(today) } else { 0 };
+    let round = regions::calendrier::NUMEROS_BRODES.iter().copied().find(|&n| n > n_today).or(regions::calendrier::NUMEROS_BRODES.last().copied()).unwrap_or(100);
+    let round_day = daily::DAY0 + round - 1;
+    let cell = vec2((V_W - 48.0 - 20.0) / 2.0, 240.0);
+    for k in 0..ALMANAC.len() + 1 {
+        let r = Rect::new(24.0 + (k % 2) as f32 * (cell.x + 20.0), 230.0 + (k / 2) as f32 * (cell.y + 20.0), cell.x, cell.y);
+        // La dernière occurrence (cette année ou l'an passé) : passée si elle tombe entre le premier défi et
+        // aujourd'hui.
+        let (day, label) = if k < ALMANAC.len() {
+            let (m, d) = ALMANAC[k];
+            let this = daily::days_from_ymd(ty, m, d);
+            let last = if this <= today { this } else { daily::days_from_ymd(ty - 1, m, d) };
+            (last, format!("{d:02}/{m:02}"))
+        } else {
+            (round_day, format!("#{round}"))
+        };
+        let past = day >= daily::DAY0 && day <= today;
+        rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
+        let c = vec2(r.center().x, r.y + 100.0);
+        let age = match v.replay {
+            Some((j, t0)) if j == k => t - t0,
+            _ => 0.25,
+        };
+        match k {
+            0 => crate::fetes::draw_bells(c, 110.0, age.min(crate::fetes::BELLS_SECS - 0.01)),
+            1 => crate::fetes::draw_paper_figure(c, 80.0, if age > 0.3 { age } else { 0.0 }, crate::fetes::Paper::Man),
+            2 => {
+                // Les douze raisins, en petit : un cadran et ses grains.
+                draw_circle(c.x, c.y, 46.0, rgb(250, 246, 232));
+                draw_circle_lines(c.x, c.y, 46.0, 4.0, u.ink);
+                draw_line(c.x, c.y, c.x, c.y - 34.0, 4.0, u.ink);
+                let eaten = if age > 0.3 { ((age - 0.3) * 8.0) as usize } else { 0 };
+                for g in 0..12 {
+                    if g < eaten {
+                        continue;
+                    }
+                    let a = g as f32 / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                    draw_circle(c.x + a.cos() * 64.0, c.y + a.sin() * 64.0, 8.0, rgb(120, 170, 70));
+                }
+            }
+            3 => {
+                crate::fetes::draw_crown(c - vec2(0.0, 30.0), 80.0);
+                crate::fetes::draw_feve(c + vec2(0.0, 34.0), 46.0);
+            }
+            _ => crate::fetes::draw_embroidered_number(f, c, round, 46.0, rgb(248, 220, 126)),
+        }
+        // À venir : en silhouette (voilé), la date seulement.
+        if !past {
+            rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.72));
+        }
+        text_c(f, &label, r.center().x, r.bottom() - 34.0, 34.0, if past { u.ink } else { alpha(u.ink, 0.45) });
+        if past && ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            v.replay = Some((k, t));
+        }
+    }
 }
 
 fn tab_universes(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine) {
