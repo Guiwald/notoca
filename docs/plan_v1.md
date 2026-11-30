@@ -245,6 +245,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     Expert 11 et 14 passent en 9×9 ; Expert v3 garde les autres étoiles.
   - **Relue** par Claude et par Gemini ; leurs bogues sont corrigés.
   - **À installer par toute la famille avant le dimanche 6/12** (défi #7, le premier « Deux par ligne »).
+- **v1.1.1 publiée et vérifiée** (30/11/2026, tag `v1.1.1` posé sur la v1.1.0 plus un seul correctif) : sur
+  Android, les touches de volume règlent le son en jeu (miniquad gardait toutes les touches ; `quad.toml` et
+  `android/main_activity_inject.java`). Vérifié sur l'émulateur : volume inchangé avec la v1.1.0, il suit les
+  touches avec la v1.1.1 (versionCode 22).
 - **v1.2** : brancher le lot 2 de Gemini (`~/.agy-perso/espace/notoca-lot2/` : `calendrier.rs` étendu et
   `fetes_lot2.rs`, testés dans une copie) ; le premier lot des modes secrets (`docs/idees/modes_secrets/verdict.md`).
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
