@@ -233,16 +233,22 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (30/11/2026, 9 h 45)
+## Où reprendre (30/11/2026, 11 h)
 
-- **v1.0.0 publiée et vérifiée** (tag `v1.0.0`) : APK de la Release (versionName 1.0.0, versionCode 18,
-  signature `88:59:…:E3:01`), installée par-dessus la v0.4.0 sur l'émulateur avec la progression gardée ; web
-  à jour (service worker `1.0.0-…`). La mission de la v1 est finie.
-- **v1.1 « Calendrier vivant »** (avant le 20/12/2026 : le 24/12 est le défi #25) : le socle
-  `src/calendrier.rs` a été écrit par Gemini dans sa copie (`~/.agy-perso/espace/notoca-calendrier/`), compilé
-  et testé ici dans une copie à part (8 tests) ; ses pleines lunes 2027, Pâques et saisons 2027-2028 concordent
-  avec la recherche. Reste : l'intégrer, puis le lot 1 (`docs/idees/oeufs_de_paques.md` §4), et les réponses de
-  Guillaume au §5.
-- **Rogue-like** : verdict dans `docs/idees/roguelike/verdict.md` (« La Traversée ») ; étape 0, l'essai au
-  générateur : Gemini écrit `examples/traversee_trial.rs` dans sa copie (`notoca-traversee`) ; à compiler et
-  lancer ici (son bac à sable ne lance pas cargo).
+- **v1.0.0 publiée et vérifiée** (tag `v1.0.0`).
+- **v1.1 « Calendrier vivant »**, en local (pas poussée), à publier avant le 20/12/2026 :
+  - fait et vérifié sur l'émulateur (horloge avancée) :
+    - `calendrier.rs` (Gemini) et `fetes.rs` (dessins du lot 1 par Gemini) ;
+    - Nadal (neige, houx, grelots), Inocentada, douze raisins, fève et Befana, numéros brodés, moments rares ;
+    - le réglage « Calendrier vivant » ;
+    - le logo qui ne se touche pas et NOTACO ;
+    - l'Almanach (fêtes à venir en silhouette) ;
+    - les dates à fêter et leur code cadeau ;
+    - la grille du logo corrigée.
+  - en cours : Gemini écrit le lot 2 et le lot 3 (`~/.agy-perso/espace/notoca-lot2/` : `calendrier.rs` étendu,
+    `fetes_lot2.rs`) ; un agent Claude fait les cartes postales (`src/cartes.rs`, `gen::generate_with_fixed`,
+    `examples/postcards_trial.rs`, non commités) ; le juge tranche les modes secrets
+    (`docs/idees/modes_secrets/verdict.md`) ; relecture des nouveaux textes.
+  - reste : intégrer et tester ces trois chantiers, une relecture du code, publier.
+- **Rogue-like** : étape 0 concluante (`docs/idees/roguelike/essai_generateur.md`) ; prochaine étape : le
+  prototype de 9 grilles (et une version courte « pour le bus »).
