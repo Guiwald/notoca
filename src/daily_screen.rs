@@ -136,7 +136,7 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
     h.day = h.day.clamp(daily::DAY0, today);
     let Some(level) = daily::level(&ctx.daily, h.day) else { return DailyAction::None };
     // La carte du jour regardé.
-    let card = Rect::new(40.0, 150.0, V_W - 80.0, 560.0);
+    let card = Rect::new(40.0, 140.0, V_W - 80.0, 690.0);
     rrect(card.x, card.y + 8.0, card.w, card.h, 34.0, Color::new(0.0, 0.0, 0.1, 0.14));
     rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
     let (y, m, d) = daily::ymd(h.day);
@@ -168,33 +168,35 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
         _ => {}
     }
     text_c(f, &size, V_W * 0.5, card.y + 112.0, 30.0, alpha(u.ink, 0.65));
+    // L'illustration du jour (la scène du jour de la semaine, ou celle d'une fête), sans un mot.
+    crate::illustrations::draw_daily_illustration(Rect::new(card.x + 30.0, card.y + 135.0, card.w - 60.0, 170.0), h.day, t, ctx.save.reduce_motion);
     let result = ctx.save.daily.iter().find(|r| r.day == h.day).cloned();
     match &result {
         Some(r) => {
             // Le résultat : étoiles, temps et médaille, erreurs et indices.
             if r.auto_cross && r.stars == 0 {
                 // Fait avec les croix automatiques : la baguette, pas d'étoiles.
-                icon_wand(vec2(V_W * 0.5, card.y + 200.0), 30.0, u.ink);
+                icon_wand(vec2(V_W * 0.5, card.y + 345.0), 30.0, u.ink);
             } else {
                 for s in 0..3 {
-                    let c = vec2(V_W * 0.5 + (s as f32 - 1.0) * 90.0, card.y + 200.0);
+                    let c = vec2(V_W * 0.5 + (s as f32 - 1.0) * 90.0, card.y + 345.0);
                     icon_star(c, 34.0, if (s as u8) < r.stars { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
                 }
             }
             let line = format!("{} · {} · {}", daily::clock(r.secs), fill(tr(ctx.lang, T::Errors), &[&r.errors.to_string()]), fill(tr(ctx.lang, T::HintsN), &[&r.hints.to_string()]));
-            text_c(f, &line, V_W * 0.5, card.y + 290.0, fit_size(f, &line, 32.0, card.w - 140.0), u.ink);
+            text_c(f, &line, V_W * 0.5, card.y + 425.0, fit_size(f, &line, 32.0, card.w - 140.0), u.ink);
             if r.medal > 0 {
-                icon_medal(vec2(card.x + 70.0, card.y + 296.0), 20.0, r.medal);
+                icon_medal(vec2(card.x + 70.0, card.y + 431.0), 20.0, r.medal);
                 if r.auto_cross {
-                    icon_wand(vec2(card.x + 36.0, card.y + 294.0), 11.0, u.ink);
+                    icon_wand(vec2(card.x + 36.0, card.y + 429.0), 11.0, u.ink);
                 }
             }
             if r.late() {
-                text_c(f, tr(ctx.lang, T::CaughtUp), V_W * 0.5, card.y + 340.0, 26.0, alpha(u.ink, 0.55));
+                text_c(f, tr(ctx.lang, T::CaughtUp), V_W * 0.5, card.y + 468.0, 26.0, alpha(u.ink, 0.55));
             }
             if r.replay_best > 0 {
                 let line = fill(tr(ctx.lang, T::RedoBest), &[&daily::clock(r.replay_best)]);
-                text_c(f, &line, V_W * 0.5, card.y + 380.0, 26.0, alpha(u.ink, 0.6));
+                text_c(f, &line, V_W * 0.5, card.y + 503.0, 26.0, alpha(u.ink, 0.6));
             }
             // Partager le résultat officiel ; ou refaire la grille (sans toucher à ce résultat).
             let w = (card.w - 160.0) / 2.0;
@@ -220,7 +222,7 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
                 T::DailyCatchUp
             };
             if h.day != today {
-                text_wrap_c(f, tr(ctx.lang, T::DailyLateNote), V_W * 0.5, card.y + 190.0, 26.0, card.w - 120.0, alpha(u.ink, 0.6));
+                text_wrap_c(f, tr(ctx.lang, T::DailyLateNote), V_W * 0.5, card.y + 335.0, 26.0, card.w - 120.0, alpha(u.ink, 0.6));
             }
             let b = Rect::new(card.x + 70.0, card.bottom() - 170.0, card.w - 140.0, 120.0);
             if ui::text_button(inp, ctx, b, tr(ctx.lang, key), u.accent, u.on_accent) {
@@ -257,9 +259,9 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
     let (ty, tm, _) = daily::ymd(today);
     let res: Vec<(u32, u8, bool)> = ctx.save.daily.iter().map(|r| (r.day, r.medal, r.late())).collect();
     let neck = daily::necklace(ty, tm, &res, today);
-    draw_necklace(&neck, vec2(V_W * 0.5, card.bottom() + 150.0), 290.0, u.ink);
+    draw_necklace(&neck, vec2(V_W * 0.5, card.bottom() + 135.0), 290.0, u.ink);
     let count = format!("{} / {}", daily::pearls(&neck), daily::NECKLACE_FULL);
-    text_c(f, &count, V_W * 0.5, card.bottom() + 380.0, 28.0, alpha(u.ink, 0.6));
+    text_c(f, &count, V_W * 0.5, card.bottom() + 340.0, 28.0, alpha(u.ink, 0.6));
     act
 }
 

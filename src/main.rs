@@ -7,6 +7,7 @@ mod daily_screen;
 mod effects;
 mod fetes;
 mod gfx;
+mod illustrations;
 mod i18n;
 mod lucifer;
 mod platform;
