@@ -107,6 +107,8 @@ enum Screen {
     Credits,
     /// Les dates à fêter du joueur ; `edit` : celle qu'on règle.
     Dates { edit: Option<usize> },
+    /// Le calendrier des défis d'un mois.
+    DailyCal(daily_screen::DailyCal),
     /// La Vitrine (la collection) et le Sentier.
     Vitrine(collection::Vitrine),
     Sentier,
@@ -382,6 +384,11 @@ async fn main() {
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
             Screen::Dates { edit } => dates(&mut ctx, &inp, view, t, &u, edit),
+            Screen::DailyCal(c) => match daily_screen::calendar(&mut ctx, &inp, view, t, &u, c) {
+                daily_screen::CalAction::None => None,
+                daily_screen::CalAction::Back => Some(Screen::Daily(daily_screen::DailyHub { day: platform::today() })),
+                daily_screen::CalAction::Open(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
+            },
             Screen::Vitrine(v) => {
                 if collection::vitrine(&mut ctx, &inp, view, t, &u, v) {
                     Some(Screen::Home)
@@ -404,6 +411,10 @@ async fn main() {
                 daily_screen::DailyAction::None => None,
                 daily_screen::DailyAction::Back => Some(Screen::Home),
                 daily_screen::DailyAction::Play(day) => start_daily(&mut ctx, day),
+                daily_screen::DailyAction::Calendar(day) => {
+                    let (y, m, _) = regions::daily::ymd(day);
+                    Some(Screen::DailyCal(daily_screen::DailyCal { year: y, month: m }))
+                }
             },
             Screen::ChronoLadder => match chrono_screen::ladder(&mut ctx, &inp, view, t, &u) {
                 chrono_screen::ChronoAction::None => None,

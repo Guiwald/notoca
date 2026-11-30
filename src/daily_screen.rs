@@ -23,6 +23,8 @@ pub enum DailyAction {
     None,
     Back,
     Play(u32),
+    /// Le calendrier du mois de ce jour.
+    Calendar(u32),
 }
 
 /// Couleurs des perles (verdict §5.4) : sans médaille, bronze, argent, or.
@@ -190,11 +192,22 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
             if r.late() {
                 text_c(f, tr(ctx.lang, T::CaughtUp), V_W * 0.5, card.y + 340.0, 26.0, alpha(u.ink, 0.55));
             }
-            let b = Rect::new(card.x + 70.0, card.bottom() - 150.0, card.w - 140.0, 104.0);
+            if r.replay_best > 0 {
+                let line = fill(tr(ctx.lang, T::RedoBest), &[&daily::clock(r.replay_best)]);
+                text_c(f, &line, V_W * 0.5, card.y + 380.0, 26.0, alpha(u.ink, 0.6));
+            }
+            // Partager le résultat officiel ; ou refaire la grille (sans toucher à ce résultat).
+            let w = (card.w - 160.0) / 2.0;
+            let b = Rect::new(card.x + 60.0, card.bottom() - 150.0, w, 104.0);
             if ui::text_button(inp, ctx, b, tr(ctx.lang, T::Share), u.accent, u.on_accent) {
                 ctx.audio.play(Sfx::Click);
                 let text = share_text(&ctx.save.daily, r, &level);
                 share(ctx, &text);
+            }
+            let again = Rect::new(b.right() + 40.0, b.y, w, 104.0);
+            if ui::text_button(inp, ctx, again, tr(ctx.lang, T::DailyRedo), shade(u.panel, 0.92), u.ink) {
+                ctx.audio.play(Sfx::Click);
+                act = DailyAction::Play(h.day);
             }
         }
         None => {
@@ -215,6 +228,13 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
                 act = DailyAction::Play(h.day);
             }
         }
+    }
+    // Le calendrier du mois (ce qui est fait, ce qui reste à rattraper).
+    let cal = vec2(card.right() - 40.0, card.bottom() + 70.0);
+    ui::round_button(inp, cal, 34.0, u.panel, |c| icon_calendar(c, 20.0, u.ink));
+    if ui::round_button_clicked(inp, cal, 34.0) {
+        ctx.audio.play(Sfx::Click);
+        act = DailyAction::Calendar(h.day);
     }
     // La série et ses repos.
     let st = daily::streak(&on_time_days(&ctx.save.daily), today);
@@ -240,6 +260,120 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
     draw_necklace(&neck, vec2(V_W * 0.5, card.bottom() + 150.0), 290.0, u.ink);
     let count = format!("{} / {}", daily::pearls(&neck), daily::NECKLACE_FULL);
     text_c(f, &count, V_W * 0.5, card.bottom() + 380.0, 28.0, alpha(u.ink, 0.6));
+    act
+}
+
+/// Un petit calendrier : une page, deux anneaux, une grille de jours.
+fn icon_calendar(c: Vec2, s: f32, col: Color) {
+    draw_rectangle_lines(c.x - s, c.y - s * 0.8, 2.0 * s, 1.8 * s, 3.0, col);
+    draw_rectangle(c.x - s, c.y - s * 0.8, 2.0 * s, s * 0.45, col);
+    for dx in [-0.5, 0.5] {
+        draw_line(c.x + dx * s, c.y - s * 1.05, c.x + dx * s, c.y - s * 0.6, 3.0, col);
+    }
+    for r in 0..2 {
+        for k in 0..3 {
+            draw_circle(c.x + (k as f32 - 1.0) * s * 0.6, c.y + s * 0.1 + r as f32 * s * 0.45, s * 0.1, col);
+        }
+    }
+}
+
+/// L'écran du calendrier : un mois de défis. Fait à l'heure : la couleur de sa médaille ; rattrapé : cerclé ;
+/// à rattraper : un rond vide ; à venir : grisé. Un toucher ouvre le jour.
+pub struct DailyCal {
+    pub year: i32,
+    pub month: u32,
+}
+
+pub enum CalAction {
+    None,
+    Back,
+    Open(u32),
+}
+
+pub fn calendar(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, c: &mut DailyCal) -> CalAction {
+    crate::univers::draw_background(u, view, t);
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    if crate::back_button(ctx, inp, u) {
+        return CalAction::Back;
+    }
+    let today = crate::platform::today();
+    text_c(f, &format!("{:02}/{}", c.month, c.year), V_W * 0.5, 70.0, 52.0, u.ink);
+    // Mois précédent, suivant (sans aller avant le premier défi ni après ce mois-ci).
+    let (y0, m0, _) = daily::ymd(daily::DAY0);
+    let (yt, mt, _) = daily::ymd(today.max(daily::DAY0));
+    let prev = vec2(150.0, 70.0);
+    let next = vec2(V_W - 150.0, 70.0);
+    if (c.year, c.month) > (y0, m0) {
+        ui::round_button(inp, prev, 30.0, u.panel, |p| icon_arrow(p, 13.0, u.ink, true));
+        if ui::round_button_clicked(inp, prev, 30.0) {
+            ctx.audio.play(Sfx::Click);
+            if c.month == 1 {
+                c.year -= 1;
+                c.month = 12;
+            } else {
+                c.month -= 1;
+            }
+        }
+    }
+    if (c.year, c.month) < (yt, mt) {
+        ui::round_button(inp, next, 30.0, u.panel, |p| icon_arrow(p, 13.0, u.ink, false));
+        if ui::round_button_clicked(inp, next, 30.0) {
+            ctx.audio.play(Sfx::Click);
+            if c.month == 12 {
+                c.year += 1;
+                c.month = 1;
+            } else {
+                c.month += 1;
+            }
+        }
+    }
+    let cell = (V_W - 80.0) / 7.0;
+    let x0 = 40.0;
+    let y0g = 220.0;
+    for (k, d) in tr(ctx.lang, T::WeekDays).split(' ').enumerate().take(7) {
+        text_c(f, d, x0 + (k as f32 + 0.5) * cell, 170.0, 28.0, alpha(u.ink, 0.6));
+    }
+    let first = daily::days_from_ymd(c.year, c.month, 1);
+    let (ny, nm) = if c.month == 12 { (c.year + 1, 1) } else { (c.year, c.month + 1) };
+    let len = daily::days_from_ymd(ny, nm, 1) - first;
+    let col0 = daily::weekday(first) as usize;
+    let mut act = CalAction::None;
+    for i in 0..len {
+        let day = first + i;
+        let slot = col0 + i as usize;
+        let r = Rect::new(x0 + (slot % 7) as f32 * cell + 4.0, y0g + (slot / 7) as f32 * (cell + 8.0), cell - 8.0, cell - 8.0);
+        let ctr = r.center();
+        let future = day > today || day < daily::DAY0;
+        let res = ctx.save.day_result(day).cloned();
+        if !future {
+            rrect(r.x, r.y, r.w, r.h, 18.0, alpha(u.panel, 0.9));
+        }
+        if let Some(rs) = &res {
+            let colr = match rs.medal {
+                3 => rgb(236, 190, 60),
+                2 => rgb(190, 196, 206),
+                1 => rgb(205, 140, 90),
+                _ => alpha(u.ink, 0.45),
+            };
+            if rs.late() {
+                draw_circle_lines(ctr.x, ctr.y, r.w * 0.38, 5.0, colr);
+            } else {
+                draw_circle(ctr.x, ctr.y, r.w * 0.38, colr);
+            }
+        } else if !future {
+            draw_circle_lines(ctr.x, ctr.y, r.w * 0.38, 2.0, alpha(u.ink, 0.25));
+        }
+        if day == today {
+            draw_rectangle_lines(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, 4.0, u.accent);
+        }
+        let (_, _, dd) = daily::ymd(day);
+        text_c(f, &dd.to_string(), ctr.x, ctr.y - 2.0, 30.0, if future { alpha(u.ink, 0.3) } else { u.ink });
+        if !future && ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            act = CalAction::Open(day);
+        }
+    }
     act
 }
 

@@ -22,6 +22,9 @@ pub struct DayResult {
     pub stars: u8,
     /// Une marque par pièce, dans l'ordre de pose finale (cases du message partagé).
     pub marks: Vec<u8>,
+    /// Le meilleur temps quand on le refait (0 : jamais refait). Le résultat officiel, celui qu'on partage,
+    /// ne change jamais.
+    pub replay_best: u32,
 }
 
 impl DayResult {
@@ -705,6 +708,16 @@ impl SaveData {
     }
 
     /// Enregistre un défi fini (une seule fois : il rapporte ses étoiles une seule fois).
+    /// Un défi refait (déjà fini) : seul son meilleur temps refait change. Rend vrai si c'est un nouveau record.
+    pub fn daily_replayed(&mut self, day: u32, secs: u32) -> bool {
+        let Some(r) = self.daily.iter_mut().find(|r| r.day == day) else { return false };
+        let record = r.replay_best == 0 || secs < r.replay_best;
+        if record {
+            r.replay_best = secs;
+        }
+        record
+    }
+
     pub fn daily_won(&mut self, r: DayResult) -> bool {
         if self.day_result(r.day).is_some() {
             return false;

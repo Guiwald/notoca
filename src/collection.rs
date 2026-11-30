@@ -143,7 +143,9 @@ pub fn on_hint(ctx: &mut Ctx, tech: Tech) {
 
 /// Les déblocages qu'on présente (pas les clés invisibles ni l'univers de départ).
 fn presentable(id: &str) -> bool {
-    !id.starts_with("cle:") && id != "uni:pre" && id != "uni:geo" && parse(id).is_some()
+    // L'Atelier est offert dès le début : il se présente quand même (à la première victoire), pour qu'on
+    // sache qu'il existe ; seul le Pré, l'univers de départ, ne se présente pas.
+    !id.starts_with("cle:") && id != "uni:pre" && parse(id).is_some()
 }
 
 /// L'univers d'un objet propre à un univers (variante de pièce, saison), s'il est encore fermé : l'objet
@@ -439,6 +441,23 @@ pub fn draw_ceremony(ctx: &Ctx, u: &Universe, id: &str, age: f32, view: Rect) {
         draw_circle(c.x, c.y, 110.0 * lit, Color::new(1.0, 0.95, 0.7, 0.25 * lit));
     }
     draw_item(id, c, 160.0, age, lit);
+    // Ce que c'est, en clair : « Nouvel univers · Flotte », « Nouveau personnage · Le Pré »…
+    if lit > 0.3 {
+        let uni = |u: usize| tr(ctx.lang, univers::name(u));
+        let label = match parse(id) {
+            Some(Item::Uni(k)) => format!("{} · {}", tr(ctx.lang, T::NewUniverse), uni(k)),
+            Some(Item::Piece(k, _)) => format!("{} · {}", tr(ctx.lang, T::NewPiece), uni(k)),
+            Some(Item::Season(k, _)) => format!("{} · {}", tr(ctx.lang, T::NewSeason), uni(k)),
+            Some(Item::Fx(_)) => tr(ctx.lang, T::NewEffect).to_string(),
+            Some(Item::Sparkles) => tr(ctx.lang, T::NewSparkles).to_string(),
+            Some(Item::Frame(_)) => tr(ctx.lang, T::NewFrame).to_string(),
+            Some(Item::Chrono(_)) => tr(ctx.lang, T::NewChronoReward).to_string(),
+            Some(Item::Badge(_)) => tr(ctx.lang, T::NewBadge).to_string(),
+            None => String::new(),
+        };
+        let a = ((lit - 0.3) / 0.4).clamp(0.0, 1.0);
+        text_c(f, &label, V_W * 0.5, card.y + 66.0, fit_size(f, &label, 40.0, card.w - 60.0), alpha(u.ink, a * k));
+    }
     if age > 0.9 {
         icon_star(c + vec2(-110.0, -50.0), 14.0, rgb(255, 196, 40));
         icon_star(c + vec2(105.0, -70.0), 10.0, rgb(255, 196, 40));

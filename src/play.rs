@@ -692,6 +692,10 @@ impl Play {
                     ctx.save.solved_total += 1;
                     ctx.save.perfect_total += 1;
                 }
+                PlayKind::Daily(day) if ctx.save.day_result(day).is_some() => {
+                    // Refait : le résultat officiel (le message partagé) ne bouge pas, seul le temps refait.
+                    ctx.save.daily_replayed(day, secs);
+                }
                 PlayKind::Daily(day) => {
                     let today = crate::platform::today();
                     ctx.save.daily_won(crate::save::DayResult {
@@ -704,6 +708,7 @@ impl Play {
                         medal: self.level.medal(secs),
                         stars,
                         marks: self.log.marks(self.board.stars),
+                        replay_best: 0,
                     });
                 }
                 PlayKind::Chrono(..) => {}
@@ -1620,10 +1625,16 @@ impl Play {
             }
         }
         // Brouillon : les pions fantômes, à moitié effacés, avec leur halo (jamais vérifiés).
+        // Ce qu'un pion exclurait : ses voisines (plus clair), sa ligne et sa colonne.
         for i in cells(self.ghosts) {
+            let line = (g.rows[i / n] | g.cols[i % n]) & !g.nbr[i] & !bit(i);
             for j in cells(g.nbr[i] & !self.board.stars) {
                 let (x, y) = (r.x + (j % n) as f32 * s, r.y + (j / n) as f32 * s);
                 draw_rectangle(x, y, s, s, alpha(WHITE, 0.14));
+            }
+            for j in cells(line & !self.board.stars) {
+                let (x, y) = (r.x + (j % n) as f32 * s, r.y + (j / n) as f32 * s);
+                draw_rectangle(x, y, s, s, alpha(WHITE, 0.08));
             }
         }
         for i in cells(self.ghosts) {
