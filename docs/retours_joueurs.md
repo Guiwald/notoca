@@ -121,6 +121,10 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      une erreur (en v1.3 avec les Vies, un cœur perdu), et la case reste marquée fausse : ni toucher ni
      glisser ne l'efface.
    - **Transmis à `notoca-v1`** (remarque du propriétaire) : rendre l'effacement facile à trouver.
+   - **Retenu pour la v1.3** (`03cc240`) : un appui long sur une croix l'efface (0,45 s, son de gomme ; sur
+     les grandes grilles, il efface au lieu d'ouvrir la loupe). La première fois qu'un toucher sur une croix
+     tente une pièce refusée, le jeu dit une fois : « Un appui long sur une croix l'efface. » Le glissé et
+     « Annuler » marchent toujours. Vérifié sur l'émulateur ; pas encore sur un vrai téléphone.
 5. **Plus difficile, moins répétitif** : « il faudrait juste un peu augmenter la difficulté, la ça reste un
    peu répétitif », et « mettre de temps en temps des niveaux plus durs avec moins de vie ou autre ». Puis :
    « le niveau monte un peu quand même ».
