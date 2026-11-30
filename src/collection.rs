@@ -641,6 +641,7 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
             ctx.audio.play(Sfx::Click);
             v.tab = k;
             v.card = None;
+            v.replay = None;
         }
     }
     match v.tab {
@@ -666,7 +667,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
     let (ty, _, _) = daily::ymd(today);
     // Le défi rond suivant (ou le dernier passé, s'il n'y en a plus).
     let n_today = if today >= daily::DAY0 { daily::number(today) } else { 0 };
-    let round = regions::calendrier::NUMEROS_BRODES.iter().copied().find(|&n| n > n_today).or(regions::calendrier::NUMEROS_BRODES.last().copied()).unwrap_or(100);
+    // Le dernier numéro rond déjà passé (en couleur), sinon le prochain (en silhouette).
+    let rounds = regions::calendrier::NUMEROS_BRODES;
+    let round = rounds.iter().rev().copied().find(|&n| n <= n_today).or(rounds.iter().copied().find(|&n| n > n_today)).unwrap_or(100);
     let round_day = daily::DAY0 + round - 1;
     let cell = vec2((V_W - 48.0 - 2.0 * 16.0) / 3.0, 196.0);
     for k in 0..ALMANAC.len() + 1 {
@@ -684,8 +687,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         let past = day >= daily::DAY0 && day <= today;
         rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
         let c = vec2(r.center().x, r.y + 82.0);
+        // Revoir : l'animation dure 2 s, puis la case revient à sa pose de repos.
         let age = match v.replay {
-            Some((j, t0)) if j == k => t - t0,
+            Some((j, t0)) if j == k && t - t0 < 2.0 => t - t0,
             _ => 0.25,
         };
         match k {
@@ -728,8 +732,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
     for (k, card) in ctx.postcards.iter().enumerate() {
         let r = Rect::new(24.0 + (k % 5) as f32 * (pw + 12.0), top + (k / 5) as f32 * (pw + 40.0), pw, pw + 28.0);
         let opens = regions::cartes::opens_on(&card.forme);
-        let open = today >= opens;
         let done = ctx.save.postcards_done.contains(&card.forme);
+        // Une carte faite reste ouverte (même si l'horloge recule).
+        let open = today >= opens || done;
         rrect(r.x, r.y, r.w, r.h, 18.0, alpha(u.panel, 0.92));
         // La forme, en petit : une case de la grille par carré.
         let n = card.level.p.n as usize;
@@ -743,8 +748,10 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
             icon_check(vec2(r.right() - 18.0, r.y + 18.0), 10.0, rgb(46, 160, 90));
         }
         if !open {
-            let (_, m, d) = daily::ymd(opens);
-            text_c(f, &format!("{d:02}/{m:02}"), r.center().x, r.bottom() - 14.0, 20.0, alpha(u.ink, 0.5));
+            // La date d'ouverture, avec l'année si ce n'est pas celle-ci ni la suivante.
+            let (oy, m, d) = daily::ymd(opens);
+            let label = if oy > ty + 1 { format!("{d:02}/{m:02}/{:02}", oy % 100) } else { format!("{d:02}/{m:02}") };
+            text_c(f, &label, r.center().x, r.bottom() - 14.0, fit_size(f, &label, 20.0, r.w - 8.0), alpha(u.ink, 0.5));
         } else if ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             v.start = Some(k);

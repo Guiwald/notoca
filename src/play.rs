@@ -639,7 +639,7 @@ impl Play {
         // Les croix automatiques (🪄) : la grille compte comme finie, mais sans étoiles ; ses temps vont dans un
         // tableau à part. Seuls la campagne (hors Lucifer), la réserve et le défi les permettent (une reprise
         // d'avant la v1.0 ne compte pas ailleurs).
-        let auto_ok = matches!(self.kind, PlayKind::Daily(_) | PlayKind::Reserve(..)) || matches!(self.kind, PlayKind::Campaign(s, _) if s != Skill::Lucifer);
+        let auto_ok = matches!(self.kind, PlayKind::Daily(_) | PlayKind::Reserve(..) | PlayKind::Postcard(_)) || matches!(self.kind, PlayKind::Campaign(s, _) if s != Skill::Lucifer);
         let wand = auto_ok && (self.auto_used || self.board.auto != 0);
         let postcard = matches!(self.kind, PlayKind::Postcard(_));
         let stars = if won && !wand && !postcard { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
@@ -668,6 +668,7 @@ impl Play {
                 PlayKind::Campaign(skill, i) => ctx.save.level_stars(skill, i) == 0,
                 PlayKind::Daily(day) => ctx.save.day_result(day).is_none(),
                 PlayKind::Reserve(s, k) => k as u32 >= ctx.save.reserve_won.get(s.index()).copied().unwrap_or(0),
+                PlayKind::Postcard(k) => ctx.postcards.get(k).map_or(false, |c| !ctx.save.postcards_done.contains(&c.forme)),
                 _ => true,
             };
             match self.kind {
@@ -707,13 +708,13 @@ impl Play {
                 }
                 PlayKind::Chrono(..) => {}
                 PlayKind::Postcard(k) => {
-                    // Une carte postale : ni étoiles ni record, seulement « faite ».
+                    // Une carte postale : ni étoiles ni record, seulement « faite » (et comptée une fois).
                     if let Some(c) = ctx.postcards.get(k) {
                         if !ctx.save.postcards_done.contains(&c.forme) {
                             ctx.save.postcards_done.push(c.forme.clone());
+                            ctx.save.solved_total += 1;
                         }
                     }
-                    ctx.save.solved_total += 1;
                 }
                 PlayKind::Reserve(s, k) => {
                     // La réserve libre : pas d'étoiles, mais la patine et les insignes.
@@ -757,8 +758,8 @@ impl Play {
                     self.rare = Some(match self.uni {
                         0 if roll % 80 == 0 => Rare::Swallow,
                         0 => Rare::BabyHedgehog,
-                        1 => Rare::Comet,
-                        2 => Rare::Fish,
+                        1 => Rare::Fish,
+                        2 => Rare::Comet,
                         _ => Rare::MapleLeaf,
                     });
                 }
@@ -766,7 +767,8 @@ impl Play {
             let u = &univers::UNIVERSES[self.uni];
             let own_effect = self.victory != crate::effects::Victory::Default && !self.lucifer;
             // L'événement du jour ou le moment rare remplace les feuilles et les confettis.
-            if own_effect || self.calm || self.fete.at_victory() || self.rare.is_some() {
+            let fete_shown = (self.fete.at_victory() || self.rare.is_some()) && !self.speed && !self.lucifer;
+            if own_effect || self.calm || fete_shown {
                 // L'effet de victoire équipé remplace les feuilles et les confettis.
             } else if u.piece == univers::Piece::Hedgehog {
                 // Douze feuilles qui tourbillonnent au-dessus du plateau.
@@ -1092,7 +1094,7 @@ impl Play {
     /// À la victoire, l'événement du jour (ou un moment rare) pendant ses 1,5 s, avant la carte de fin.
     fn draw_fete_victory(&self, view: Rect) {
         let Some(o) = self.outcome.as_ref().filter(|o| o.won) else { return };
-        if self.speed {
+        if self.speed || self.lucifer {
             return;
         }
         let age = self.t - o.t;
@@ -1248,7 +1250,9 @@ impl Play {
             }
         }
         if let Some(o) = &self.outcome {
-            if o.won && !self.lucifer && !self.calm && self.victory != crate::effects::Victory::Default {
+            // L'effet équipé cède la place à la fête du jour ou au moment rare (une seule animation à la fois).
+            let fete_shown = (self.fete.at_victory() || self.rare.is_some()) && !self.speed;
+            if o.won && !self.lucifer && !self.calm && !fete_shown && self.victory != crate::effects::Victory::Default {
                 let stars: Vec<usize> = cells(self.board.stars).collect();
                 crate::effects::draw_victory(self.victory, board_rect(), self.board.n(), &self.board.g.region_of, &stars, self.t - o.t);
             }
@@ -2091,7 +2095,10 @@ impl Play {
 
     fn draw_outcome(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect, o: &Outcome) {
         let f = &ctx.fonts.main;
+        // Une fête du jour ou un moment rare se joue d'abord : la carte arrive après (1,5 s).
+        let fete = if o.won && !self.speed && !self.lucifer && !self.calm && (self.fete.at_victory() || self.rare.is_some()) { 0.3 } else { 0.0 };
         let delay = self.extra_delay(o.won)
+            + fete
             + if self.speed {
                 0.0
             } else {
@@ -2170,7 +2177,7 @@ impl Play {
             } else {
                 fmt_time(o.secs)
             };
-            let medal = self.level.medal(o.secs);
+            let medal = if postcard { 0 } else { self.level.medal(o.secs) };
             if medal > 0 {
                 // Médaille de temps, et son nom.
                 let my = card.y + 480.0;

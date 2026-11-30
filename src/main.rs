@@ -472,31 +472,45 @@ thread_local! {
     static GRAPE_RUNG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
-/// Les décors du jour sur l'accueil : la neige de Nadal, la Befana qui passe, les douze raisins de minuit.
-fn home_fetes(ctx: &Ctx, view: Rect, t: f32) {
-    use regions::calendrier::{self as cal, Evenement as E};
-    let (day, sec, ev) = live_now(ctx);
+/// Le fond de l'accueil les jours de fête : la neige de Nadal, et les confettis d'une date à fêter du joueur
+/// (même Calendrier vivant coupé : c'est la sienne), avec son pictogramme sur la petite grille du logo.
+fn home_fetes_back(ctx: &Ctx, view: Rect, t: f32) {
+    use regions::calendrier::Evenement as E;
+    let (day, _, ev) = live_now(ctx);
     let calm = ctx.save.reduce_motion;
-    // Une date à fêter du joueur (même Calendrier vivant coupé : c'est la sienne) : des confettis qui
-    // tombent, et son pictogramme posé sur la petite grille du logo.
-    let (_, mm, dd) = regions::daily::ymd(day);
-    if let Some(d) = ctx.save.dates.iter().find(|d| (d.month as u32, d.day as u32) == (mm, dd)) {
+    if ev.contains(&E::Nadal) {
+        fetes::draw_snow(view, t, calm);
+    }
+    let (y, mm, dd) = regions::daily::ymd(day);
+    // Le 29/02 se fête le 28 les années non bissextiles.
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let mine = |d: &save::DateToCelebrate| (d.month as u32, d.day as u32) == (mm, dd) || (!leap && (d.month, d.day) == (2, 29) && (mm, dd) == (2, 28));
+    if let Some(d) = ctx.save.dates.iter().find(|d| mine(d)) {
         let cols = [rgb(240, 120, 140), rgb(255, 196, 40), rgb(110, 180, 240), rgb(130, 200, 120), rgb(190, 140, 230)];
+        let tt = if calm { 0.0 } else { t };
         for k in 0..70u32 {
             let h = (k.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0;
             let h2 = (k.wrapping_mul(40_503) % 997) as f32 / 997.0;
             let speed = 40.0 + 50.0 * h2;
-            let y = view.y + ((h * view.h + if calm { 0.0 } else { t * speed }) % (view.h + 40.0)) - 20.0;
-            let x = view.x + h2 * view.w + 12.0 * (t * 1.3 + k as f32).sin();
-            let a = if calm { 0.0 } else { t * 2.0 + k as f32 };
+            let y = view.y + ((h * view.h + tt * speed) % (view.h + 40.0)) - 20.0;
+            let x = view.x + h2 * view.w + 12.0 * (tt * 1.3 + k as f32).sin();
+            let a = tt * 2.0 + k as f32;
             let d2 = vec2(a.cos(), a.sin()) * 7.0;
             draw_line(x - d2.x, y - d2.y, x + d2.x, y + d2.y, 5.0, cols[k as usize % cols.len()]);
         }
-        draw_date_icon(d.icon, vec2(V_W * 0.5 + 120.0, 400.0 - 250.0 + 6.0), 70.0, &univers::UNIVERSES[0], t);
+        draw_date_icon(d.icon, vec2(V_W * 0.5 + 120.0, 156.0), 70.0, &univers::UNIVERSES[0], tt);
     }
-    if ev.contains(&E::Nadal) {
-        fetes::draw_snow(view, t, calm);
+}
+
+/// Le devant de l'accueil les jours de fête (au-dessus du logo et de la barre du Sentier) : la Befana qui
+/// passe, et les douze raisins de minuit.
+fn home_fetes_front(ctx: &Ctx, view: Rect, t: f32) {
+    use regions::calendrier::{self as cal, Evenement as E};
+    if ctx.save.calendar_off {
+        return;
     }
+    let (day, sec, ev) = live_now(ctx);
+    let calm = ctx.save.reduce_motion;
     if ev.contains(&E::FeveEtBefana) && !calm {
         // La Befana traverse le ciel toutes les 18 s, en 4 s.
         let k = t.rem_euclid(18.0) / 4.0;
@@ -504,22 +518,29 @@ fn home_fetes(ctx: &Ctx, view: Rect, t: f32) {
             fetes::draw_broom(view, k);
         }
     }
-    if ctx.save.calendar_off {
-        return;
-    }
-    // Les douze raisins : de 23:59:48 à minuit, un grain par coup de cloche ; puis la gerbe quelques secondes.
-    let (_, m, d) = regions::daily::ymd(day);
-    let grain = cal::grain_douze_raisins(day, sec);
-    if let Some(g) = grain {
-        fetes::draw_grapes(view, g, (sec - cal::DOUZE_RAISINS_DEBUT_SEC) as f32 + t.fract());
+    // Les douze raisins : le cadran attend pendant les cuartos, puis un grain par coup de minuit (un coup de
+    // cloche chacun), puis la gerbe. La phase suit l'horloge, pas le temps de l'appli.
+    if let Some(g) = cal::grain_douze_raisins(day, sec) {
+        let frac = platform::now().fract() as f32;
+        let pas = cal::DOUZE_RAISINS_PAS;
+        let tg = if calm {
+            0.5
+        } else if g >= 12 && sec >= 12 * pas {
+            (sec - 12 * pas) as f32 + frac
+        } else if g == 0 {
+            frac
+        } else {
+            ((sec % pas) as f32 + frac).min(0.99)
+        };
+        fetes::draw_grapes(view, g, tg);
         GRAPE_RUNG.with(|r| {
-            if r.get() != g {
+            if g > 0 && r.get() != g {
                 r.set(g);
                 ctx.audio.play(Sfx::Star);
+            } else if g == 0 {
+                r.set(0);
             }
         });
-    } else if (m, d) == (1, 1) && sec < 8 {
-        fetes::draw_grapes(view, 12, sec as f32 + t.fract());
     }
 }
 
@@ -576,7 +597,8 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) {
     LOGO.with(|cell| {
         let mut lp = cell.borrow_mut();
         lp.off.resize(letters.len(), 0.0);
-        let band = inp.press_pos.y > y - 95.0 && inp.press_pos.y < y + 25.0;
+        // La bande des lettres elles-mêmes (la petite grille au-dessus reste à part).
+        let band = inp.press_pos.y > y - 55.0 && inp.press_pos.y < y + 55.0;
         if inp.pressed && band {
             lp.held = (0..letters.len()).find(|&k| (inp.pos.x - (base[k] + lp.off[k])).abs() < widths[k] * 0.5).map(|k| (k, inp.pos.x - base[k] - lp.off[k]));
         }
@@ -631,12 +653,14 @@ fn fix_skill(ctx: &mut Ctx) {
 fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     fix_skill(ctx);
     univers::draw_background(u, view, t);
-    home_fetes(ctx, view, t);
+    home_fetes_back(ctx, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
     title_logo(ctx, inp, u, 400.0, t);
     // Le prochain but, toujours visible : la fine barre du Sentier.
-    if collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t) {
+    let to_sentier = collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t);
+    home_fetes_front(ctx, view, t);
+    if to_sentier {
         ctx.audio.play(Sfx::Click);
         return Some(Screen::Sentier);
     }
@@ -1168,7 +1192,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
         rrect(card.x, card.y, card.w, card.h, 30.0, alpha(u.panel, 0.94));
         draw_date_icon(d.icon, vec2(V_W * 0.5, card.y + 110.0), 120.0, u, t);
         let mut changed = false;
-        for (col, x) in [(0, V_W * 0.5 - 150.0), (1, V_W * 0.5 + 150.0)] {
+        for (col, x) in [(0, V_W * 0.5 - 170.0), (1, V_W * 0.5 + 170.0)] {
             let v = if col == 0 { d.day } else { d.month };
             text_c(f, &format!("{v:02}"), x, card.y + 300.0, 90.0, u.ink);
             // ◀ moins un, ▶ plus un, de part et d'autre du nombre.
@@ -1179,11 +1203,11 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
                     ctx.audio.play(Sfx::Click);
                     changed = true;
                     if col == 0 {
-                        let max = days_in[d.month as usize - 1];
+                        let max = days_in.get((d.month as usize).wrapping_sub(1)).copied().unwrap_or(31);
                         d.day = ((d.day as i32 - 1 + dir).rem_euclid(max as i32) + 1) as u8;
                     } else {
                         d.month = ((d.month as i32 - 1 + dir).rem_euclid(12) + 1) as u8;
-                        d.day = d.day.min(days_in[d.month as usize - 1]);
+                        d.day = d.day.min(days_in[d.month as usize - 1]).max(1);
                     }
                 }
             }
@@ -1258,18 +1282,21 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
             *edit = Some(ctx.save.dates.len() - 1);
         }
     }
+    // Coller un code cadeau (tant qu'il reste de la place).
     let paste = Rect::new(60.0 + half, y + 10.0, half, 100.0);
-    if ui::text_button(inp, ctx, paste, tr(ctx.lang, T::BackupLoad), u.panel, u.ink) {
+    if ctx.save.dates.len() < 8 && ui::text_button(inp, ctx, paste, tr(ctx.lang, T::BackupLoad), u.panel, u.ink) {
         ctx.audio.play(Sfx::Click);
-        match platform::paste_text(tr(ctx.lang, T::GiftPrompt)).as_deref().and_then(save::DateToCelebrate::from_gift) {
-            Some(d) if ctx.save.dates.len() < 8 => {
-                if !ctx.save.dates.contains(&d) {
+        let text = platform::paste_text(tr(ctx.lang, T::GiftPrompt));
+        match text.as_deref().map(save::DateToCelebrate::from_gift) {
+            None => ctx.toast = Some((tr(ctx.lang, T::BackupNone).to_string(), 0.0)),
+            Some(None) => ctx.toast = Some((tr(ctx.lang, T::BackupBad).to_string(), 0.0)),
+            Some(Some(d)) => {
+                if !ctx.save.dates.iter().any(|x| (x.month, x.day) == (d.month, d.day)) {
                     ctx.save.dates.push(d);
                     ctx.save.store();
                 }
                 ctx.toast = Some((tr(ctx.lang, T::GiftAdded).to_string(), 0.0));
             }
-            _ => ctx.toast = Some((tr(ctx.lang, T::BackupBad).to_string(), 0.0)),
         }
     }
     None

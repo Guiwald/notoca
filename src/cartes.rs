@@ -362,7 +362,8 @@ pub fn opens_on(nom: &str) -> u32 {
         "etoile" => date(1, 6),
         "coeur" => date(2, 14),
         "trefle" => date(3, 17),
-        "lune" => crate::calendrier::prochaine_pleine_lune(d0),
+        // La première pleine lune de janvier (pas le même jour que le sapin).
+        "lune" => crate::calendrier::prochaine_pleine_lune(date(1, 1)),
         "N" => defi(100),
         "O" => defi(200),
         "T" => defi(300),

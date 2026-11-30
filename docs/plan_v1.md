@@ -233,22 +233,18 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (30/11/2026, 11 h)
+## Où reprendre (30/11/2026, 11 h 30)
 
-- **v1.0.0 publiée et vérifiée** (tag `v1.0.0`).
-- **v1.1 « Calendrier vivant »**, en local (pas poussée), à publier avant le 20/12/2026 :
-  - fait et vérifié sur l'émulateur (horloge avancée) :
-    - `calendrier.rs` (Gemini) et `fetes.rs` (dessins du lot 1 par Gemini) ;
-    - Nadal (neige, houx, grelots), Inocentada, douze raisins, fève et Befana, numéros brodés, moments rares ;
-    - le réglage « Calendrier vivant » ;
-    - le logo qui ne se touche pas et NOTACO ;
-    - l'Almanach (fêtes à venir en silhouette) ;
-    - les dates à fêter et leur code cadeau ;
-    - la grille du logo corrigée.
-  - en cours : Gemini écrit le lot 2 et le lot 3 (`~/.agy-perso/espace/notoca-lot2/` : `calendrier.rs` étendu,
-    `fetes_lot2.rs`) ; un agent Claude fait les cartes postales (`src/cartes.rs`, `gen::generate_with_fixed`,
-    `examples/postcards_trial.rs`, non commités) ; le juge tranche les modes secrets
-    (`docs/idees/modes_secrets/verdict.md`) ; relecture des nouveaux textes.
-  - reste : intégrer et tester ces trois chantiers, une relecture du code, publier.
-- **Rogue-like** : étape 0 concluante (`docs/idees/roguelike/essai_generateur.md`) ; prochaine étape : le
-  prototype de 9 grilles (et une version courte « pour le bus »).
+- **v1.1.0** (publication en cours) :
+  - **Calendrier vivant, lot 1** : `calendrier.rs` et `fetes.rs`, par Gemini. Nadal, Inocentada, les douze
+    raisins (sur les coups de minuit, pas sur les cuartos), fève et Befana, numéros brodés, moments rares ;
+    le réglage.
+  - **Almanach** : les fêtes, et les 13 cartes postales, chacune ouverte à sa date.
+  - **Dates à fêter** et leur code cadeau ; le logo qui ne se touche pas, et NOTACO.
+  - **Correctif** : « Deux par ligne » 8×8 retiré (deux placements seulement). Les 105 dimanches du défi et
+    Expert 11 et 14 passent en 9×9 ; Expert v3 garde les autres étoiles.
+  - **Relue** par Claude et par Gemini ; leurs bogues sont corrigés.
+  - **À installer par toute la famille avant le dimanche 6/12** (défi #7, le premier « Deux par ligne »).
+- **v1.2** : brancher le lot 2 de Gemini (`~/.agy-perso/espace/notoca-lot2/` : `calendrier.rs` étendu et
+  `fetes_lot2.rs`, testés dans une copie) ; le premier lot des modes secrets (`docs/idees/modes_secrets/verdict.md`).
+- **Rogue-like** : prototype de 9 grilles (et une version courte).

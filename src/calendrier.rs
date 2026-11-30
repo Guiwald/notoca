@@ -23,8 +23,13 @@ pub const NUMEROS_BRODES: [u32; 5] = [100, 365, 500, 1000, 1470];
 /// Minute locale de début de la fenêtre des douze raisins : 23:59 (`23 × 60 + 59 = 1439`).
 pub const DOUZE_RAISINS_MINUTE: u16 = 23 * 60 + 59;
 
-/// Seconde locale exacte de début des douze raisins : 23:59:48 (`23 × 3600 + 59 × 60 + 48 = 86 388`).
-pub const DOUZE_RAISINS_DEBUT_SEC: u32 = 23 * 3600 + 59 * 60 + 48;
+/// Les douze raisins, comme à la Puerta del Sol : avant minuit, les « cuartos » (le piège : on n'y mange
+/// rien) ; les douze coups de minuit tombent à 00:00:00 puis toutes les [`DOUZE_RAISINS_PAS`] secondes, un
+/// grain par coup. Le cadran s'affiche dès 23:59:45 le 31/12, et la gerbe jusqu'à 00:00:45 le 1/1.
+pub const DOUZE_RAISINS_DEBUT_SEC: u32 = 23 * 3600 + 59 * 60 + 45;
+
+/// L'intervalle entre deux coups de minuit (secondes).
+pub const DOUZE_RAISINS_PAS: u32 = 3;
 
 /// Un événement du Calendrier vivant (lot 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +66,7 @@ pub fn minute_locale(unix_secs: f64, offset_min: i32) -> u16 {
 pub fn evenements(jour: u32, minute: u16) -> Vec<Evenement> {
     let (_, m, d) = daily::ymd(jour);
     let mut out = evenements_du_jour(jour, m, d);
-    if m == 12 && d == 31 && minute == DOUZE_RAISINS_MINUTE {
+    if (m == 12 && d == 31 && minute == DOUZE_RAISINS_MINUTE) || (m == 1 && d == 1 && minute == 0) {
         out.push(Evenement::DouzeRaisins);
     }
     out
@@ -83,8 +88,15 @@ pub fn evenements_seconde(jour: u32, seconde: u32) -> Vec<Evenement> {
 /// ou `None` en dehors de ces douze secondes.
 pub fn grain_douze_raisins(jour: u32, seconde: u32) -> Option<u8> {
     let (_, m, d) = daily::ymd(jour);
+    let fin = 12 * DOUZE_RAISINS_PAS;
     if m == 12 && d == 31 && (DOUZE_RAISINS_DEBUT_SEC..86_400).contains(&seconde) {
-        Some((seconde - DOUZE_RAISINS_DEBUT_SEC + 1) as u8)
+        // Les cuartos : le cadran attend, aucun grain.
+        Some(0)
+    } else if m == 1 && d == 1 && seconde < fin {
+        Some((seconde / DOUZE_RAISINS_PAS + 1) as u8)
+    } else if m == 1 && d == 1 && seconde < fin + 9 {
+        // Les douze grains mangés : la gerbe.
+        Some(12)
     } else {
         None
     }
@@ -648,23 +660,26 @@ mod tests {
         assert_eq!(evenements(j(2026, 12, 28), 720), vec![Evenement::Inocentada]);
         assert!(evenements(j(2026, 12, 29), 720).is_empty());
 
-        // Douze raisins : 31 décembre à partir de 23:59:48 jusqu'à 00:00.
+        // Douze raisins : les cuartos de 23:59:45 à minuit (aucun grain), puis un grain par coup de minuit,
+        // à 00:00:00 et toutes les 3 s, et la gerbe jusqu'à 00:00:45.
         let dec31 = j(2026, 12, 31);
         let jan01 = j(2027, 1, 1);
         assert!(evenements(dec31, 23 * 60 + 58).is_empty());
         assert_eq!(evenements(dec31, 23 * 60 + 59), vec![Evenement::DouzeRaisins]);
-        assert!(evenements(jan01, 0).is_empty());
+        assert_eq!(evenements(jan01, 0), vec![Evenement::DouzeRaisins]);
+        assert!(evenements(jan01, 1).is_empty());
 
-        assert!(evenements_seconde(dec31, 23 * 3600 + 59 * 60 + 47).is_empty());
-        assert_eq!(grain_douze_raisins(dec31, 86_387), None);
-        for s in 86_388..86_400 {
+        assert!(evenements_seconde(dec31, 23 * 3600 + 59 * 60 + 44).is_empty());
+        for s in 86_385..86_400 {
+            assert_eq!(grain_douze_raisins(dec31, s), Some(0), "cuartos à {s}");
             assert_eq!(evenements_seconde(dec31, s), vec![Evenement::DouzeRaisins]);
-            assert_eq!(grain_douze_raisins(dec31, s), Some((s - 86_388 + 1) as u8));
         }
-        assert_eq!(grain_douze_raisins(dec31, 86_388), Some(1));
-        assert_eq!(grain_douze_raisins(dec31, 86_399), Some(12));
-        assert_eq!(grain_douze_raisins(dec31, 86_400), None);
-        assert!(evenements_seconde(jan01, 0).is_empty());
+        assert_eq!(grain_douze_raisins(jan01, 0), Some(1));
+        assert_eq!(grain_douze_raisins(jan01, 2), Some(1));
+        assert_eq!(grain_douze_raisins(jan01, 3), Some(2));
+        assert_eq!(grain_douze_raisins(jan01, 33), Some(12));
+        assert_eq!(grain_douze_raisins(jan01, 44), Some(12));
+        assert_eq!(grain_douze_raisins(jan01, 45), None);
         assert!(evenements(dec31, 1440).is_empty(), "minute hors borne ignorée");
 
         // Fève et Befana : 6 janvier.
@@ -689,8 +704,8 @@ mod tests {
     #[test]
     fn heure_locale() {
         let dec31 = j(2026, 12, 31) as f64 * 86_400.0;
-        // 22:59:48 UTC en Espagne l'hiver (+60 min) = 23:59:48 locale le 31/12.
-        let instant = dec31 + (22 * 3600 + 59 * 60 + 48) as f64;
+        // 22:59:45 UTC en Espagne l'hiver (+60 min) = 23:59:45 locale le 31/12.
+        let instant = dec31 + (22 * 3600 + 59 * 60 + 45) as f64;
         let jour = daily::day_of(instant, 60);
         let sec = seconde_locale(instant, 60);
         let min = minute_locale(instant, 60);

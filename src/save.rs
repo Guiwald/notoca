@@ -79,7 +79,8 @@ impl DateToCelebrate {
     pub fn from_gift(text: &str) -> Option<DateToCelebrate> {
         const A: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
         let up: String = text.to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
-        let body = &up[up.find("FETE-")? + 5..];
+        // Le dernier « FETE- » du texte (un message peut dire « fête » juste avant le code).
+        let body = &up[up.rfind("FETE-")? + 5..];
         let digits: Vec<u32> = body.bytes().take(4).map(|b| A.iter().position(|&c| c == b).map(|p| p as u32)).collect::<Option<_>>()?;
         if digits.len() != 4 {
             return None;
@@ -459,6 +460,15 @@ impl SaveData {
     /// Remet d'aplomb une sauvegarde lue. Renvoie vrai si quelque chose a changé.
     fn upgrade(&mut self) -> bool {
         let mut changed = false;
+        // Des dates à fêter lisibles (une sauvegarde trafiquée ne doit pas faire tomber l'éditeur).
+        let days_in = [31u8, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        let before = self.dates.len();
+        self.dates.retain(|d| (1..=12).contains(&d.month) && d.day >= 1 && d.day <= days_in[d.month as usize - 1]);
+        self.dates.truncate(8);
+        for d in &mut self.dates {
+            d.icon = d.icon.min(DATE_ICONS - 1);
+        }
+        changed |= self.dates.len() != before;
         self.stars.resize(SKILLS, Vec::new());
         self.best.resize(SKILLS, Vec::new());
         self.auto_best.resize(SKILLS, Vec::new());
