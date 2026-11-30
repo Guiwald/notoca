@@ -91,3 +91,61 @@ Ses retours, résumés :
     `SaveData.geo_earned`, test `old_saves_keep_the_atelier`. Un nouveau joueur le reçoit avec sa cérémonie,
     « Nouvel univers · Atelier ».
 
+## 4. Une joueuse rapide (30/11/2026, en v1.2.0 sur Android)
+
+Ses retours, par messages au propriétaire, après ses premières parties. Vérifiés dans le code du tag `v1.2.0`.
+
+1. **Recommencer au bout de trois erreurs** : « au bout de 3 erreurs par exemple on doit recommencer le
+   niveau ».
+   - Existe en Lucifer (trois flammes).
+   - **Arrive en v1.3** : le réglage « Vies », éteint au départ. Trois cœurs par grille ; au troisième, la
+     grille est perdue et se rejoue (« Réessayer »).
+2. **Croix et pièces pas assez visibles** : « les croix et diamants pas assez visibles ». Les « diamants »
+   sont « les gemmes » : sans doute les pièces de l'Atelier, offert d'office en v1.2 (à confirmer).
+   - C'est le deuxième retour sur la lisibilité de la grille, après « les cases pas assez séparées » (§2).
+   - Dans le code (`ATELIER`, `src/univers.rs`) : une gemme blanche à facettes grises et au contour sombre ;
+     une croix simple, de la couleur du trait ; des régions parfois pâles (jaune `FAE672`, bleu pâle
+     `D7E7FA`).
+3. **Sauter des niveaux** : elle a vu qu'on peut jouer jusqu'à deux grilles après la première non finie, et
+   que la suite attend qu'elles soient faites (`level_open`, `src/save.rs`). Elle n'en demande pas plus :
+   sauter un niveau, « je pense pas ». Rien à faire.
+4. **Effacer une croix posée sans le vouloir** : « si on met une croix sans faire exprès on peut pas
+   l'enlever ». Le propriétaire : « c'est vrai je m'étais fait la remarque ».
+   - **Existe, mais caché** : glisser le doigt depuis la croix vers une case voisine l'efface
+     (`Board::paint`, `erase`), et « Annuler » défait le dernier geste. Le jeu le dit une fois, dans les
+     premières grilles (« Glisse le doigt pour poser des croix, ou pour les effacer »), puis dans l'indice
+     d'une croix mal placée.
+   - Le piège : toucher la croix une deuxième fois tente une pièce. Sur une case hors de la solution, c'est
+     une erreur (en v1.3 avec les Vies, un cœur perdu), et la case reste marquée fausse : ni toucher ni
+     glisser ne l'efface.
+   - **Transmis à `notoca-v1`** (remarque du propriétaire) : rendre l'effacement facile à trouver.
+5. **Plus difficile, moins répétitif** : « il faudrait juste un peu augmenter la difficulté, la ça reste un
+   peu répétitif », et « mettre de temps en temps des niveaux plus durs avec moins de vie ou autre ». Puis :
+   « le niveau monte un peu quand même ».
+   - Existe :
+     - dans chaque chapitre de dix grilles, la 8e est un pic, la 4e et la 9e des respirations (`spec`,
+       `src/campaign.rs`) ;
+     - Expert (10×10 et 11×11, deux variantes de règles) s'ouvre après 30 grilles Difficiles, ou tout de
+       suite par l'Épreuve : le petit bouton rond sur le cadenas d'Expert ;
+     - Lucifer et ses trois flammes ; le Chrono, ouvert dès le début (bouton de l'accueil).
+   - On ne sait pas encore à quelle difficulté elle joue : la question lui est posée.
+6. **Une monnaie pour choisir ses habillages** : « ça serait peut être bien un système d'argent pour
+   débloquer les skin plutôt que de les débloquer sans choisir non? »
+   - Le verdict a écarté la monnaie (§11, « Éclats d'Atelier ») : elle crée des comptes et l'air d'un jeu à
+     achats. La v1.3 écrit « Rien ne s'achète ».
+   - Le besoin derrière : **choisir** ce qu'on débloque. On lui demande ce qu'elle voudrait débloquer en
+     premier.
+7. **Des grilles plus ou moins grandes** : « faire des grilles plus ou moins grandes si possible? » Le
+   propriétaire : « Les grilles grandissent non? »
+   - Existe : la taille monte avec la difficulté. Facile va de 5×5 à 7×7, Moyen de 7×7 à 9×9, Difficile de
+     8×8 à 10×10, Expert jusqu'à 11×11.
+   - Pas clair : choisir sa taille, ou alterner petites et grandes grilles ? La question lui est posée.
+
+### À étudier
+
+- **La lisibilité des pièces et des croix** (point 2), avec le trait entre les cases (§2) : deux joueuses le
+  disent. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par univers.
+- **Choisir ses récompenses sans monnaie** (point 6).
+- **Des grilles plus dures de temps en temps, avec moins de vies** (point 5).
+- **Les tailles** (point 7), selon sa réponse.
+
