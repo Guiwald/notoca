@@ -18,6 +18,7 @@ mod tuto;
 mod sfx;
 mod ui;
 mod univers;
+mod vies;
 
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::*;
@@ -1112,6 +1113,10 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
     let count = ctx.campaigns[skill.index()].len();
     icon_star(vec2(V_W * 0.5 - 50.0, 140.0), 20.0, rgb(255, 196, 40));
     draw_text_left(f, &format!("{} / {}", stars, 3 * count), V_W * 0.5 - 22.0, 140.0, 32.0, u.ink);
+    // Les vies allumées : un petit cœur témoin (pas en Lucifer, qui a ses flammes).
+    if ctx.save.lives && skill != Skill::Lucifer {
+        vies::draw_heart(vec2(V_W - 64.0, 70.0), 18.0, vies::HEART);
+    }
     let pages = count.div_ceil(25);
     *page = (*page).min(pages.saturating_sub(1));
     let cell = 118.0;
@@ -1294,6 +1299,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         }
         v.extend([
             (T::AutoCross, Some(T::AutoCrossDesc), s.auto_cross, 1),
+            // Les vies (docs/idees/vies.md).
+            (T::Lives, Some(T::LivesDesc), s.lives, 14),
             (T::ShowTimer, None, s.show_timer, 2),
         ]);
         v.push((T::Patterns, Some(T::PatternsDesc), false, 3));
@@ -1346,6 +1353,14 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
                 }
                 1 => s.auto_cross = !s.auto_cross,
+                14 => {
+                    // Les vies : trois ampoules offertes la première fois qu'on les allume.
+                    s.lives = !s.lives;
+                    if s.lives && !s.bulbs_given {
+                        s.bulbs = vies::BULBS_MAX;
+                        s.bulbs_given = true;
+                    }
+                }
                 2 => s.show_timer = !s.show_timer,
                 3 => s.pattern_level = (s.pattern_level + 1) % 3,
                 4 => s.hide_ghost = !s.hide_ghost,

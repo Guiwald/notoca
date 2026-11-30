@@ -330,6 +330,13 @@ table! {
     // --- Tutoriel --------------------------------------------------------------------------------
     TutoTap => ["Touche une case : une croix. Touche-la encore : une pièce.", "Tap a cell: a cross. Tap it again: a piece.", "Tocca una casella: una croce. Toccala di nuovo: un pezzo.", "Toca una casilla: una cruz. Tócala otra vez: una pieza.", "Toca una casella: una creu. Toca-la altra volta: una peça.", "Tapáil cearnóg: cros. Tapáil arís í: píosa."],
     TutoDrag => ["Glisse le doigt pour poser des croix, ou pour les effacer.", "Drag your finger to place crosses, or to erase them.", "Trascina il dito per mettere delle croci, o per cancellarle.", "Desliza el dedo para poner cruces o para borrarlas.", "Llisca el dit per a posar creus o per a esborrar-les.", "Tarraing do mhéar chun crosa a chur, nó chun iad a scriosadh."],
+
+    // --- Les vies (docs/idees/vies.md) -----------------------------------------------------------
+    Lives => ["Vies", "Lives", "Vite", "Vidas", "Vides", "Saolta"],
+    LivesDesc => ["Une erreur coûte un cœur. Tu en as trois.", "A mistake costs a heart. You have three.", "Un errore costa un cuore. Ne hai tre.", "Un error cuesta un corazón. Tienes tres.", "Un error costa un cor. En tens tres.", "Cosnaíonn botún croí. Tá trí cinn agat."],
+    LivesLost => ["Plus de cœurs : la grille est perdue.", "No hearts left: the grid is lost.", "Niente più cuori: la griglia è persa.", "No quedan corazones: el tablero está perdido.", "No queden cors: la graella està perduda.", "Níl croí ar bith fágtha: tá an ghreille caillte."],
+    HintBulb => ["prend une ampoule", "uses a bulb", "usa una lampadina", "gasta una bombilla", "gasta una bombeta", "úsáideann sé bolgán"],
+    HintHeart => ["coûte un cœur", "costs a heart", "costa un cuore", "cuesta un corazón", "costa un cor", "cosnaíonn sé croí"],
 }
 
 #[cfg(test)]
