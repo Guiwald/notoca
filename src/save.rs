@@ -78,6 +78,9 @@ pub struct SaveData {
     /// ces champs), 3 coupé.
     pub fx_down: u8,
     pub melody_down: u8,
+    /// Le « Calendrier vivant » coupé (les décors de certains jours, les moments rares). Allumé par défaut :
+    /// le champ absent d'une ancienne sauvegarde vaut faux.
+    pub calendar_off: bool,
     /// Croix automatiques (désactivées par défaut).
     pub auto_cross: bool,
     /// Chrono affiché pendant la partie.
@@ -302,6 +305,7 @@ impl Default for SaveData {
             sound: true,
             fx_down: 0,
             melody_down: 0,
+            calendar_off: false,
             auto_cross: false,
             show_timer: true,
             pattern_level: 0,

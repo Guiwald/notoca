@@ -429,7 +429,26 @@ fn back_button(ctx: &Ctx, inp: &Input, u: &univers::Universe) -> bool {
     hit
 }
 
-fn title_logo(ctx: &Ctx, u: &univers::Universe, y: f32, t: f32) {
+/// Le logo dont les lettres refusent de se toucher (le nom est la règle) : on peut en saisir une et la
+/// pousser, les autres s'écartent ; au lâcher, tout revient. Et, un lancement sur mille, « NOTACO » : deux
+/// lettres interverties qui se remettent en place.
+struct LogoPlay {
+    /// Décalage horizontal de chaque lettre, et la lettre tenue (avec l'écart au doigt).
+    off: Vec<f32>,
+    held: Option<(usize, f32)>,
+    /// NOTACO : jusqu'à quand les deux lettres restent interverties (temps de l'accueil).
+    swap_until: f32,
+}
+
+thread_local! {
+    static LOGO: std::cell::RefCell<LogoPlay> = std::cell::RefCell::new(LogoPlay {
+        off: Vec::new(),
+        held: None,
+        swap_until: if (platform::now() * 1000.0) as u64 % 1000 == 0 { 2.4 } else { 0.0 },
+    });
+}
+
+fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) {
     let f = &ctx.fonts.main;
     let name = tr(ctx.lang, T::GameName);
     // Une petite grille 4×4 animée au-dessus du nom.
@@ -448,7 +467,61 @@ fn title_logo(ctx: &Ctx, u: &univers::Universe, y: f32, t: f32) {
         let k = ((t * 1.2 - r as f32 * 0.35).rem_euclid(4.0)).min(1.0);
         univers::draw_piece(u, vec2(x0 + sol[r] as f32 * s + s * 0.5, y0 + r as f32 * s + s * 0.5), s, k, t + r as f32);
     }
-    text_c_outline(f, name, V_W * 0.5, y, 112.0, WHITE, u.border);
+    // Les lettres, une par une.
+    let size = 112.0;
+    let letters: Vec<String> = name.chars().map(|c| c.to_string()).collect();
+    let widths: Vec<f32> = letters.iter().map(|l| text_size(f, l, size).x).collect();
+    let total: f32 = widths.iter().sum();
+    let mut base = Vec::with_capacity(letters.len());
+    let mut x = V_W * 0.5 - total * 0.5;
+    for w in &widths {
+        base.push(x + w * 0.5);
+        x += w;
+    }
+    LOGO.with(|cell| {
+        let mut lp = cell.borrow_mut();
+        lp.off.resize(letters.len(), 0.0);
+        let band = inp.press_pos.y > y - 95.0 && inp.press_pos.y < y + 25.0;
+        if inp.pressed && band {
+            lp.held = (0..letters.len()).find(|&k| (inp.pos.x - (base[k] + lp.off[k])).abs() < widths[k] * 0.5).map(|k| (k, inp.pos.x - base[k] - lp.off[k]));
+        }
+        if !inp.down {
+            lp.held = None;
+        }
+        if let Some((k, grab)) = lp.held {
+            lp.off[k] = inp.pos.x - grab - base[k];
+            // Les autres s'écartent : jamais deux lettres collées (un écart d'au moins 4 points).
+            let gap = 4.0;
+            for j in (0..k).rev() {
+                let limit = base[j + 1] + lp.off[j + 1] - widths[j + 1] * 0.5 - gap - widths[j] * 0.5;
+                if base[j] + lp.off[j] > limit {
+                    lp.off[j] = limit - base[j];
+                }
+            }
+            for j in k + 1..letters.len() {
+                let limit = base[j - 1] + lp.off[j - 1] + widths[j - 1] * 0.5 + gap + widths[j] * 0.5;
+                if base[j] + lp.off[j] < limit {
+                    lp.off[j] = limit - base[j];
+                }
+            }
+        } else {
+            for o in lp.off.iter_mut() {
+                *o *= 0.82;
+            }
+        }
+        // NOTACO : les lettres 4 et 6 (« o » et « a ») échangées, puis qui glissent à leur place.
+        let mut xs: Vec<f32> = (0..letters.len()).map(|k| base[k] + lp.off[k]).collect();
+        if t < lp.swap_until && letters.len() >= 6 {
+            let k = ((lp.swap_until - t) / 0.6).clamp(0.0, 1.0);
+            let (a, b) = (xs[3], xs[5]);
+            xs[3] = b + (a - b) * (1.0 - k);
+            xs[5] = a + (b - a) * (1.0 - k);
+        }
+        let lift = |k: usize| if lp.held.map_or(false, |(h, _)| h == k) { -8.0 } else { 0.0 };
+        for k in 0..letters.len() {
+            text_c_outline(f, &letters[k], xs[k], y + lift(k), size, WHITE, u.border);
+        }
+    });
 }
 
 /// Une difficulté choisie mais fermée (sauvegarde ancienne, Lucifer pas encore prêt) : on revient à Difficile.
@@ -465,7 +538,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     univers::draw_background(u, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
-    title_logo(ctx, u, 400.0, t);
+    title_logo(ctx, inp, u, 400.0, t);
     // Le prochain but, toujours visible : la fine barre du Sentier.
     if collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t) {
         ctx.audio.play(Sfx::Click);
@@ -784,6 +857,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             (T::QuickReplay, Some(T::QuickReplayDesc), s.quick_replay, 7),
             (T::LeftHanded, Some(T::LeftHandedDesc), s.left_handed, 8),
             (T::PairDots, Some(T::PairDotsDesc), s.pair_dots, 9),
+            (T::LiveCalendar, Some(T::LiveCalendarDesc), !s.calendar_off, 12),
         ]);
         v
     };
@@ -814,6 +888,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                     s.fx_down = (s.fx_down + 1) % 4;
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
                 }
+                12 => s.calendar_off = !s.calendar_off,
                 11 => {
                     s.melody_down = (s.melody_down + 1) % 4;
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
@@ -947,7 +1022,7 @@ fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe
     if back_button(ctx, inp, u) {
         return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
     }
-    title_logo(ctx, u, 480.0, t);
+    title_logo(ctx, inp, u, 480.0, t);
     text_wrap_c(f, tr(ctx.lang, T::Dedication), V_W * 0.5, 600.0, 40.0, V_W - 120.0, u.accent);
     text_wrap_c(f, tr(ctx.lang, T::CreditsBody), V_W * 0.5, 720.0, 28.0, V_W - 140.0, alpha(u.ink, 0.75));
     text_c(f, &format!("v{}", env!("CARGO_PKG_VERSION")), V_W * 0.5, 1180.0, 24.0, alpha(u.ink, 0.4));
