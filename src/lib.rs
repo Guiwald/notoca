@@ -3,7 +3,6 @@
 pub mod backup;
 pub mod calendrier;
 pub mod campaign;
-pub mod cartes;
 pub mod chrono;
 pub mod daily;
 pub mod exact;
