@@ -1,5 +1,6 @@
 //! Moteur du jeu, sans rendu : grilles, règles, solveurs, générateur.
 
+pub mod ambiance;
 pub mod backup;
 pub mod calendrier;
 pub mod campaign;
