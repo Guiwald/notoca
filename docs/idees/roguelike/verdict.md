@@ -318,3 +318,12 @@ faire de la Traversée le seul chemin vers les tampons.
 4. **Les insignes** : rien de nouveau, ou un treizième pour le cran 10 gagné sans 🪄 ?
 5. **La joueuse rapide** : le temps total dans le message lui suffit-il, ou veut-elle un record de temps par
    cran, au risque d'un second Chrono ?
+
+## 8. Réponses du propriétaire (30/11/2026)
+
+1. **La durée** : oui, neuf grilles ; et peut-être une **version courte**, « pour quand on attend le bus ».
+2. **Le Papier** : d'accord, plus tard, pour quelques gardiens.
+3. **Le Carnet et 🪄** : d'accord, une grille faite avec les croix automatiques ne compte jamais pour le tampon,
+   dans aucun mode.
+4. **Un treizième insigne** pour le cran 10 gagné sans 🪄 : d'accord.
+5. **La joueuse rapide** : d'accord, le temps total dans le message ; pas de record par cran.

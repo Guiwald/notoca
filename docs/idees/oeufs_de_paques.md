@@ -109,3 +109,16 @@ avant de promettre quoi que ce soit).
 3. **Les cartes postales** valent-elles un essai au générateur ?
 4. **Une mascletà franchement sonore**, au volume des effets : acceptable ?
 5. **L'Almanach** montre-t-il les dates à venir en silhouette, ou seulement les dates passées ?
+
+## 6. Réponses du propriétaire (30/11/2026)
+
+1. **Les dates personnelles** : oui aux deux. Un réglage « Dates à fêter » gardé dans la seule sauvegarde du
+   joueur, et un code cadeau privé. Aucune date ni aucun nom dans le code public.
+2. **Les fêtes régionales pour toutes les langues** : oui.
+3. **Les cartes postales** : oui, à faire. Le propriétaire propose certaines de ses photos, retravaillées, si
+   besoin : seulement des silhouettes qu'il aura choisies, sachant qu'elles deviendraient publiques (le
+   dépôt et la version web le sont).
+4. **Une mascletà franchement sonore** : oui (au volume des effets, réglable).
+5. **L'Almanach** : les fêtes à venir en silhouette, oui.
+6. **Ajout : des modes secrets**, qu'on découvre en jouant d'une certaine façon. Recherche approfondie à faire
+   sur ce qui est possible et sur la manière de l'implémenter (`docs/idees/modes_secrets/`).
