@@ -143,6 +143,19 @@ struct Refusal {
     zone: regions::puzzle::Bits,
 }
 
+/// La musique d'ambiance d'une partie, qui monte au fil des pièces posées
+/// (`docs/idees/musique_evolutive/verdict.md`).
+struct AmbState {
+    seq: regions::ambiance::Sequenceur,
+    pouls: regions::ambiance::Pouls,
+    /// Le volume de la montée (il suit l'étage : vite en montant, lentement en descendant).
+    gain: f32,
+    /// Un premier geste a eu lieu (une croix ou une pièce).
+    geste: bool,
+    /// La pause est signalée au séquenceur.
+    paused: bool,
+}
+
 thread_local! {
     /// « Recommencer » une grille (après une pause ou une défaite) : la partie suivante n'ouvre pas de secret,
     /// sa solution est en partie connue.
@@ -281,6 +294,8 @@ pub struct Play {
     pub log: PlaceLog,
     /// Les gestes qui comptent pour les modes secrets.
     trace: regions::secrets::Trace,
+    /// La musique d'ambiance (allumée, gagnée pour cet univers ; jamais au tutoriel, au Chrono ni en Lucifer).
+    amb: Option<AmbState>,
     /// Brouillon : activé, et ses pions fantômes (jamais vérifiés).
     draft: bool,
     ghosts: regions::puzzle::Bits,
@@ -417,6 +432,19 @@ impl Play {
             curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
             log: PlaceLog::default(),
             trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
+            amb: {
+                let music = ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{}:1", univers::UNIVERSES[uk].id));
+                (music && !lucifer && !tutorial && !chrono).then(|| {
+                    let seed = rand::gen_range(1u32, u32::MAX);
+                    AmbState {
+                        seq: regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
+                        pouls: regions::ambiance::Pouls::new(seed),
+                        gain: 0.0,
+                        geste: false,
+                        paused: false,
+                    }
+                })
+            },
             draft: false,
             ghosts: 0,
             last_real: 0.0,
@@ -484,6 +512,41 @@ impl Play {
         self.board.errors + if self.hints_free { 0 } else { self.board.hints }
     }
 
+    /// La musique d'ambiance, à chaque image : l'étage suit les pièces posées ; le séquenceur et le pouls
+    /// lancent leurs sons (jamais pendant la pause, le rideau, la leçon, ni après la victoire).
+    fn ambient_tick(&mut self, ctx: &Ctx, dt: f32) {
+        let hold = self.paused || self.curtain == Some(None) || self.lesson.is_some();
+        let over = self.outcome.is_some();
+        let (n, k) = (self.board.n() as u32, self.board.g.k);
+        let poses = self.board.stars.count_ones();
+        let any = self.board.stars != 0 || self.board.crosses != 0;
+        let (elapsed, t, uni) = (self.elapsed, self.t, self.uni);
+        let Some(a) = self.amb.as_mut() else { return };
+        if hold != a.paused {
+            a.seq.on_pause(hold);
+            a.paused = hold;
+        }
+        a.geste |= any;
+        let e = regions::ambiance::etage(a.geste, poses, n * k, elapsed);
+        a.gain = regions::ambiance::suivre_gain(a.gain, e, dt);
+        let notes = a.seq.avancer(dt);
+        let ready = ctx.audio.ambient.as_ref().map_or(false, |b| b.universe == uni);
+        if !ready || over {
+            return;
+        }
+        let g = regions::ambiance::GAIN_AMBIANCE * a.gain;
+        for note in notes {
+            // Au premier étage, seulement le bourdon.
+            if e <= 1 && note.role != regions::ambiance::Role::Bourdon {
+                continue;
+            }
+            ctx.audio.ambient_note(note.indice, note.volume * g);
+        }
+        if a.pouls.avancer(t, e >= 3 && !hold) {
+            ctx.audio.ambient_pulse(0.9 * g);
+        }
+    }
+
     fn handle_tap(&mut self, i: usize, ctx: &mut Ctx) {
         match self.board.tap(i) {
             Tap::Crossed => {
@@ -492,6 +555,9 @@ impl Play {
             }
             Tap::Placed => {
                 self.trace.placed(i);
+                if let Some(a) = &mut self.amb {
+                    a.seq.on_pose(i / self.board.n());
+                }
                 // Les croix automatiques ont servi (pas seulement été permises) : la grille sera 🪄.
                 self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
@@ -501,6 +567,9 @@ impl Play {
             }
             Tap::Won => {
                 self.trace.placed(i);
+                if let Some(a) = &mut self.amb {
+                    a.seq.on_pose(i / self.board.n());
+                }
                 self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
@@ -529,6 +598,9 @@ impl Play {
                 // Facile, l'indice se propose de lui-même.
                 if conflict.is_none() && self.hints_free && self.hints_allowed {
                     if let Some(h) = self.board.take_hint() {
+                        if let Some(a) = &mut self.amb {
+                            a.seq.on_indice();
+                        }
                         if let Hint::Step(st) = &h {
                             crate::collection::on_hint(ctx, st.tech);
                         }
@@ -714,6 +786,16 @@ impl Play {
         }
         let record = won && matches!(self.kind, PlayKind::Campaign(..)) && (self.best_before == 0 || secs < self.best_before);
         if won {
+            // La musique d'ambiance s'efface, et laisse un bouquet : trois notes en accord sous la mélodie.
+            if let Some(a) = &mut self.amb {
+                a.seq.on_victoire();
+                if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni) {
+                    let vol = 0.45 * regions::ambiance::GAIN_AMBIANCE * a.gain.max(0.55);
+                    for idx in b.bouquet {
+                        ctx.audio.ambient_note(idx, vol);
+                    }
+                }
+            }
             // La grille joue sa mélodie, colonne par colonne : la note de la ligne de chaque pièce.
             let n = self.board.n();
             for c in 0..n {
@@ -921,6 +1003,7 @@ impl Play {
                 Ev::Fx(f) => ctx.audio.play(f),
             }
         }
+        self.ambient_tick(ctx, dt);
         for p in &mut self.particles {
             p.p += p.v * dt;
             if p.leaf {
@@ -1024,6 +1107,9 @@ impl Play {
                 // à montrer tant que la grille n'a pas changé.
                 self.hint_stage = (self.hint_stage + 1).min(3);
             } else if let Some(h) = self.board.take_hint() {
+                if let Some(a) = &mut self.amb {
+                    a.seq.on_indice();
+                }
                 if let Hint::Step(st) = &h {
                     crate::collection::on_hint(ctx, st.tech);
                 }

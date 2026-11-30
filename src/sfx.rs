@@ -51,6 +51,9 @@ pub struct Audio {
     ticks: Vec<Sound>,
     /// Le son de pose équipé (v1.3) : (onde, univers, ses 15 notes), synthétisé à la demande.
     pub alt: Option<(u8, usize, Vec<Sound>)>,
+    /// La musique d'ambiance de l'univers en cours (v1.3), chargée à la demande, et son volume (0 : éteinte).
+    pub ambient: Option<AmbientBank>,
+    pub amb: f32,
     pub enabled: bool,
     /// Les volumes séparés (verdict §9.6), de 0 à 1 : les effets (et les tics), la mélodie (les notes).
     pub fx: f32,
@@ -59,7 +62,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn silent() -> Audio {
-        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, enabled: false, fx: 1.0, melody: 1.0 }
+        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0, melody: 1.0 }
     }
 
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
@@ -94,7 +97,7 @@ impl Audio {
                 ticks.push(snd);
             }
         }
-        Audio { sounds, scales, ticks, alt: None, enabled: true, fx: 1.0, melody: 1.0 }
+        Audio { sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0, melody: 1.0 }
     }
 
     /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
@@ -122,6 +125,26 @@ impl Audio {
         }
     }
 
+    /// Une note de la musique d'ambiance (`idx` dans sa banque), à `volume` (déjà réglé par la montée).
+    pub fn ambient_note(&self, idx: usize, volume: f32) {
+        if !self.enabled || self.amb <= 0.0 {
+            return;
+        }
+        if let Some(s) = self.ambient.as_ref().and_then(|b| b.notes.get(idx)) {
+            play_sound(s, PlaySoundParams { looped: false, volume: (volume * self.amb).clamp(0.0, 1.0) });
+        }
+    }
+
+    /// Une mesure du pouls de l'ambiance.
+    pub fn ambient_pulse(&self, volume: f32) {
+        if !self.enabled || self.amb <= 0.0 {
+            return;
+        }
+        if let Some(s) = self.ambient.as_ref().and_then(|b| b.pulse.as_ref()) {
+            play_sound(s, PlaySoundParams { looped: false, volume: (volume * self.amb).clamp(0.0, 1.0) });
+        }
+    }
+
     /// Tic du glissé : `step` monte d'un cran par case (7 crans au plus).
     pub fn tick(&self, step: usize) {
         if self.enabled && self.fx > 0.0 && !self.ticks.is_empty() {
@@ -142,6 +165,30 @@ impl Audio {
             }
         }
     }
+}
+
+/// La banque de la musique d'ambiance d'un univers (`regions::ambiance`), en sons prêts à jouer.
+pub struct AmbientBank {
+    pub universe: usize,
+    pub soir: bool,
+    pub notes: Vec<Sound>,
+    pub pulse: Option<Sound>,
+    pub bouquet: [usize; 3],
+}
+
+/// Synthétise et charge la banque d'ambiance d'un univers, et son pouls (en tâche de fond).
+pub async fn ambient_bank(universe: usize, soir: bool) -> AmbientBank {
+    use regions::ambiance::{bouquet, figure_pouls, Banque, Univers};
+    let u = Univers::TOUS[universe.min(3)];
+    let b = Banque::pour(u, soir);
+    let mut notes = Vec::new();
+    for e in &b.echantillons {
+        if let Ok(s) = load_sound_from_bytes(&wav(e)).await {
+            notes.push(s);
+        }
+    }
+    let pulse = load_sound_from_bytes(&wav(&figure_pouls(b.base_hz))).await.ok();
+    AmbientBank { universe, soir, notes, pulse, bouquet: bouquet(&b) }
 }
 
 /// Les 15 notes des poses dans le timbre `t` : la gamme pentatonique majeure sur trois octaves (toutes les

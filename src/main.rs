@@ -246,6 +246,8 @@ async fn main() {
     let mut audio_ready = false;
     // Le son de pose équipé : la gamme se synthétise en tâche de fond, pour (onde, univers).
     let mut scale_job: Option<((u8, usize), macroquad::experimental::coroutines::Coroutine<Vec<macroquad::audio::Sound>>)> = None;
+    // La musique d'ambiance de l'univers en cours, chargée en tâche de fond quand elle est allumée et gagnée.
+    let mut ambient_job: Option<((usize, bool), macroquad::experimental::coroutines::Coroutine<sfx::AmbientBank>)> = None;
     rand::srand((get_time() * 1000.0) as u64);
     // v0.1 : seul le Pré est ouvert.
     let universe = 0;
@@ -259,6 +261,20 @@ async fn main() {
     let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, reserve, postcards, universe, toast: None };
     // Ce que le joueur a mérité (Atelier dès le début, les clés des autres univers…), et son univers.
     collection::grant(&mut ctx);
+    // La version d'essai (« Notoca test », construite avec NOTOCA_ESSAI) : les quatre univers et leurs musiques
+    // ouverts, l'ambiance allumée, pour écouter la montée en jouant. Jamais dans une version publiée.
+    if option_env!("NOTOCA_ESSAI").is_some() {
+        for u in ["geo", "flotte", "jardin"] {
+            ctx.save.give(&format!("uni:{u}"));
+        }
+        for u in regions::progress::UNIVERSES {
+            ctx.save.give(&format!("mus:{u}:1"));
+        }
+        if ctx.save.ambient_level == 0 {
+            ctx.save.ambient_level = 2;
+        }
+        ctx.save.store();
+    }
     let k = univers::by_id(&ctx.save.universe);
     if ctx.save.owns(&format!("uni:{}", univers::UNIVERSES[k].id)) {
         ctx.universe = k;
@@ -284,6 +300,23 @@ async fn main() {
             audio_ready = true;
         }
         if audio_ready {
+            ctx.audio.amb = ctx.save.ambient_level.min(3) as f32 / 3.0;
+            let uid = univers::UNIVERSES[ctx.universe].id;
+            let want_amb = (ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{uid}:1"))).then_some((ctx.universe, false));
+            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir));
+            if let Some(key) = want_amb.filter(|k| have_amb != Some(*k)) {
+                if ambient_job.as_ref().map(|(k, _)| *k) != Some(key) {
+                    ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1))));
+                }
+                if let Some((_, job)) = &ambient_job {
+                    if job.is_done() {
+                        if let Some(b) = job.retrieve() {
+                            ctx.audio.ambient = Some(b);
+                        }
+                        ambient_job = None;
+                    }
+                }
+            }
             let want = collection::pose_sound(&ctx).map(|w| (w, ctx.universe));
             let have = ctx.audio.alt.as_ref().map(|(w, u, _)| (*w, *u));
             match want {

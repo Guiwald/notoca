@@ -2745,6 +2745,202 @@ pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) 
 // Tests unitaires
 // ---------------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------------
+// La montée (`docs/idees/musique_evolutive/verdict.md`) : du silence à la victoire, au fil des pièces posées
+// ---------------------------------------------------------------------------------------------------
+
+/// Les étages de la montée : 0 silence, 1 le bourdon (au premier geste), 2 l'ambiance (à la première pièce,
+/// ou après 90 s), 3 le pouls (au tiers des pièces), 4 tout à plein (aux deux tiers).
+///
+/// Seules comptent les pièces posées par le joueur (jamais la solution, ni la justesse, ni les croix, ni la
+/// vitesse) : `poses` sur `total`. Réfléchir ne fait jamais rien baisser.
+pub fn etage(geste: bool, poses: u32, total: u32, secs: f32) -> u8 {
+    if !geste && poses == 0 {
+        return 0;
+    }
+    let total = total.max(1);
+    if poses * 3 >= total * 2 {
+        4
+    } else if poses * 3 >= total {
+        3
+    } else if poses > 0 || secs >= 90.0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// Le volume de chaque étage (la montée tient surtout au volume).
+pub const GAINS_ETAGES: [f32; 5] = [0.0, 0.35, 0.55, 0.8, 1.0];
+
+/// Le gain qui suit l'étage : il monte vite (en 1 s) et descend lentement (en 10 s : une annulation ne fait
+/// pas tomber la musique).
+pub fn suivre_gain(gain: f32, etage: u8, dt: f32) -> f32 {
+    let cible = GAINS_ETAGES[(etage as usize).min(4)];
+    if cible > gain {
+        (gain + dt).min(cible)
+    } else {
+        (gain - dt * 0.1).max(cible)
+    }
+}
+
+/// Le tempo du pouls (battements par minute), le même pour tous les univers : lent, il n'accélère jamais.
+pub const TEMPO_POULS: f32 = 80.0;
+
+/// Le pouls : une mesure de huit croches pincées, douces et graves, dans la gamme de l'univers (sans aucun
+/// bruit : un bruit blanc sur les temps sonnait comme un tic stressant). Le rythme est exact dans le son
+/// lui-même ; le moteur n'a qu'à le lancer.
+pub fn figure_pouls(base_hz: f32) -> Vec<f32> {
+    let croche = 60.0 / TEMPO_POULS / 2.0;
+    let total = n_ech(croche * 8.0 + 0.3);
+    let mut out = vec![0.0f32; total];
+    // Degrés sous les poses : la tonique grave, la tierce, la quinte.
+    let motif: [(i32, f32); 8] = [(-5, 1.0), (-3, 0.55), (-2, 0.7), (-3, 0.5), (-5, 0.85), (-3, 0.55), (-2, 0.65), (-4, 0.45)];
+    // Les univers aigus (Atelier, Flotte) descendent d'une octave pour rester sous les poses.
+    let base = if base_hz > 400.0 { base_hz * 0.5 } else { base_hz };
+    for (k, &(deg, acc)) in motif.iter().enumerate() {
+        let hz = degre_hz(base, deg);
+        let d0 = n_ech(k as f32 * croche);
+        let mut ph = 0.0f32;
+        for i in 0..n_ech(0.55) {
+            let t = i as f32 / FREQ_ECH as f32;
+            ph += hz / FREQ_ECH as f32;
+            let att = (t / 0.012).min(1.0);
+            let v = ((ph * std::f32::consts::TAU).sin() + 0.18 * (ph * 2.0 * std::f32::consts::TAU).sin() * (-t * 9.0).exp()) * att * (-t * 5.5).exp();
+            if let Some(o) = out.get_mut(d0 + i) {
+                *o += v * acc * 0.30;
+            }
+        }
+    }
+    let len = out.len();
+    let f = n_ech(0.03);
+    for (i, o) in out.iter_mut().enumerate() {
+        if i + f > len {
+            *o *= (len - i) as f32 / f as f32;
+        }
+    }
+    out
+}
+
+/// Quand lancer le pouls : par bouffées de trois à cinq mesures, séparées de deux à quatre mesures de silence
+/// (jamais un battement continu).
+#[derive(Clone, Debug)]
+pub struct Pouls {
+    hasard: Hasard,
+    /// L'instant (temps de la partie) de la prochaine mesure.
+    prochaine: f32,
+    /// Les mesures qui restent dans la bouffée en cours.
+    reste: u8,
+}
+
+impl Pouls {
+    pub fn new(graine: u32) -> Pouls {
+        Pouls { hasard: Hasard::new(graine ^ 0x5EED_0001), prochaine: -1.0, reste: 0 }
+    }
+
+    /// À l'instant `t` : vrai s'il faut lancer une mesure maintenant. `actif` : l'étage du pouls est atteint.
+    pub fn avancer(&mut self, t: f32, actif: bool) -> bool {
+        let mesure = 60.0 / TEMPO_POULS * 4.0;
+        if !actif {
+            self.prochaine = -1.0;
+            self.reste = 0;
+            return false;
+        }
+        if self.prochaine < 0.0 {
+            // Le pouls arrive après une mesure de silence.
+            self.prochaine = t + mesure;
+            self.reste = 3 + self.hasard.indice(3) as u8;
+            return false;
+        }
+        if t < self.prochaine {
+            return false;
+        }
+        if self.reste > 0 {
+            self.reste -= 1;
+            self.prochaine += mesure;
+            true
+        } else {
+            // Une respiration de deux à quatre mesures, puis une nouvelle bouffée.
+            self.prochaine += mesure * (2 + self.hasard.indice(3)) as f32;
+            self.reste = 3 + self.hasard.indice(3) as u8;
+            false
+        }
+    }
+}
+
+/// Le bouquet de victoire : trois notes de la 1re voix en accord (indices dans la banque), sous la mélodie de
+/// la grille. Elles s'éteignent seules avant la première étoile.
+pub fn bouquet(banque: &Banque) -> [usize; 3] {
+    [banque.indice_voix1(DEGRE_VOIX1_MIN + 1), banque.indice_voix1(DEGRE_VOIX1_MIN + 3), banque.indice_voix1(DEGRE_VOIX1_MIN + 5)]
+}
+
+#[cfg(test)]
+mod tests_montee {
+    use super::*;
+
+    #[test]
+    fn les_etages_suivent_les_pieces() {
+        assert_eq!(etage(false, 0, 9, 500.0), 0);
+        assert_eq!(etage(true, 0, 9, 10.0), 1);
+        assert_eq!(etage(true, 0, 9, 95.0), 2);
+        assert_eq!(etage(true, 1, 9, 0.0), 2);
+        assert_eq!(etage(true, 3, 9, 0.0), 3);
+        assert_eq!(etage(true, 6, 9, 0.0), 4);
+        assert_eq!(etage(true, 9, 9, 0.0), 4);
+        // Une 5×5 : 2 pièces font le tiers, 4 les deux tiers.
+        assert_eq!(etage(true, 2, 5, 0.0), 3);
+        assert_eq!(etage(true, 4, 5, 0.0), 4);
+    }
+
+    #[test]
+    fn le_gain_monte_vite_et_descend_lentement() {
+        let mut g = 0.0;
+        for _ in 0..60 {
+            g = suivre_gain(g, 4, 1.0 / 60.0);
+        }
+        assert!((g - 1.0).abs() < 1e-3);
+        let g2 = suivre_gain(g, 2, 1.0);
+        assert!(g2 > 0.85, "descend lentement : {g2}");
+    }
+
+    #[test]
+    fn le_pouls_respire() {
+        let mut p = Pouls::new(7);
+        let mut lances = 0;
+        let mut t = 0.0;
+        while t < 120.0 {
+            if p.avancer(t, true) {
+                lances += 1;
+            }
+            t += 1.0 / 60.0;
+        }
+        // 120 s = 40 mesures ; des bouffées de 3 à 5 mesures et des silences de 2 à 4 : ni rien, ni tout.
+        assert!((10..=30).contains(&lances), "{lances} mesures lancées");
+        assert!(!Pouls::new(7).avancer(5.0, false));
+    }
+
+    #[test]
+    fn le_pouls_est_doux_et_sans_bruit() {
+        for u in Univers::TOUS {
+            let f = figure_pouls(u.base_hz());
+            let crete = f.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(crete * GAIN_AMBIANCE < SEUIL_CRETE_AMBIANCE, "{u:?} : {crete}");
+            assert!(f.iter().all(|v| v.is_finite()));
+            assert!((f.len() as f32 / FREQ_ECH as f32) < 3.5);
+        }
+    }
+
+    #[test]
+    fn le_bouquet_est_dans_la_banque() {
+        for u in Univers::TOUS {
+            let b = Banque::pour(u, false);
+            for i in bouquet(&b) {
+                assert!(i < b.echantillons.len());
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
