@@ -46,6 +46,8 @@ pub struct Ctx {
     pub chrono: Vec<Vec<Level>>,
     /// La réserve libre de chaque difficulté.
     pub reserve: Vec<Vec<Level>>,
+    /// Les cartes postales de l'Almanach.
+    pub postcards: Vec<regions::cartes::Postcard>,
     /// Univers choisi (indice dans `univers::UNIVERSES`).
     pub universe: usize,
     /// Message court affiché en bas de l'écran, et son âge (secondes).
@@ -182,6 +184,21 @@ fn start_reserve(ctx: &mut Ctx, skill: Skill) -> Option<Screen> {
     Some(Screen::Play(Box::new(Play::new(level, PlayKind::Reserve(skill, k), ctx))))
 }
 
+/// Une carte postale de l'Almanach (si elle est déjà ouverte).
+fn start_postcard(ctx: &mut Ctx, k: usize) -> Option<Screen> {
+    let c = ctx.postcards.get(k)?;
+    if platform::today() < regions::cartes::opens_on(&c.forme) {
+        return None;
+    }
+    let level = c.level.clone();
+    Some(Screen::Play(Box::new(Play::new(level, PlayKind::Postcard(k), ctx))))
+}
+
+/// L'Almanach de la Vitrine (après une carte postale).
+fn almanac() -> Screen {
+    Screen::Vitrine(collection::Vitrine { tab: 5, page: 0, card: None, replay: None, start: None })
+}
+
 /// Le défi du jour `day` (aujourd'hui, ou un jour de l'archive).
 fn start_daily(ctx: &mut Ctx, day: u32) -> Option<Screen> {
     if day > platform::today() {
@@ -232,7 +249,8 @@ async fn main() {
     let daily = regions::daily::load();
     let chrono = regions::chrono::load();
     let reserve = campaign::load_reserve();
-    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, reserve, universe, toast: None };
+    let postcards = regions::cartes::load();
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, reserve, postcards, universe, toast: None };
     // Ce que le joueur a mérité (Atelier dès le début, les clés des autres univers…), et son univers.
     collection::grant(&mut ctx);
     let k = univers::by_id(&ctx.save.universe);
@@ -292,6 +310,7 @@ async fn main() {
                         PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
                         PlayKind::Reserve(s, _) => Some(Screen::Levels { skill: s, page: (s.levels() - 1) / 25 }),
                         PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
+                        PlayKind::Postcard(_) => Some(almanac()),
                     },
                     PlayAction::Menu => Some(Screen::Home),
                     PlayAction::Book => Some(Screen::Book { page: 0 }),
@@ -325,6 +344,7 @@ async fn main() {
                             campaign::reserve_level(&ctx.reserve, s, k).map(|l| Screen::Play(Box::new(Play::new(l, PlayKind::Reserve(s, k), &mut ctx))))
                         }
                         PlayKind::Tutorial(_) | PlayKind::Chrono(..) => Some(Screen::Home),
+                        PlayKind::Postcard(k) => start_postcard(&mut ctx, k),
                     },
                     PlayAction::Next => match p.kind {
                         PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&mut ctx, s, i + 1)),
@@ -343,6 +363,7 @@ async fn main() {
                         PlayKind::Daily(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
                         PlayKind::Reserve(s, _) => start_reserve(&mut ctx, s),
                         PlayKind::Tutorial(_) | PlayKind::Trial(_) | PlayKind::Gate(_) | PlayKind::Chrono(..) => Some(Screen::Home),
+                        PlayKind::Postcard(_) => Some(almanac()),
                     },
                 }
             }
@@ -364,6 +385,8 @@ async fn main() {
             Screen::Vitrine(v) => {
                 if collection::vitrine(&mut ctx, &inp, view, t, &u, v) {
                     Some(Screen::Home)
+                } else if let Some(k) = v.start.take() {
+                    start_postcard(&mut ctx, k)
                 } else {
                     None
                 }
@@ -702,7 +725,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             ctx.audio.play(Sfx::Click);
             next = Some(match k {
                 0 => Screen::Levels { skill: sk, page: nl / 25 },
-                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None, replay: None }),
+                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None, replay: None, start: None }),
                 _ => Screen::Settings { scroll: 0.0, moved: 0.0, pending: None },
             });
         }

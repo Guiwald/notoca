@@ -134,6 +134,8 @@ pub struct SaveData {
     pub calendar_off: bool,
     /// Les dates à fêter du joueur (huit au plus), sur ce seul appareil.
     pub dates: Vec<DateToCelebrate>,
+    /// Les cartes postales faites (leur forme).
+    pub postcards_done: Vec<String>,
     /// Croix automatiques (désactivées par défaut).
     pub auto_cross: bool,
     /// Chrono affiché pendant la partie.
@@ -360,6 +362,7 @@ impl Default for SaveData {
             melody_down: 0,
             calendar_off: false,
             dates: Vec::new(),
+            postcards_done: Vec::new(),
             auto_cross: false,
             show_timer: true,
             pattern_level: 0,

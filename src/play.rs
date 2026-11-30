@@ -30,6 +30,9 @@ pub enum PlayKind {
     Chrono(usize, usize),
     /// La réserve libre d'une difficulté : la grille n° k (sans fin, après la dernière de la campagne).
     Reserve(Skill, u32),
+    /// Une carte postale de l'Almanach (son rang dans `cartes::RETENUES`) : ni étoiles ni record ; sa forme
+    /// s'illumine à la victoire.
+    Postcard(usize),
 }
 
 impl PlayKind {
@@ -43,6 +46,7 @@ impl PlayKind {
             PlayKind::Daily(_) => 3,
             PlayKind::Chrono(..) => 4,
             PlayKind::Reserve(..) => 6,
+            PlayKind::Postcard(_) => 7,
         }
     }
 
@@ -56,7 +60,7 @@ impl PlayKind {
             PlayKind::Gate(i) => Some((2, Skill::Expert, i)),
             PlayKind::Daily(d) => Some((3, Skill::Easy, d as usize)),
             PlayKind::Reserve(s, k) => Some((6, s, crate::save::reserve_key(s, k) as usize)),
-            PlayKind::Tutorial(_) | PlayKind::Chrono(..) => None,
+            PlayKind::Tutorial(_) | PlayKind::Chrono(..) | PlayKind::Postcard(_) => None,
         }
     }
 }
@@ -262,6 +266,8 @@ pub struct Play {
     /// à la victoire.
     fete: Fete,
     rare: Option<crate::fetes::Rare>,
+    /// Carte postale : les cases qui dessinent sa forme (révélées à la victoire).
+    shape: regions::puzzle::Bits,
     /// Étoiles de la carte de fin déjà sonnées (chacune sonne quand elle apparaît).
     stars_rung: u8,
     /// Réglages : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par ligne ».
@@ -303,6 +309,7 @@ impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
         let (skill, tutorial) = match kind {
             PlayKind::Campaign(s, _) | PlayKind::Reserve(s, _) => (s, false),
+            PlayKind::Postcard(_) => (Skill::Medium, false),
             PlayKind::Tutorial(_) => (Skill::Easy, true),
             PlayKind::Trial(_) | PlayKind::Daily(_) => (Skill::Hard, false),
             PlayKind::Gate(_) => (Skill::Expert, false),
@@ -389,6 +396,10 @@ impl Play {
             stars_rung: 0,
             fete: Fete::of(ctx, &kind),
             rare: None,
+            shape: match kind {
+                PlayKind::Postcard(k) => ctx.postcards.get(k).map_or(0, regions::cartes::shape_cells),
+                _ => 0,
+            },
             speed: ctx.save.speed,
             calm: ctx.save.reduce_motion,
             quick_replay: ctx.save.quick_replay && !tutorial && !chrono,
@@ -630,7 +641,8 @@ impl Play {
         // d'avant la v1.0 ne compte pas ailleurs).
         let auto_ok = matches!(self.kind, PlayKind::Daily(_) | PlayKind::Reserve(..)) || matches!(self.kind, PlayKind::Campaign(s, _) if s != Skill::Lucifer);
         let wand = auto_ok && (self.auto_used || self.board.auto != 0);
-        let stars = if won && !wand { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
+        let postcard = matches!(self.kind, PlayKind::Postcard(_));
+        let stars = if won && !wand && !postcard { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
         // Le record à battre : celui du tableau où va cette victoire (à la main ou 🪄), lu maintenant (le
         // réglage a pu changer depuis l'ouverture de la grille, et une reprise rapporter des croix 🪄).
         if let PlayKind::Campaign(s, i) = self.kind {
@@ -694,6 +706,15 @@ impl Play {
                     });
                 }
                 PlayKind::Chrono(..) => {}
+                PlayKind::Postcard(k) => {
+                    // Une carte postale : ni étoiles ni record, seulement « faite ».
+                    if let Some(c) = ctx.postcards.get(k) {
+                        if !ctx.save.postcards_done.contains(&c.forme) {
+                            ctx.save.postcards_done.push(c.forme.clone());
+                        }
+                    }
+                    ctx.save.solved_total += 1;
+                }
                 PlayKind::Reserve(s, k) => {
                     // La réserve libre : pas d'étoiles, mais la patine et les insignes.
                     if ctx.save.reserve_won.len() < Skill::COUNT {
@@ -1289,6 +1310,7 @@ impl Play {
             PlayKind::Daily(day) => format!("{} · #{}", tr(ctx.lang, T::Daily), regions::daily::number(day)),
             PlayKind::Chrono(tier, _) => format!("{} · {}", tr(ctx.lang, T::Chrono), tier + 1),
             PlayKind::Reserve(skill, k) => format!("{} · +{}", tr(ctx.lang, crate::skill_name(skill)), k + 1),
+            PlayKind::Postcard(_) => tr(ctx.lang, T::Postcard).to_string(),
             PlayKind::Tutorial(step) => {
                 // Tutoriel : un point par écran, celui de l'écran en cours plus gros.
                 let mid = (crate::tuto::STEPS - 1) as f32 * 0.5;
@@ -1472,6 +1494,13 @@ impl Play {
             if let Some((Hint::Step(Step { pivot: Some(p), .. }), _)) = &self.hint {
                 let c = self.cell_center(*p);
                 draw_circle_lines(c.x, c.y, s * 0.36, 5.0, alpha(u.accent, 0.5 + 0.5 * pulse));
+            }
+        }
+        // Carte postale gagnée : sa forme s'illumine en or.
+        if self.shape != 0 && self.outcome.as_ref().map_or(false, |o| o.won) {
+            for i in cells(self.shape) {
+                let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
+                draw_rectangle(x, y, s, s, Color::new(1.0, 0.8, 0.25, 0.42 + 0.12 * pulse));
             }
         }
         // Tutoriel : la règle en jeu pulse doucement ; les cases du geste attendu (encore libres) s'éclairent
@@ -2096,8 +2125,9 @@ impl Play {
             text_c(f, &line, cx, card.y + 484.0, 30.0, alpha(u.ink, 0.7));
         } else if o.won {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
-            // Trois étoiles qui apparaissent l'une après l'autre.
-            for s in 0..3 {
+            // Trois étoiles qui apparaissent l'une après l'autre (pas pour une carte postale).
+            let postcard = matches!(self.kind, PlayKind::Postcard(_));
+            for s in 0..if postcard { 0 } else { 3 } {
                 let ts = ((self.t - self.stars_start(o) - s as f32 * 0.3) / 0.35).clamp(0.0, 1.0);
                 let c = vec2(cx + (s as f32 - 1.0) * 130.0, card.y + 200.0 - if s == 1 { 18.0 } else { 0.0 });
                 icon_star(c, 52.0, rgb(230, 230, 236));
@@ -2112,7 +2142,7 @@ impl Play {
             ];
             // Croix automatiques : à la place des étoiles, la baguette et une phrase ; le temps compte dans
             // le tableau 🪄, à part.
-            let lines: Vec<(bool, String)> = if o.wand { Vec::new() } else { lines.to_vec() };
+            let lines: Vec<(bool, String)> = if o.wand || postcard { Vec::new() } else { lines.to_vec() };
             if o.wand {
                 icon_wand(vec2(card.x + 96.0, card.y + 318.0), 22.0, u.ink);
                 let txt = tr(ctx.lang, T::AutoNoStars);

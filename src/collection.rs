@@ -564,6 +564,8 @@ pub struct Vitrine {
     pub card: Option<usize>,
     /// Almanach : la fête qu'on revoit, et depuis quand.
     pub replay: Option<(usize, f32)>,
+    /// Almanach : la carte postale à ouvrir (lue par l'écran principal).
+    pub start: Option<usize>,
 }
 
 /// La condition d'un objet verrouillé, en pictogramme et en chiffres : (étoiles, autre).
@@ -666,9 +668,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
     let n_today = if today >= daily::DAY0 { daily::number(today) } else { 0 };
     let round = regions::calendrier::NUMEROS_BRODES.iter().copied().find(|&n| n > n_today).or(regions::calendrier::NUMEROS_BRODES.last().copied()).unwrap_or(100);
     let round_day = daily::DAY0 + round - 1;
-    let cell = vec2((V_W - 48.0 - 20.0) / 2.0, 240.0);
+    let cell = vec2((V_W - 48.0 - 2.0 * 16.0) / 3.0, 196.0);
     for k in 0..ALMANAC.len() + 1 {
-        let r = Rect::new(24.0 + (k % 2) as f32 * (cell.x + 20.0), 230.0 + (k / 2) as f32 * (cell.y + 20.0), cell.x, cell.y);
+        let r = Rect::new(24.0 + (k % 3) as f32 * (cell.x + 16.0), 216.0 + (k / 3) as f32 * (cell.y + 14.0), cell.x, cell.y);
         // La dernière occurrence (cette année ou l'an passé) : passée si elle tombe entre le premier défi et
         // aujourd'hui.
         let (day, label) = if k < ALMANAC.len() {
@@ -681,42 +683,71 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         };
         let past = day >= daily::DAY0 && day <= today;
         rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
-        let c = vec2(r.center().x, r.y + 100.0);
+        let c = vec2(r.center().x, r.y + 82.0);
         let age = match v.replay {
             Some((j, t0)) if j == k => t - t0,
             _ => 0.25,
         };
         match k {
-            0 => crate::fetes::draw_bells(c, 110.0, age.min(crate::fetes::BELLS_SECS - 0.01)),
-            1 => crate::fetes::draw_paper_figure(c, 80.0, if age > 0.3 { age } else { 0.0 }, crate::fetes::Paper::Man),
+            0 => crate::fetes::draw_bells(c, 96.0, age.min(crate::fetes::BELLS_SECS - 0.01)),
+            1 => crate::fetes::draw_paper_figure(c, 70.0, if age > 0.3 { age } else { 0.0 }, crate::fetes::Paper::Man),
             2 => {
                 // Les douze raisins, en petit : un cadran et ses grains.
-                draw_circle(c.x, c.y, 46.0, rgb(250, 246, 232));
-                draw_circle_lines(c.x, c.y, 46.0, 4.0, u.ink);
-                draw_line(c.x, c.y, c.x, c.y - 34.0, 4.0, u.ink);
+                draw_circle(c.x, c.y, 38.0, rgb(250, 246, 232));
+                draw_circle_lines(c.x, c.y, 38.0, 4.0, u.ink);
+                draw_line(c.x, c.y, c.x, c.y - 28.0, 4.0, u.ink);
                 let eaten = if age > 0.3 { ((age - 0.3) * 8.0) as usize } else { 0 };
                 for g in 0..12 {
                     if g < eaten {
                         continue;
                     }
                     let a = g as f32 / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-                    draw_circle(c.x + a.cos() * 64.0, c.y + a.sin() * 64.0, 8.0, rgb(120, 170, 70));
+                    draw_circle(c.x + a.cos() * 52.0, c.y + a.sin() * 52.0, 7.0, rgb(120, 170, 70));
                 }
             }
             3 => {
-                crate::fetes::draw_crown(c - vec2(0.0, 30.0), 80.0);
-                crate::fetes::draw_feve(c + vec2(0.0, 34.0), 46.0);
+                crate::fetes::draw_crown(c - vec2(0.0, 24.0), 70.0);
+                crate::fetes::draw_feve(c + vec2(0.0, 30.0), 40.0);
             }
-            _ => crate::fetes::draw_embroidered_number(f, c, round, 46.0, rgb(248, 220, 126)),
+            _ => crate::fetes::draw_embroidered_number(f, c, round, 38.0, rgb(248, 220, 126)),
         }
         // À venir : en silhouette (voilé), la date seulement.
         if !past {
             rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.72));
         }
-        text_c(f, &label, r.center().x, r.bottom() - 34.0, 34.0, if past { u.ink } else { alpha(u.ink, 0.45) });
+        text_c(f, &label, r.center().x, r.bottom() - 28.0, 30.0, if past { u.ink } else { alpha(u.ink, 0.45) });
         if past && ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             v.replay = Some((k, t));
+        }
+    }
+    // Les cartes postales : chacune s'ouvre à sa date (une fête, une pleine lune, un défi rond), puis reste
+    // pour toujours ; avant, sa silhouette et sa date. Faite : la forme en or.
+    let top = 216.0 + 2.0 * (cell.y + 14.0) + 10.0;
+    let pw = (V_W - 48.0 - 4.0 * 12.0) / 5.0;
+    for (k, card) in ctx.postcards.iter().enumerate() {
+        let r = Rect::new(24.0 + (k % 5) as f32 * (pw + 12.0), top + (k / 5) as f32 * (pw + 40.0), pw, pw + 28.0);
+        let opens = regions::cartes::opens_on(&card.forme);
+        let open = today >= opens;
+        let done = ctx.save.postcards_done.contains(&card.forme);
+        rrect(r.x, r.y, r.w, r.h, 18.0, alpha(u.panel, 0.92));
+        // La forme, en petit : une case de la grille par carré.
+        let n = card.level.p.n as usize;
+        let shape = regions::cartes::shape_cells(card);
+        let s = (pw - 24.0) / n as f32;
+        let col = if done { rgb(255, 196, 40) } else if open { u.accent } else { alpha(u.ink, 0.2) };
+        for i in regions::puzzle::cells(shape) {
+            draw_rectangle(r.x + 12.0 + (i % n) as f32 * s, r.y + 10.0 + (i / n) as f32 * s, s - 0.6, s - 0.6, col);
+        }
+        if done {
+            icon_check(vec2(r.right() - 18.0, r.y + 18.0), 10.0, rgb(46, 160, 90));
+        }
+        if !open {
+            let (_, m, d) = daily::ymd(opens);
+            text_c(f, &format!("{d:02}/{m:02}"), r.center().x, r.bottom() - 14.0, 20.0, alpha(u.ink, 0.5));
+        } else if ui::clicked(inp, r) {
+            ctx.audio.play(Sfx::Click);
+            v.start = Some(k);
         }
     }
 }

@@ -328,6 +328,57 @@ impl Forme {
     }
 }
 
+/// Une carte postale embarquée (`assets/cartes.json`) : sa forme, le nombre de régions qui la dessinent (les
+/// régions `0..shape` de la grille), et la grille.
+#[derive(Clone, Debug, nanoserde::SerJson, nanoserde::DeJson)]
+pub struct Postcard {
+    pub forme: String,
+    pub shape: u8,
+    pub level: crate::campaign::Level,
+}
+
+/// Les cartes postales embarquées, dans l'ordre de [`RETENUES`].
+pub fn load() -> Vec<Postcard> {
+    use nanoserde::DeJson;
+    Vec::<Postcard>::deserialize_json(include_str!("../assets/cartes.json")).unwrap_or_default()
+}
+
+/// Le jour où une carte postale s'ouvre (jours depuis 1970), et pour toujours ensuite : une fête, la
+/// première pleine lune, ou un défi rond. Avant, l'Almanach la montre en silhouette.
+pub fn opens_on(nom: &str) -> u32 {
+    use crate::daily;
+    let d0 = daily::DAY0;
+    let (y0, _, _) = daily::ymd(d0);
+    let date = |m: u32, d: u32| {
+        let x = daily::days_from_ymd(y0, m, d);
+        if x >= d0 { x } else { daily::days_from_ymd(y0 + 1, m, d) }
+    };
+    let defi = |n: u32| d0 + n - 1;
+    match nom {
+        // L'anniversaire du jeu : dès le premier jour.
+        "herisson" => d0,
+        "sapin" => date(12, 24),
+        "petit-coeur" => date(1, 1),
+        "etoile" => date(1, 6),
+        "coeur" => date(2, 14),
+        "trefle" => date(3, 17),
+        "lune" => crate::calendrier::prochaine_pleine_lune(d0),
+        "N" => defi(100),
+        "O" => defi(200),
+        "T" => defi(300),
+        "maison" => defi(365),
+        "C" => defi(400),
+        "A" => defi(500),
+        _ => d0,
+    }
+}
+
+/// Les cases d'une carte qui dessinent sa forme.
+pub fn shape_cells(c: &Postcard) -> Bits {
+    let g = c.level.p.geom();
+    (0..c.shape as usize).fold(0, |m, r| m | g.regions.get(r).copied().unwrap_or(0))
+}
+
 /// Une carte postale : la grille, sa note, et les masques de la forme (les régions `0..masques.len()`).
 #[derive(Clone, Debug)]
 pub struct Carte {
@@ -388,6 +439,23 @@ pub fn apercu(c: &Carte) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Les cartes postales publiées ne changent pas en douce (on joue la même carte d'une version à l'autre) ;
+    /// chacune garde sa forme et une solution unique.
+    #[test]
+    fn embedded_postcards_are_pinned() {
+        let text = include_str!("../assets/cartes.json");
+        let h = text.bytes().fold(0xcbf29ce484222325u64, |h, x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+        assert_eq!(h, 0xffb715ad9a06da5c, "cartes postales changées ({h:#x})");
+        let all = load();
+        assert_eq!(all.len(), RETENUES.len());
+        for (c, nom) in all.iter().zip(RETENUES) {
+            assert_eq!(c.forme, nom);
+            assert!(gen::check(&c.level.p), "{nom}");
+            let f = forme(nom).unwrap();
+            assert_eq!(shape_cells(c).count_ones() as usize, f.cases().iter().sum::<usize>(), "{nom} : forme abîmée");
+        }
+    }
     use crate::{exact, puzzle::count};
 
     #[test]
