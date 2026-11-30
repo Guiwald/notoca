@@ -81,3 +81,11 @@ Ses retours, résumés :
     - sous le titre de la Vitrine, « Tout se gagne en jouant. Rien ne s'achète. » ;
     - toucher un objet verrouillé dit en mots comment il se gagne (« Gagne 30 grilles dans cet univers »,
       « Atteins le palier 6 du Chrono », « 40 étoiles sur le Sentier », sinon « Se gagne en jouant »).
+- **L'Atelier présenté comme nouveau** (v1.2, à la fin du défi n° 1 joué dans l'Atelier) : « Je l'avais déjà
+  l'atelier, et ça me met ça. L'atelier y était par défaut en fait, quand on ouvre le jeu. Ça serait bien
+  effectivement de le mettre comme quelque chose qu'on gagne. »
+  - **Retenu pour la v1.3** : l'Atelier se gagne à 10 étoiles sur le Sentier, avant la Flotte (20). Aucun
+    seuil annoncé ne bouge. Qui l'avait déjà (toute sauvegarde d'avant la v1.3) le garde, sans cérémonie :
+    `SaveData.geo_earned`, test `old_saves_keep_the_atelier`. Un nouveau joueur le reçoit avec sa cérémonie,
+    « Nouvel univers · Atelier ».
+

@@ -40,7 +40,9 @@ pub struct Stats {
 }
 
 /// Les bornes du Sentier (verdict §4.3) : étoiles, déblocage.
-pub const SENTIER: [(u32, &str); 15] = [
+pub const SENTIER: [(u32, &str); 16] = [
+    // v1.3 : l'Atelier se gagne (il était offert dès le début) ; qui l'avait le garde (`SaveData::upgrade`).
+    (10, "uni:geo"),
     (20, "uni:flotte"),
     // v1.3 : les sons de pose (verdict des musiques §4.2), entre les bornes existantes.
     (30, "son:flute"),
@@ -64,7 +66,8 @@ pub fn next_milestone(stars: u32) -> Option<(u32, &'static str)> {
     SENTIER.iter().copied().find(|&(s, _)| s > stars)
 }
 
-/// Les univers de la v1, dans l'ordre d'accès. Le Pré et Atelier sont ouverts dès le début.
+/// Les univers de la v1, dans l'ordre d'accès. Le Pré est ouvert dès le début ; l'Atelier se gagne à 10 étoiles
+/// depuis la v1.3.
 pub const UNIVERSES: [&str; 4] = ["pre", "geo", "flotte", "jardin"];
 
 /// Les seuils de la patine (verdict §4.4) : grilles gagnées dans l'univers → déblocage.
@@ -93,7 +96,6 @@ pub fn earned(s: &Stats) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     let mut add = |id: &str| v.push(id.to_string());
     add("uni:pre");
-    add("uni:geo");
     for (stars, id) in SENTIER {
         if s.sentier >= stars {
             add(id);
@@ -245,7 +247,8 @@ mod tests {
 
     #[test]
     fn sentier() {
-        assert_eq!(next_milestone(0), Some((20, "uni:flotte")));
+        assert_eq!(next_milestone(0), Some((10, "uni:geo")));
+        assert_eq!(next_milestone(10), Some((20, "uni:flotte")));
         assert_eq!(next_milestone(20), Some((30, "son:flute")));
         assert_eq!(next_milestone(30), Some((40, "fx:kintsugi")));
         assert_eq!(next_milestone(600), None);
@@ -257,6 +260,9 @@ mod tests {
         let base = Stats::default();
         assert!(!earned(&base).contains(&"uni:flotte".to_string()));
         assert!(earned(&base).contains(&"uni:pre".to_string()));
+        // L'Atelier se gagne (10 étoiles), avant la Flotte.
+        assert!(!earned(&base).contains(&"uni:geo".to_string()));
+        assert!(earned(&Stats { sentier: 10, ..Default::default() }).contains(&"uni:geo".to_string()));
         let by_stars = Stats { sentier: 20, ..Default::default() };
         let by_trial = Stats { trial: true, ..Default::default() };
         assert!(earned(&by_stars).contains(&"uni:flotte".to_string()));

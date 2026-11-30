@@ -143,8 +143,8 @@ pub fn on_hint(ctx: &mut Ctx, tech: Tech) {
 
 /// Les déblocages qu'on présente (pas les clés invisibles ni l'univers de départ).
 fn presentable(id: &str) -> bool {
-    // L'Atelier est offert dès le début : il se présente quand même (à la première victoire), pour qu'on
-    // sache qu'il existe ; seul le Pré, l'univers de départ, ne se présente pas.
+    // Seul le Pré, l'univers de départ, ne se présente pas. L'Atelier se gagne depuis la v1.3 (10 étoiles) :
+    // il a sa cérémonie ; qui l'avait déjà ne la voit pas (`SaveData::upgrade`).
     !id.starts_with("cle:") && id != "uni:pre" && parse(id).is_some()
 }
 

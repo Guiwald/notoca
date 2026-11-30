@@ -240,6 +240,9 @@ pub struct SaveData {
     pub ombre: Vec<u32>,
     /// La musique d'ambiance (une fois gagnée) : 0 éteinte (par défaut), 1 à 3 son volume.
     pub ambient_level: u8,
+    /// La sauvegarde connaît la v1.3, où l'Atelier se gagne. Absent d'une sauvegarde plus ancienne (faux) : son
+    /// joueur avait l'Atelier dès le début ; il le garde, sans cérémonie de « nouvel univers ».
+    pub geo_earned: bool,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
     pub speed: bool,
@@ -428,6 +431,7 @@ impl Default for SaveData {
             secrets: Vec::new(),
             ombre: Vec::new(),
             ambient_level: 0,
+            geo_earned: true,
             speed: false,
             reduce_motion: false,
             motion_asked: false,
@@ -495,6 +499,14 @@ impl SaveData {
             d.icon = d.icon.min(DATE_ICONS - 1);
         }
         changed |= self.dates.len() != before;
+        // v1.3 : l'Atelier se gagne. Qui l'avait déjà (toute sauvegarde plus ancienne) le garde, déjà présenté.
+        if !self.geo_earned {
+            if self.owned.iter().any(|o| o == "uni:geo") && !self.seen.iter().any(|s| s == "uni:geo") {
+                self.seen.push("uni:geo".to_string());
+            }
+            self.geo_earned = true;
+            changed = true;
+        }
         self.stars.resize(SKILLS, Vec::new());
         self.best.resize(SKILLS, Vec::new());
         self.auto_best.resize(SKILLS, Vec::new());
@@ -936,6 +948,24 @@ mod tests {
     fn old_saves_keep_full_volume() {
         let s = SaveData::parse(r#"{"lang":"fr","sound":true}"#).unwrap();
         assert_eq!((s.fx_down, s.melody_down), (0, 0));
+    }
+
+    /// v1.3 : l'Atelier se gagne. Une sauvegarde plus ancienne l'a déjà : elle le garde, déjà présenté (pas de
+    /// « Nouvel univers »). Une sauvegarde neuve ne l'a pas, et n'est pas touchée.
+    #[test]
+    fn old_saves_keep_the_atelier() {
+        let mut s = SaveData::parse(r#"{"lang":"fr","owned":["uni:geo","uni:pre"],"seen":[]}"#).unwrap();
+        assert!(!s.geo_earned);
+        assert!(s.upgrade());
+        assert!(s.owns("uni:geo"));
+        assert!(s.seen.iter().any(|x| x == "uni:geo"));
+        assert!(s.geo_earned);
+        // Une seconde lecture ne change plus rien.
+        assert!(!s.upgrade());
+        let mut fresh = SaveData::default();
+        assert!(fresh.geo_earned);
+        fresh.upgrade();
+        assert!(!fresh.owns("uni:geo") && !fresh.seen.iter().any(|x| x == "uni:geo"));
     }
 
     #[test]
