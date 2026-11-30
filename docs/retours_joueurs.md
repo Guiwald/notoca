@@ -176,6 +176,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 - **La lisibilité des pièces et des croix** (points 2 et 9), avec le trait entre les cases (§2) : deux
   joueuses, trois remarques. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par
   univers, et sur les grilles 11×11.
+  - **Devenue une demande du propriétaire le 30/11/2026** (« Oui, transmets ») : transmise à `notoca-v1`,
+    version à venir.
 - **La Porte** (point 9) : une erreur fait tout recommencer sur une autre grille ; le Brouillon, qui aiderait,
   n'est pas expliqué.
 - **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce.
