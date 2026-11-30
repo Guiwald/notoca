@@ -300,3 +300,15 @@ le Brouillon ou la solution avant la victoire ; changer le message du défi sans
    pictogramme d'un secret pas encore trouvé, une fois par semaine au plus). Acceptable, ou jamais d'indice ?
 5. **Une marque au message du défi** pour un mode secret plus dur (l'astérisque de Wordle) : jamais, ou à
    étudier avec la Rigueur, en changeant exprès le format épinglé ?
+
+## 8. Ce qui est fait (v1.2.0)
+
+- **Étape 0, le socle** : `src/secrets.rs` (la Gamme, Sans croix), la trace dans `Resume`, les branchements
+  dans `play.rs` ; tests : le solveur humain ne déclenche rien sur les grilles embarquées d'au moins 8×8.
+- **Étape 1, le mode ombre** : `SaveData.ombre` compte en silence, par secret et par taille. Rien ne
+  s'affiche ; on le lit dans le code de secours.
+- **Étape 2, le logo** : la grille se joue ; test `logo_unique`.
+- **Étape 3, en partie** : `Sfx::Secret`, les lettres qui sautent, la clé dorée et le tiroir de la Vitrine.
+  Pas encore : le Carillon, les pièces qui sonnent, la cérémonie de l'écran de fin.
+- **Attend les réponses du §7** : allumer la Gamme et Sans croix ; le Papier.
+

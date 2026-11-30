@@ -122,3 +122,15 @@ avant de promettre quoi que ce soit).
 5. **L'Almanach** : les fêtes à venir en silhouette, oui.
 6. **Ajout : des modes secrets**, qu'on découvre en jouant d'une certaine façon. Recherche approfondie à faire
    sur ce qui est possible et sur la manière de l'implémenter (`docs/idees/modes_secrets/`).
+
+## 7. Ce qui est fait
+
+- **Lot 1** (v1.1.0) : le socle, les moments rares, le logo qui ne se touche pas, NOTACO, Nadal, Inocentada,
+  les douze raisins (sur les coups de minuit), fève et Befana, les numéros brodés ; l'Almanach ; les dates à
+  fêter et leur code cadeau ; les cartes postales.
+- **Lots 2 et 3** (v1.2.0) : toutes les fêtes des tableaux du §4, de Brigid à l'anniversaire du jeu, avec la
+  pleine lune, les nuits et l'hibernation. L'Almanach passe à trois pages de fêtes, plus une page de cartes
+  postales. La première victoire du soir du 19 mars brûle la falla de l'accueil pour l'année.
+- **Pas encore faits** : rejouer le #1 le jour de l'anniversaire pour revoir son premier temps ; sept
+  touchers sur une pièce du diorama ; le code Konami sur le web ; les œufs et les loups à l'écran de fin.
+

@@ -233,7 +233,7 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (30/11/2026, 11 h 30)
+## Où reprendre (30/11/2026, 15 h)
 
 - **v1.1.0** (publication en cours) :
   - **Calendrier vivant, lot 1** : `calendrier.rs` et `fetes.rs`, par Gemini. Nadal, Inocentada, les douze
@@ -249,6 +249,24 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   Android, les touches de volume règlent le son en jeu (miniquad gardait toutes les touches ; `quad.toml` et
   `android/main_activity_inject.java`). Vérifié sur l'émulateur : volume inchangé avec la v1.1.0, il suit les
   touches avec la v1.1.1 (versionCode 22).
-- **v1.2** : brancher le lot 2 de Gemini (`~/.agy-perso/espace/notoca-lot2/` : `calendrier.rs` étendu et
-  `fetes_lot2.rs`, testés dans une copie) ; le premier lot des modes secrets (`docs/idees/modes_secrets/verdict.md`).
+- **v1.2** (en local, pas poussée ; à publier avant le 1/2/2027, premier jour du lot 2) :
+  - **Retours de la v1.1** : chaque déblocage est nommé à sa cérémonie ; l'Atelier est présenté ; le Brouillon
+    éclaire aussi lignes et colonnes ; le défi du jour se refait (« Refaire », le record à part) ; un
+    calendrier des défis ; une illustration par jour (et des jours spéciaux).
+  - **Calendrier vivant, lots 2 et 3** (`1e164b1`) : de Brigid (1/2) à l'anniversaire du jeu (30/11), pleine
+    lune, nuits, hibernation (dès le 1/11 : visible dès la v1.2). Accueil (ciel, décors autour du logo, œufs
+    et hérisson qu'on touche, mascletà sonore), victoire (cœur, poisson, toucher du bois, π, cremà qui brûle
+    la falla de l'accueil), Almanach en pages (25 fêtes, puis les cartes postales). Vérifié sur l'émulateur à
+    une vingtaine de dates de 2027 et 2028.
+  - **Modes secrets, lot 1** (`c5028e4`) : `secrets.rs` (la Gamme, Sans croix), comptés en silence (mode
+    ombre, `SaveData.ombre`) tant que les questions du verdict §7 attendent ; la grille du logo jouable (le
+    seul secret ouvert) ; la clé dorée de la Vitrine et son tiroir.
+  - **Reste** : les relectures (code : Claude et Gemini ; traductions) ; corriger ; tests sur l'émulateur et
+    le web ; publier.
+- **v1.3** : le rythme des déblocages et les musiques d'ambiance à gagner
+  (`docs/idees/progression_musiques/verdict.md` : A retenue, aucun seuil existant ne bouge ; le Sentier passe
+  à 27 bornes, la patine à 14 paliers ; une ambiance par univers, éteinte par défaut, gagnée à 10 grilles).
+  Étape 0 d'abord : une ambiance du Pré rendue en WAV, que le propriétaire écoute hors du jeu ; rien de
+  musical n'entre dans la courbe avant. Puis allumer la Gamme et Sans croix (et le Papier) selon les réponses
+  du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
