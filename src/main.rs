@@ -300,6 +300,7 @@ async fn main() {
                                 let mine = ctx.save.resume_of(m, l as u32).map_or(false, |r| r.mode == p.kind.mode() && r.skill as usize == sk.index() && r.level as usize == l);
                                 if mine {
                                     ctx.save.set_resume(m, l as u32, None);
+                                    ctx.save.store();
                                 }
                             }
                             Some(start_level(&mut ctx, s, i))
@@ -317,6 +318,7 @@ async fn main() {
                         PlayKind::Reserve(s, k) => {
                             // Rejouer la même grille de la réserve (la reprise est déjà effacée).
                             ctx.save.set_resume(6, save::reserve_key(s, k), None);
+                            ctx.save.store();
                             campaign::reserve_level(&ctx.reserve, s, k).map(|l| Screen::Play(Box::new(Play::new(l, PlayKind::Reserve(s, k), &mut ctx))))
                         }
                         PlayKind::Tutorial(_) | PlayKind::Chrono(..) => Some(Screen::Home),

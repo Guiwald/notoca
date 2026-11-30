@@ -18,7 +18,7 @@ use crate::Ctx;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayKind {
     Campaign(Skill, usize),
-    /// Écran du tutoriel (0 à 6).
+    /// Écran du tutoriel (0 à `tuto::STEPS - 1`).
     Tutorial(u8),
     /// Épreuve d'entrée d'Expert : la grille n° i de sa réserve.
     Trial(usize),
@@ -157,6 +157,8 @@ pub struct Play {
     pub pulse: regions::puzzle::Bits,
     /// Cases éclairées (tutoriel).
     pub glow: regions::puzzle::Bits,
+    /// Tutoriel : les cases allumées attendent une pièce (et pas une croix).
+    pub glow_place: bool,
     /// Tutoriel : la grille de cet écran est finie.
     pub tutorial_won: bool,
     elapsed: f32,
@@ -190,6 +192,8 @@ pub struct Play {
     lesson: Option<f32>,
     /// L'habillage de cette grille (l'univers, avec le porc-épic pour « Piquants longs » au Pré).
     look: Universe,
+    /// L'univers de la partie (le Pré pour le tutoriel) : ses notes, ses particules, sa victoire.
+    uni: usize,
     best_before: u32,
     tuto: bool,
     /// Lucifer : la nuit, les flammes pour vies, l'aube à la victoire.
@@ -273,8 +277,6 @@ impl Play {
         };
         // Épreuve et Porte : une erreur perd la grille, aucun indice.
         let trial = matches!(kind, PlayKind::Trial(_) | PlayKind::Gate(_));
-        let chrono_kind = matches!(kind, PlayKind::Chrono(..));
-        let gate = matches!(kind, PlayKind::Gate(_));
         let chrono = matches!(kind, PlayKind::Chrono(..));
         let campaign = matches!(kind, PlayKind::Campaign(..) | PlayKind::Reserve(..));
         let variant = variant_of(&level.p);
@@ -287,8 +289,7 @@ impl Play {
         let lucifer = skill == Skill::Lucifer;
         // Pas de croix automatiques en Lucifer, à l'Épreuve, à la Porte ni au Chrono : ces chemins se font à la
         // main.
-        let auto = ctx.save.auto_cross && !lucifer && !trial && !chrono_kind;
-        let _ = gate;
+        let auto = ctx.save.auto_cross && !lucifer && !trial && !matches!(kind, PlayKind::Chrono(..));
         let n = level.p.n as usize;
         let colors = univers::assign_colors(&level.p.region_ids(), n, &univers::UNIVERSES[uk]);
         let mut play = Play {
@@ -297,6 +298,7 @@ impl Play {
             board: Board::new(&level.p, auto && !tutorial),
             pulse: 0,
             glow: 0,
+            glow_place: false,
             tutorial_won: false,
             level,
             elapsed: 0.0,
@@ -312,12 +314,13 @@ impl Play {
             particles: Vec::new(),
             sched: Vec::new(),
             lives: if lucifer { Some(3) } else { None },
-            hints_free: skill == Skill::Easy && (campaign || tutorial),
+            hints_free: skill == Skill::Easy && campaign,
             hints_allowed: !lucifer && !tutorial && !trial && !chrono,
             sudden_death: trial,
             show_jumps: !lucifer,
             lesson: if variant != 0 && !tutorial && !ctx.save.tip_seen(lesson_tip(variant)) { Some(0.0) } else { None },
             look,
+            uni: uk,
             best_before: match kind {
                 PlayKind::Campaign(s, i) if auto => ctx.save.level_auto_best(s, i),
                 PlayKind::Campaign(s, i) => ctx.save.level_best(s, i),
@@ -334,7 +337,7 @@ impl Play {
             hud: None,
             chrono_done: None,
             try_counted: !lucifer,
-            auto_used: auto && !tutorial,
+            auto_used: false,
             saved_at: 0.0,
             victory: crate::collection::victory(ctx),
             frame: crate::collection::frame(ctx),
@@ -393,15 +396,18 @@ impl Play {
         match self.board.tap(i) {
             Tap::Crossed => ctx.audio.play(Sfx::Cross),
             Tap::Placed => {
+                // Les croix automatiques ont servi (pas seulement été permises) : la grille sera 🪄.
+                self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
-                ctx.audio.place(ctx.universe, i / self.board.n());
+                ctx.audio.place(self.uni, i / self.board.n());
                 self.burst(i, 8, ctx);
             }
             Tap::Won => {
+                self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
-                ctx.audio.place(ctx.universe, i / self.board.n());
+                ctx.audio.place(self.uni, i / self.board.n());
                 if matches!(self.kind, PlayKind::Tutorial(k) if k + 1 < crate::tuto::STEPS) {
                     self.tutorial_won = true;
                 } else if matches!(self.kind, PlayKind::Chrono(..)) {
@@ -423,7 +429,7 @@ impl Play {
                 ctx.audio.play(Sfx::Wrong);
                 // Pas de conflit visible : la pose respectait les règles, mais n'est pas la solution. En
                 // Facile, l'indice se propose de lui-même.
-                if conflict.is_none() && self.hints_free {
+                if conflict.is_none() && self.hints_free && self.hints_allowed {
                     if let Some(h) = self.board.take_hint() {
                         if let Hint::Step(st) = &h {
                             crate::collection::on_hint(ctx, st.tech);
@@ -451,17 +457,10 @@ impl Play {
         self.hint = None;
     }
 
-    /// Tutoriel : montre le refus d'une pièce en `i` (sans erreur ni marque).
-    pub fn demo_refuse(&mut self, i: usize, ctx: &Ctx) {
-        let (conflict, zone) = self.conflict_with(i);
-        self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
-        ctx.audio.play(Sfx::Wrong);
-    }
-
     /// Tutoriel : la case `i` reçoit une pièce, avec son animation.
     pub fn demo_place(&mut self, i: usize, ctx: &Ctx) {
         self.placed_at[i] = self.t;
-        ctx.audio.place(ctx.universe, i / self.board.n());
+        ctx.audio.place(self.uni, i / self.board.n());
     }
 
     /// En quittant : met à jour le temps de la grille en cours, si c'est bien elle qui est enregistrée (une
@@ -530,6 +529,11 @@ impl Play {
         self.lesson = None;
     }
 
+    /// La carte de fin est ouverte.
+    pub fn has_outcome(&self) -> bool {
+        self.outcome.is_some()
+    }
+
     pub fn time(&self) -> f32 {
         self.t
     }
@@ -557,12 +561,12 @@ impl Play {
         (None, 0)
     }
 
-    fn burst(&mut self, i: usize, count: usize, ctx: &Ctx) {
+    fn burst(&mut self, i: usize, count: usize, _ctx: &Ctx) {
         if self.calm {
             return;
         }
         let c = self.cell_center(i);
-        let u = &univers::UNIVERSES[ctx.universe];
+        let u = &univers::UNIVERSES[self.uni];
         for k in 0..count {
             let a = k as f32 / count as f32 * std::f32::consts::TAU + rand::gen_range(-0.3, 0.3);
             let sp = rand::gen_range(120.0, 260.0);
@@ -581,13 +585,21 @@ impl Play {
         if self.outcome.is_some() {
             return;
         }
-        let secs = self.elapsed.round() as u32;
+        // Au moins une seconde : 0 veut dire « pas de record » dans la sauvegarde.
+        let secs = (self.elapsed.round() as u32).max(1);
         let errors = self.errors_total();
         let under = secs <= self.level.target_secs();
         // Les croix automatiques (🪄) : la grille compte comme finie, mais sans étoiles ; ses temps vont dans un
-        // tableau à part.
-        let wand = self.auto_used || self.board.auto != 0;
+        // tableau à part. Seuls la campagne (hors Lucifer), la réserve et le défi les permettent (une reprise
+        // d'avant la v1.0 ne compte pas ailleurs).
+        let auto_ok = matches!(self.kind, PlayKind::Daily(_) | PlayKind::Reserve(..)) || matches!(self.kind, PlayKind::Campaign(s, _) if s != Skill::Lucifer);
+        let wand = auto_ok && (self.auto_used || self.board.auto != 0);
         let stars = if won && !wand { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
+        // Le record à battre : celui du tableau où va cette victoire (à la main ou 🪄), lu maintenant (le
+        // réglage a pu changer depuis l'ouverture de la grille, et une reprise rapporter des croix 🪄).
+        if let PlayKind::Campaign(s, i) = self.kind {
+            self.best_before = if wand { ctx.save.level_auto_best(s, i) } else { ctx.save.level_best(s, i) };
+        }
         let record = won && matches!(self.kind, PlayKind::Campaign(..)) && (self.best_before == 0 || secs < self.best_before);
         if won {
             // La grille joue sa mélodie, colonne par colonne : la note de la ligne de chaque pièce.
@@ -597,7 +609,7 @@ impl Play {
                     self.sched.push((self.t + c as f32 * 0.09, Ev::Note(i / n)));
                 }
             }
-            if univers::UNIVERSES[ctx.universe].piece == univers::Piece::Hedgehog {
+            if univers::UNIVERSES[self.uni].piece == univers::Piece::Hedgehog {
                 self.sched.push((self.t + n as f32 * 0.09 + 0.15, Ev::Fx(Sfx::Sniff)));
             }
             if let Some((m, _, l)) = self.kind.resume_key() {
@@ -638,7 +650,7 @@ impl Play {
                         secs,
                         errors: self.board.errors,
                         hints: self.board.hints,
-                        auto_cross: self.auto_used || self.board.auto != 0,
+                        auto_cross: wand,
                         played_on: today,
                         medal: self.level.medal(secs),
                         stars,
@@ -675,7 +687,7 @@ impl Play {
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
             ctx.save.store();
-            let u = &univers::UNIVERSES[ctx.universe];
+            let u = &univers::UNIVERSES[self.uni];
             let own_effect = self.victory != crate::effects::Victory::Default && !self.lucifer;
             if own_effect || self.calm {
                 // L'effet de victoire équipé remplace les feuilles et les confettis.
@@ -725,7 +737,7 @@ impl Play {
         self.sched.retain(|(t, _)| *t > now);
         for e in due {
             match e {
-                Ev::Note(row) => ctx.audio.place(ctx.universe, row),
+                Ev::Note(row) => ctx.audio.place(self.uni, row),
                 Ev::Fx(f) => ctx.audio.play(f),
             }
         }
@@ -1371,7 +1383,8 @@ impl Play {
         // et portent un liseré qui bat, bien visible sur les couleurs claires.
         for i in cells(self.pulse | self.glow) {
             let (x, y) = (r.x + (i % n) as f32 * s, r.y + (i / n) as f32 * s);
-            let todo = self.glow & bit(i) != 0 && (self.board.crosses | self.board.stars) & bit(i) == 0;
+            let done = if self.glow_place { self.board.stars } else { self.board.crosses | self.board.stars };
+            let todo = self.glow & bit(i) != 0 && done & bit(i) == 0;
             let a = if todo { 0.28 + 0.14 * pulse } else { 0.14 + 0.18 * pulse };
             draw_rectangle(x, y, s, s, alpha(WHITE, a));
             if todo {

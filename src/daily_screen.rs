@@ -170,14 +170,22 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
     match &result {
         Some(r) => {
             // Le résultat : étoiles, temps et médaille, erreurs et indices.
-            for s in 0..3 {
-                let c = vec2(V_W * 0.5 + (s as f32 - 1.0) * 90.0, card.y + 200.0);
-                icon_star(c, 34.0, if (s as u8) < r.stars { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
+            if r.auto_cross && r.stars == 0 {
+                // Fait avec les croix automatiques : la baguette, pas d'étoiles.
+                icon_wand(vec2(V_W * 0.5, card.y + 200.0), 30.0, u.ink);
+            } else {
+                for s in 0..3 {
+                    let c = vec2(V_W * 0.5 + (s as f32 - 1.0) * 90.0, card.y + 200.0);
+                    icon_star(c, 34.0, if (s as u8) < r.stars { rgb(255, 196, 40) } else { alpha(u.ink, 0.15) });
+                }
             }
             let line = format!("{} · {} · {}", daily::clock(r.secs), fill(tr(ctx.lang, T::Errors), &[&r.errors.to_string()]), fill(tr(ctx.lang, T::HintsN), &[&r.hints.to_string()]));
             text_c(f, &line, V_W * 0.5, card.y + 290.0, fit_size(f, &line, 32.0, card.w - 140.0), u.ink);
             if r.medal > 0 {
                 icon_medal(vec2(card.x + 70.0, card.y + 296.0), 20.0, r.medal);
+                if r.auto_cross {
+                    icon_wand(vec2(card.x + 36.0, card.y + 294.0), 11.0, u.ink);
+                }
             }
             if r.late() {
                 text_c(f, tr(ctx.lang, T::CaughtUp), V_W * 0.5, card.y + 340.0, 26.0, alpha(u.ink, 0.55));

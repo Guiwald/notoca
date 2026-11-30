@@ -169,41 +169,118 @@ pub struct SaveData {
     pub pair_dots: bool,
 }
 
-/// Chaque `:` du JSON est suivi d'une valeur (nanoserde 0.2 panique sur `{"x":}` dans un champ inconnu, et
-/// le jeu s'arrête alors net : un code de secours fabriqué ne doit pas pouvoir le faire tomber).
+/// Le texte est un JSON bien formé, d'au plus 64 niveaux d'imbrication. nanoserde 0.2 panique (`{"x":}`), tourne
+/// sans fin (`{"x":[1`) ou s'enfonce trop loin (`[[[[…`) sur certains textes mal formés dans un champ inconnu, et
+/// le jeu s'arrête alors net : un code de secours fabriqué ne doit pas pouvoir le faire tomber.
 fn json_values_complete(text: &str) -> bool {
-    let mut in_str = false;
-    let mut esc = false;
-    let mut after_colon = false;
-    // Crochets et accolades ouverts (nanoserde tourne sans fin sur `{"x":[1` dans un champ inconnu).
-    let mut open: Vec<char> = Vec::new();
-    for c in text.chars() {
-        if in_str {
-            if esc {
-                esc = false;
-            } else if c == '\\' {
-                esc = true;
-            } else if c == '"' {
-                in_str = false;
-            }
-            continue;
-        }
-        if after_colon && !c.is_whitespace() {
-            if matches!(c, ',' | '}' | ']' | ':') {
-                return false;
-            }
-            after_colon = false;
-        }
-        match c {
-            '"' => in_str = true,
-            ':' => after_colon = true,
-            '[' | '{' => open.push(c),
-            ']' if open.pop() != Some('[') => return false,
-            '}' if open.pop() != Some('{') => return false,
-            _ => {}
+    let b = text.as_bytes();
+    let mut i = 0;
+    fn ws(b: &[u8], i: &mut usize) {
+        while *i < b.len() && b[*i].is_ascii_whitespace() {
+            *i += 1;
         }
     }
-    !in_str && !after_colon && open.is_empty()
+    fn string(b: &[u8], i: &mut usize) -> bool {
+        if b.get(*i) != Some(&b'"') {
+            return false;
+        }
+        *i += 1;
+        while *i < b.len() {
+            match b[*i] {
+                b'\\' => *i += 2,
+                b'"' => {
+                    *i += 1;
+                    return true;
+                }
+                _ => *i += 1,
+            }
+        }
+        false
+    }
+    fn value(b: &[u8], i: &mut usize, depth: u32) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        ws(b, i);
+        match b.get(*i) {
+            Some(b'"') => string(b, i),
+            Some(b'{') => {
+                *i += 1;
+                ws(b, i);
+                if b.get(*i) == Some(&b'}') {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    ws(b, i);
+                    if !string(b, i) {
+                        return false;
+                    }
+                    ws(b, i);
+                    if b.get(*i) != Some(&b':') {
+                        return false;
+                    }
+                    *i += 1;
+                    if !value(b, i, depth + 1) {
+                        return false;
+                    }
+                    ws(b, i);
+                    match b.get(*i) {
+                        Some(b',') => *i += 1,
+                        Some(b'}') => {
+                            *i += 1;
+                            return true;
+                        }
+                        _ => return false,
+                    }
+                }
+            }
+            Some(b'[') => {
+                *i += 1;
+                ws(b, i);
+                if b.get(*i) == Some(&b']') {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    if !value(b, i, depth + 1) {
+                        return false;
+                    }
+                    ws(b, i);
+                    match b.get(*i) {
+                        Some(b',') => *i += 1,
+                        Some(b']') => {
+                            *i += 1;
+                            return true;
+                        }
+                        _ => return false,
+                    }
+                }
+            }
+            Some(c) if c.is_ascii_digit() || *c == b'-' => {
+                let start = *i;
+                while *i < b.len() && matches!(b[*i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E') {
+                    *i += 1;
+                }
+                *i > start
+            }
+            Some(_) => {
+                for word in [&b"true"[..], b"false", b"null"] {
+                    if b[*i..].starts_with(word) {
+                        *i += word.len();
+                        return true;
+                    }
+                }
+                false
+            }
+            None => false,
+        }
+    }
+    if !value(b, &mut i, 0) {
+        return false;
+    }
+    ws(b, &mut i);
+    i == b.len()
 }
 
 /// La clé d'une grille de la réserve libre dans les reprises : difficulté × 100 000 + rang.
@@ -542,7 +619,7 @@ impl SaveData {
             return false;
         }
         self.solved_total += 1;
-        if r.errors + r.hints == 0 {
+        if r.errors + r.hints == 0 && !r.auto_cross {
             self.perfect_total += 1;
         }
         self.daily.push(r);
@@ -677,6 +754,13 @@ mod tests {
         assert!(SaveData::parse(r#"{"zz":,"lang":"fr"}"#).is_none());
         assert!(SaveData::parse(r#"{"lang":"fr","zz":[1"#).is_none());
         assert!(SaveData::parse(r#"{"lang":"fr","zz":[1}"#).is_none());
+        for bad in [r#"{"zz":[,]}"#, r#"{"zz":[1,,2]}"#, r#"{"zz":[:1]}"#, r#"{"zz":{:1}}"#, r#"{"zz":1,}"#] {
+            assert!(SaveData::parse(bad).is_none(), "{bad}");
+        }
+        let deep = format!(r#"{{"zz":{}1{}}}"#, "[".repeat(5000), "]".repeat(5000));
+        assert!(SaveData::parse(&deep).is_none());
+        let ok = SaveData::default().to_json();
+        assert!(SaveData::parse(&ok).is_some());
         assert!(SaveData::parse(r#"{"lang":"a:}\"b"}"#).is_some());
         assert!(SaveData::parse(r#"{"lang":"fr","stars":[[1,2]]}"#).is_some());
     }

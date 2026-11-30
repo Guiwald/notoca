@@ -31,7 +31,6 @@ const CAPTIONS: [T; STEPS as usize] =
 enum Act {
     Move(usize),
     Tap(usize),
-    Refuse(usize),
     /// Tout remettre comme au début de l'écran, et rendre la main au joueur.
     Reset,
 }
@@ -97,6 +96,7 @@ impl Tuto {
         play.board.crosses = crosses;
         play.pulse = base_pulse;
         play.glow = base_glow;
+        play.glow_place = matches!(goal, Goal::Placed(_));
         let start = vec2(V_W * 0.62, V_H * 0.92);
         let playing = script.is_empty();
         Tuto {
@@ -130,7 +130,7 @@ impl Tuto {
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> TutoAction {
         // Passer le tutoriel.
         let skip = vec2(V_W - 64.0, 70.0);
-        if ui::round_button_clicked(inp, skip, 40.0) {
+        if !self.play.has_outcome() && ui::round_button_clicked(inp, skip, 40.0) {
             ctx.audio.play(Sfx::Click);
             ctx.save.mark_tip("tuto_done");
             ctx.save.store();
@@ -170,7 +170,7 @@ impl Tuto {
         } else {
             self.idle += dt;
         }
-        if self.step >= 7 && self.success_t.is_none() {
+        if self.step >= 7 && self.success_t.is_none() && !self.play.has_outcome() {
             self.idle_help();
         }
 
@@ -178,7 +178,9 @@ impl Tuto {
         if self.success_t.is_none() {
             let done = match &self.goal {
                 Goal::Won => self.play.tutorial_won,
-                Goal::Crossed(m) => self.play.board.crosses & m == *m,
+                // Une grille finie d'un coup (toutes les pièces posées avant les croix) vaut aussi le but : on ne
+                // peut plus rien barrer sur une grille gagnée.
+                Goal::Crossed(m) => self.play.board.crosses & m == *m || self.play.tutorial_won,
                 Goal::Placed(i) => self.play.board.stars & bit(*i) != 0,
             };
             if done && self.step < STEPS - 1 {
@@ -207,11 +209,6 @@ impl Tuto {
                     b.crosses |= bit(i);
                     ctx.audio.play(Sfx::Cross);
                 }
-            }
-            Act::Refuse(i) => {
-                self.hand_target = self.play.cell_center(i);
-                self.hand_tap = t;
-                self.play.demo_refuse(i, ctx);
             }
             Act::Reset => {
                 self.reset();
@@ -242,7 +239,7 @@ impl Tuto {
                 self.play.pulse = g.regions[best.1];
             }
         } else {
-            let st = State { stars: b.stars, crosses: b.crosses };
+            let st = State { stars: b.stars, crosses: b.crosses | b.implied() };
             if let Some(s) = human::next_step(g, &st, Tech::Confined) {
                 if s.tech == Tech::Confined {
                     self.play.pulse = s.focus;
@@ -259,6 +256,10 @@ impl Tuto {
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         self.play.draw(ctx, inp, view);
         let u = &crate::current_look_of(ctx, 0);
+        // La carte de fin du dernier écran passe devant tout : ni phrase ni bouton « passer ».
+        if self.play.has_outcome() {
+            return;
+        }
         // La phrase de l'écran, sous la grille, sur un panneau.
         let f = &ctx.fonts.main;
         let text = tr(ctx.lang, CAPTIONS[self.step as usize]);
@@ -422,7 +423,7 @@ fn build(step: u8) -> Page {
             Page { pulse: region, glow: rest, ..Page::new(p, 0, Goal::Crossed(rest)) }
         }
         // 8. Seul : une 5×5 qui se résout par les règles et la dernière case.
-        7 => Page::new(find(5, 606, |_, gr| gr.hardest.map_or(false, |h| h <= Tech::LastCells) && gr.score <= 6), 0, Goal::Won),
+        7 => Page::new(find(5, 808, |_, gr| gr.hardest.map_or(false, |h| h <= Tech::LastCells) && gr.score <= 6), 0, Goal::Won),
         // 9. La dernière : une 6×6 qui exige une couleur coincée dans une ligne ou une colonne.
         _ => Page::new(find(6, 707, |_, gr| gr.hardest == Some(Tech::Confined) && gr.uses_of(Tech::Confined) >= 1), 0, Goal::Won),
     }
@@ -446,7 +447,13 @@ mod tests {
         assert_eq!(h, TUTO_PIN);
     }
 
-    const TUTO_PIN: u64 = 0x9c1df095401a315a;
+    const TUTO_PIN: u64 = 0xda4d34e3fa91f478;
+
+    /// La grille à faire seul (écran 8) n'est pas celle de l'écran 6, déjà à moitié vue.
+    #[test]
+    fn alone_grid_is_new() {
+        assert_ne!(build(5).p.regions, build(7).p.regions);
+    }
 
     /// Chaque écran se construit, ses hérissons posés sont justes, et son but est atteignable.
     #[test]
