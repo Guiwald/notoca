@@ -1105,7 +1105,16 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
             text_c(f, &num, r.center().x, r.center().y - 10.0 + dy, fit_size(f, &num, 46.0, r.w - 16.0), ink);
             let p = &ctx.campaigns[skill.index()][i].p;
             let n = p.n;
-            text_c(f, &format!("{n}×{n}"), r.center().x, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.6));
+            // Le record (meilleur temps à la main) d'une grille finie ; sinon sa taille.
+            let best = ctx.save.level_best(skill, i);
+            if best > 0 {
+                let txt = crate::play::fmt_time(best);
+                let w = text_size(f, &txt, 20.0).x;
+                icon_clock(vec2(r.center().x - w * 0.5 - 6.0, r.bottom() - 27.0 + dy), 7.0, alpha(ink, 0.6));
+                text_c(f, &txt, r.center().x + 7.0, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.7));
+            } else {
+                text_c(f, &format!("{n}×{n}"), r.center().x, r.bottom() - 26.0 + dy, 20.0, alpha(ink, 0.6));
+            }
             match campaign::variant_of(p) {
                 1 => draw_text_left(f, "×2", r.x + 12.0, r.y + 22.0 + dy, 22.0, alpha(ink, 0.75)),
                 2 => icon_knight(vec2(r.x + 22.0, r.y + 24.0 + dy), 8.0, alpha(ink, 0.75)),

@@ -729,6 +729,30 @@ pub struct Vitrine {
     pub start: Option<usize>,
 }
 
+/// La condition d'un objet verrouillé, en mots (au toucher) : rien ne s'achète, tout se gagne en jouant.
+fn condition_text(ctx: &Ctx, id: &str) -> String {
+    use crate::i18n::fill;
+    if let Some(&(need, _)) = progress::SENTIER.iter().find(|(_, s)| *s == id) {
+        return fill(tr(ctx.lang, T::HowSentier), &[&need.to_string()]);
+    }
+    if let Some(Item::Piece(_, v @ 1..=3)) | Some(Item::Season(_, v @ 1..=2)) | Some(Item::Music(_, v)) = parse(id) {
+        let kind = if id.starts_with("piece") {
+            format!("piece:{v}")
+        } else if id.starts_with("mus") {
+            format!("mus:{v}")
+        } else {
+            format!("saison:{v}")
+        };
+        if let Some(&(need, _)) = progress::PATINA.iter().find(|(_, k)| *k == kind) {
+            return fill(tr(ctx.lang, T::HowPatina), &[&need.to_string()]);
+        }
+    }
+    if let Some(&(tier, _)) = progress::CHRONO_REWARDS.iter().find(|(_, s)| *s == id) {
+        return fill(tr(ctx.lang, T::HowChrono), &[&tier.to_string()]);
+    }
+    tr(ctx.lang, T::HowPlay).to_string()
+}
+
 /// La condition d'un objet verrouillé, en pictogramme et en chiffres : (étoiles, autre).
 fn draw_condition(ctx: &Ctx, id: &str, c: Vec2, ink: Color) {
     let f = &ctx.fonts.main;
@@ -796,6 +820,9 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
         ctx.save.store();
     }
     text_c(f, tr(ctx.lang, T::Vitrine), V_W * 0.5, 70.0, 52.0, u.ink);
+    // Rien ne s'achète : tout se gagne en jouant.
+    let free = tr(ctx.lang, T::VitrineFree);
+    text_c(f, free, V_W * 0.5, 112.0, fit_size(f, free, 22.0, V_W - 220.0), alpha(u.ink, 0.6));
     // La petite clé dorée : elle n'existe qu'après le premier secret, et ouvre leur tiroir.
     if !ctx.save.secrets.is_empty() {
         let c = vec2(V_W - 66.0, 70.0);
@@ -1332,6 +1359,9 @@ fn tab_universes(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitri
         }
         if !owned {
             draw_condition(ctx, id, vec2(c.x, r.bottom() + 20.0), alpha(u.ink, 0.7));
+            if ui::clicked(inp, r) {
+                ctx.toast = Some((condition_text(ctx, id), 0.0));
+            }
         } else if ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             equip(ctx, id);
@@ -1371,6 +1401,9 @@ fn tab_effects(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe) {
         }
         if !owned {
             draw_condition(ctx, id, vec2(c.x, r.bottom() + 20.0), alpha(u.ink, 0.7));
+            if ui::clicked(inp, r) {
+                ctx.toast = Some((condition_text(ctx, id), 0.0));
+            }
         } else if ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             if *id == "chrono:fantome" {

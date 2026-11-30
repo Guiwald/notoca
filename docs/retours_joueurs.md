@@ -70,3 +70,14 @@ Ses retours, résumés :
     « Recommencer » et « Quitter » (`restore` dans `src/play.rs`).
   - Au défi du jour, « Recommencer » vide la grille mais garde les erreurs et les indices déjà comptés : le
     message partagé ne ment pas.
+- **Le record dans la liste des niveaux** : « ça serait peut-être bien de montrer le highscore. »
+  - **Retenu pour la v1.3** : une grille finie montre son meilleur temps à la main (une petite horloge et le
+    temps), à la place de sa taille.
+- **La Vitrine** : « On peut acheter des choses ? Mais on n'a aucune indication. Ni dans univers, à quoi
+  correspondent les hérissons /30, ou /80 ? À quoi correspond l'horloge ? » Rien ne s'achète, mais l'écran
+  le laissait croire, et les pictogrammes n'étaient pas expliqués (le hérisson : la patine ; l'horloge : le
+  palier du Chrono ; l'étoile : le Sentier).
+  - **Retenu pour la v1.3** :
+    - sous le titre de la Vitrine, « Tout se gagne en jouant. Rien ne s'achète. » ;
+    - toucher un objet verrouillé dit en mots comment il se gagne (« Gagne 30 grilles dans cet univers »,
+      « Atteins le palier 6 du Chrono », « 40 étoiles sur le Sentier », sinon « Se gagne en jouant »).
