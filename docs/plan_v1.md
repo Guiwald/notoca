@@ -266,13 +266,22 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Relue** par Claude et par Gemini (code) et par Claude (traductions) ; leurs bogues sont corrigés
     (`1f08af8`, `af50ef4`). Non vérifié : les sons nouveaux à l'oreille, un vrai téléphone ; les deux textes
     irlandais corrigés sont à faire valider par un locuteur.
-- **v1.3** : le rythme des déblocages et les musiques d'ambiance à gagner
-  (`docs/idees/progression_musiques/verdict.md` : A retenue, aucun seuil existant ne bouge ; le Sentier passe
-  à 27 bornes, la patine à 14 paliers ; une ambiance par univers, éteinte par défaut, gagnée à 10 grilles).
-  Étape 0 faite (`ece49fe`) : `src/ambiance.rs` et `examples/audition.rs` rendent l'ambiance du Pré en deux
-  variantes (« boucle », « vagues ») dans `audition/` ; envoyées au propriétaire le 30/11. Il aime ; ses
-  réponses sont au §10 du verdict : en partie seulement ; une ambiance par univers, à son thème (Flotte plus
-  science-fiction) ; un seul interrupteur ; le soir de 21 h à 9 h, avec un thème sombre ; sons de pose pour
-  tous. Suite : étapes 1 à 4 du plan du verdict. Puis allumer la Gamme et Sans croix (et le Papier) selon les
-  réponses du verdict des secrets.
+- **v1.3** (en local, pas poussée ; `a31def1`) :
+  - **Cérémonies** : un ordre fixe ; trois déblocages ou plus à la fois, une étagère (`88b1b3d`).
+  - **Sons de pose** sur le Sentier (30, 105, 235 étoiles) ; la **musique** de chaque univers gagnée à 10 grilles ;
+    un seul réglage « Ambiance », éteint par défaut.
+  - **Les ambiances** des quatre univers et la nuit du Pré (Gemini, aimées à l'écoute, `7c670eb`).
+  - **La musique qui monte** (`docs/idees/musique_evolutive/verdict.md`, `f962be0`) : silence, bourdon au premier
+    geste, ambiance à la première pièce, pouls au tiers (sans le « tic » de bruit), tout à plein aux deux tiers,
+    accord à la victoire. Jamais au tutoriel, au Chrono ni en Lucifer.
+  - **Retours du propriétaire** (`docs/retours_joueurs.md`) : une grille entamée s'ouvre sur la pause
+    (Reprendre ou Recommencer) ; le record dans la liste des niveaux ; la Vitrine dit que tout se gagne en jouant,
+    et comment ; l'Atelier se gagne à 10 étoiles (qui l'avait le garde).
+  - **Le mode avec vies** (`docs/idees/vies.md`, branche `vies` fusionnée en `a31def1`) : réglage « Vies », 3 cœurs,
+    ampoules.
+  - **Appli d'essai** « Notoca test » (`fr.guiwald.essai.regions`, construite avec `NOTOCA_ESSAI`) envoyée au
+    propriétaire pour écouter la montée en jouant.
+  - **Reste** : son avis sur la montée et les questions du verdict ; la version du soir et son thème sombre
+    (plus tard) ; relectures (code et textes nouveaux), émulateur et web, publier.
+- **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
