@@ -176,8 +176,15 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 - **La lisibilité des pièces et des croix** (points 2 et 9), avec le trait entre les cases (§2) : deux
   joueuses, trois remarques. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par
   univers, et sur les grilles 11×11.
-  - **Devenue une demande du propriétaire le 30/11/2026** (« Oui, transmets ») : transmise à `notoca-v1`,
-    version à venir.
+  - **Devenue une demande du propriétaire le 30/11/2026** (« Oui, transmets ») : transmise à `notoca-v1`.
+  - **Retenu en partie pour la v1.3** (`ad214e3`) :
+    - les traits fins entre les cases d'une même région sont plus marqués (opacité 0,18 → 0,40, épaisseur
+      1,5 % → 2,2 % de la case) ; les frontières des régions restent nettement plus épaisses ;
+    - les croix sont plus opaques (0,75 → 0,92), plus épaisses (environ 9 % de la case), un peu plus
+      longues, avec un halo clair dessous ; les croix automatiques restent pâles.
+    - Vérifié sur l'émulateur, au Pré et dans la Flotte.
+  - **Reste à étudier** : le hérisson pris pour une « gemme » (le dessin de la pièce), et le test de contraste
+    et de daltonisme par univers (verdict §3.0).
 - **La Porte** (point 9) : une erreur fait tout recommencer sur une autre grille ; le Brouillon, qui aiderait,
   n'est pas expliqué.
 - **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce.
