@@ -143,6 +143,12 @@ struct Refusal {
     zone: regions::puzzle::Bits,
 }
 
+thread_local! {
+    /// « Recommencer » une grille (après une pause ou une défaite) : la partie suivante n'ouvre pas de secret,
+    /// sa solution est en partie connue.
+    static NO_SECRETS_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Les décors du Calendrier vivant pour une partie (décor seulement, jamais une règle).
 #[derive(Clone, Copy, Default)]
 struct Fete {
@@ -409,7 +415,7 @@ impl Play {
             flames_out: [-1.0; 3],
             curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
             log: PlaceLog::default(),
-            trace: regions::secrets::Trace::new(),
+            trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
             draft: false,
             ghosts: 0,
             last_real: 0.0,
@@ -746,7 +752,10 @@ impl Play {
                 }
                 PlayKind::Daily(day) if ctx.save.day_result(day).is_some() => {
                     // Refait : le résultat officiel (le message partagé) ne bouge pas, seul le temps refait.
-                    ctx.save.daily_replayed(day, secs);
+                    // Un défi refait avec les croix automatiques ne touche pas au temps refait à la main.
+                    if !wand {
+                        ctx.save.daily_replayed(day, secs);
+                    }
                 }
                 PlayKind::Daily(day) => {
                     let today = crate::platform::today();
@@ -802,8 +811,13 @@ impl Play {
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
             // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6). Seulement à la
-            // première victoire d'une grille : rejouée, sa solution est connue.
-            if first && !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
+            // première victoire d'une grille (même gagnée avec les croix automatiques) : rejouée, sa solution est
+            // connue.
+            let first_secret = match self.kind {
+                PlayKind::Campaign(skill, i) => first && !ctx.save.level_done(skill, i),
+                _ => first,
+            };
+            if first_secret && !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
                 let order: Vec<usize> = self.log.entries.iter().map(|&(c, _)| c as usize).collect();
                 let won = regions::secrets::Won {
                     n: self.board.n(),
@@ -821,7 +835,8 @@ impl Play {
                 ctx.save.crema_year = regions::daily::ymd(self.fete.day).0 as u16;
             }
             if self.fete.toca && !self.lucifer && !self.speed {
-                ctx.audio.play(Sfx::Knock);
+                // Après le rejeu accéléré, s'il y en a un (le bois arrive avec la fête).
+                self.sched.push((self.t + self.extra_delay(true), Ev::Fx(Sfx::Knock)));
             }
             ctx.save.store();
             // Un moment rare, environ une victoire sur 40 (hors tutoriel, Chrono et Lucifer ; jamais un jour de
@@ -976,13 +991,13 @@ impl Play {
         if ui::clicked(inp, tools[0]) && self.board.can_undo() {
             ctx.audio.play(Sfx::Click);
             self.board.undo();
-            self.trace.other();
+            self.trace.rewound();
             self.hint = None;
         }
         if ui::clicked(inp, tools[1]) && self.board.can_redo() {
             ctx.audio.play(Sfx::Click);
             self.board.redo();
-            self.trace.other();
+            self.trace.rewound();
             self.hint = None;
         }
         if ui::clicked(inp, tools[2]) {
@@ -990,7 +1005,7 @@ impl Play {
             ctx.audio.play(Sfx::Click);
             self.draft = !self.draft;
             if self.draft {
-                self.trace.other();
+                self.trace.rewound();
             } else {
                 self.ghosts = 0;
             }
@@ -1123,6 +1138,7 @@ impl Play {
                 self.persist(ctx);
                 return PlayAction::None;
             }
+            NO_SECRETS_NEXT.with(|c| c.set(true));
             return PlayAction::Replay;
         } else if ui::clicked(inp, quit) {
             ctx.audio.play(Sfx::Click);
@@ -1183,7 +1199,11 @@ impl Play {
         if self.speed || self.lucifer {
             return;
         }
-        let age = self.t - o.t;
+        // Après le rejeu accéléré, s'il y en a un : la fête se joue sur la grille finie.
+        let age = self.t - o.t - self.extra_delay(true);
+        if age < 0.0 {
+            return;
+        }
         let stars: Vec<usize> = cells(self.board.stars).collect();
         if stars.is_empty() {
             return;
@@ -1292,6 +1312,9 @@ impl Play {
                 }
                 return PlayAction::None;
             }
+            if !won {
+                NO_SECRETS_NEXT.with(|c| c.set(true));
+            }
             return if won { PlayAction::Next } else { PlayAction::Replay };
         }
         if ui::clicked(inp, b) {
@@ -1336,6 +1359,8 @@ impl Play {
         // Le ciel du fond, derrière l'en-tête et la grille.
         if !self.lucifer {
             use crate::fetes_lot2 as f2;
+            // La bande du haut de la mise en page (pas l'encoche des téléphones allongés).
+            let view = Rect::new(view.x, 0.0, view.w, V_H);
             if self.fete.eclipse {
                 f2::draw_eclipse(vec2(V_W * 0.84, 92.0), 34.0, self.t, self.calm);
             } else if self.fete.moon {

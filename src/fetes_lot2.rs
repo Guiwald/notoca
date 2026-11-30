@@ -1936,12 +1936,12 @@ pub fn draw_hibernation(c: Vec2, s: f32, sneeze: Option<f32>, waking: bool, t: f
 
     // --- Sommeil sous les feuilles (avec éternuement si `sneeze = Some(age)`) ---
     let sn_k = sneeze.and_then(|age| {
-        if calm {
-            Some(0.42)
-        } else if (0.0..SNEEZE_SECS).contains(&age) {
-            Some(age / SNEEZE_SECS)
-        } else {
+        if !(0.0..SNEEZE_SECS).contains(&age) {
             None
+        } else if calm {
+            Some(0.42)
+        } else {
+            Some(age / SNEEZE_SECS)
         }
     });
 
@@ -2149,8 +2149,9 @@ pub fn draw_shooting_stars(view: Rect, t: f32, calm: bool) {
         let seed = cycle.wrapping_mul(17).wrapping_add(m * 7);
         let x0 = left + span_w * (0.28 + 0.68 * rnd(seed, 71));
         let y0 = view.y + top_h * (0.10 + 0.30 * rnd(seed, 72));
-        let len = (110.0 + 75.0 * rnd(seed, 73)) * sc;
         let ang = 2.48 + 0.24 * (rnd(seed, 74) - 0.5); // vers le bas-gauche (radiant des Perséides)
+        // La traînée ne sort pas par la gauche de `view` (une case de l'Almanach).
+        let len = ((110.0 + 75.0 * rnd(seed, 73)) * sc).min((x0 - left - 10.0 * sc).max(0.0) / (-ang.cos()).max(0.1));
         let p0 = vec2(x0, y0);
         let p1 = vec2(
             x0 + ang.cos() * len,

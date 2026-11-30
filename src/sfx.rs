@@ -115,6 +115,11 @@ impl Audio {
         self.play_vol(kind, 1.0);
     }
 
+    /// Les sons sont synthétisés et chargés (au lancement, `Audio::silent` les attend quelques images).
+    pub fn ready(&self) -> bool {
+        !self.sounds.is_empty()
+    }
+
     pub fn play_vol(&self, kind: Sfx, volume: f32) {
         if !self.enabled || self.fx <= 0.0 {
             return;
@@ -383,6 +388,13 @@ fn synth_secret() -> Vec<f32> {
     for (i, v) in synth_tap(2600.0, 0.025, 0.3).into_iter().chain(std::iter::repeat(0.0).take(n(0.03))).chain(synth_tap(1700.0, 0.03, 0.35)).enumerate() {
         if let Some(o) = out.get_mut(n(0.6) + i) {
             *o += v;
+        }
+    }
+    // Un fondu de 40 ms à la fin (pas de clic).
+    let len = out.len();
+    for (i, o) in out.iter_mut().enumerate() {
+        if i + n(0.04) > len {
+            *o *= (len - i) as f32 / n(0.04) as f32;
         }
     }
     out

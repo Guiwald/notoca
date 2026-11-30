@@ -818,6 +818,25 @@ impl Alma {
             Alma::Numero => return None,
         })
     }
+
+    /// La fête a lieu parmi ces événements. Les hérissons noctambules ne sortent pas l'hiver : ils hibernent
+    /// (comme sur l'accueil et en partie).
+    fn happens(self, ev: &[regions::calendrier::Evenement]) -> bool {
+        use regions::calendrier::Evenement as E;
+        match self.event() {
+            Some(E::HerissonsNoctambules) => ev.contains(&E::HerissonsNoctambules) && !ev.contains(&E::Hibernation),
+            Some(e) => ev.contains(&e),
+            None => false,
+        }
+    }
+
+    /// La durée de son animation quand on la revoit : 1,5 s pour celles qui se jouent une fois.
+    fn replay_secs(self) -> f32 {
+        match self {
+            Alma::Nadal | Alma::Inocentada | Alma::Poisson | Alma::Coeur | Alma::Pi | Alma::TocaMadera => 1.45,
+            _ => 2.0,
+        }
+    }
 }
 
 /// Les jours où chaque fête a lieu, sondés à 23:59 (la minute où les fêtes du soir ont toutes lieu) : un
@@ -832,10 +851,10 @@ fn almanac_occ(today: u32) -> (u32, std::rc::Rc<Vec<u32>>) {
         if c.0 != today || c.2.is_empty() {
             let lo = daily::DAY0.min(today).saturating_sub(370);
             let probe = regions::calendrier::DOUZE_RAISINS_MINUTE;
-            let days = (lo..=today + 800)
+            let days = (lo..=today.saturating_add(800))
                 .map(|d| {
                     let ev = regions::calendrier::evenements(d, probe);
-                    ALMANAC.iter().enumerate().fold(0u32, |m, (k, a)| if a.event().is_some_and(|e| ev.contains(&e)) { m | 1 << k } else { m })
+                    ALMANAC.iter().enumerate().fold(0u32, |m, (k, a)| if a.happens(&ev) { m | 1 << k } else { m })
                 })
                 .collect();
             *c = (today, lo, std::rc::Rc::new(days));
@@ -856,9 +875,11 @@ fn almanac_dates(today: u32, now: &[regions::calendrier::Evenement]) -> Vec<(boo
         .iter()
         .enumerate()
         .map(|(k, a)| {
-            let Some(e) = a.event() else { return (false, None) };
+            if a.event().is_none() {
+                return (false, None);
+            }
             let occ = |d: u32| d >= lo && d < hi && days[(d - lo) as usize] & (1 << k) != 0;
-            let last = if now.contains(&e) { Some(today) } else { (daily::DAY0..today).rev().find(|&d| occ(d)) };
+            let last = if a.happens(now) { Some(today) } else { (daily::DAY0..today).rev().find(|&d| occ(d)) };
             let past = last.is_some();
             let Some(mut d) = last.or_else(|| (today..hi).find(|&d| occ(d))) else { return (false, None) };
             // Le début de la fenêtre.
@@ -936,8 +957,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
         let c = vec2(r.center().x, r.y + 82.0);
         // Revoir : l'animation dure 2 s, puis la case revient à sa pose de repos.
+        // En Animations réduites, une image fixe.
         let replay = match v.replay {
-            Some((i, t0)) if i == k && t - t0 < 2.0 => Some(t - t0),
+            Some((i, t0)) if i == k && t - t0 < a.replay_secs() && !ctx.save.reduce_motion => Some(t - t0),
             _ => None,
         };
         draw_almanac_fete(ctx, f, a, c, r, replay, round, t, u);
@@ -976,7 +998,8 @@ fn draw_almanac_fete(ctx: &Ctx, f: &Font, a: Alma, c: Vec2, r: Rect, replay: Opt
     let one_shot = |x: f32| if replay.is_some() { x } else { 0.0 };
     match a {
         Alma::Nadal => fetes::draw_bells(c, 96.0, age.min(fetes::BELLS_SECS - 0.01)),
-        Alma::Inocentada => fetes::draw_paper_figure(c, 70.0, one_shot(age), fetes::Paper::Man),
+        // Le bonhomme et le poisson de papier se décollent, sans tomber hors de la case.
+        Alma::Inocentada => fetes::draw_paper_figure(c, 70.0, one_shot(age).min(fetes::PAPER_PEEL_AT + 0.3), fetes::Paper::Man),
         Alma::Raisins => {
             // Les douze raisins, en petit : un cadran et ses grains.
             draw_circle(c.x, c.y, 38.0, rgb(250, 246, 232));
@@ -1007,7 +1030,7 @@ fn draw_almanac_fete(ctx: &Ctx, f: &Font, a: Alma, c: Vec2, r: Rect, replay: Opt
         Alma::Fallas => f2::draw_falla(c + vec2(0.0, 48.0), 108.0, 1.0, replay, t, calm),
         Alma::Paques => f2::draw_easter_egg(c, 92.0, if replay.is_some() { (age / 0.6).clamp(0.0, 1.0) } else { 0.0 }, 0, t, calm),
         Alma::Cachirulos => f2::draw_cachirulo(c - vec2(0.0, 14.0), 92.0, -0.12, rgb(66, 142, 216), rgb(248, 204, 72), t, calm),
-        Alma::Poisson => fetes::draw_paper_figure(c, 80.0, one_shot(age), fetes::Paper::Fish),
+        Alma::Poisson => fetes::draw_paper_figure(c, 80.0, one_shot(age).min(fetes::PAPER_PEEL_AT + 0.3), fetes::Paper::Fish),
         Alma::SantJoan => f2::draw_sant_joan_fire(c, 110.0, t, calm),
         Alma::Eclipse => f2::draw_eclipse(c, 36.0, t, calm),
         Alma::Etoiles => f2::draw_shooting_stars(Rect::new(r.x, r.y, r.w, 160.0 / 0.16), t, calm),
@@ -1017,7 +1040,7 @@ fn draw_almanac_fete(ctx: &Ctx, f: &Font, a: Alma, c: Vec2, r: Rect, replay: Opt
         Alma::Anniversaire => f2::draw_birthday_candle(c + vec2(0.0, 44.0), 96.0, t, calm),
         Alma::TocaMadera => {
             // Une pièce de l'univers, qui touche du bois (du fer en italien).
-            univers::draw_piece(u, c, 96.0, 1.0, t);
+            univers::draw_piece(u, c, 96.0, 1.0, if calm { 0.0 } else { t });
             f2::draw_touch_wood(c, 96.0, if replay.is_some() { age } else { f2::TOUCH_WOOD_SECS }, ctx.lang == crate::i18n::Lang::It, calm);
         }
         Alma::Lune => f2::draw_moon_disc(c, 42.0, t, calm),

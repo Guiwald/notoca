@@ -52,6 +52,9 @@ pub struct Trace {
     pub crossed_left: bool,
     /// La croix qui attend de devenir une pièce au geste suivant (sa case + 1 ; 0 : aucune).
     pub pending: u8,
+    /// La Gamme est perdue : Annuler, Refaire ou le Brouillon permettent de poser dans l'ordre une solution
+    /// déjà trouvée ailleurs.
+    pub order_lost: bool,
 }
 
 impl Trace {
@@ -76,11 +79,16 @@ impl Trace {
         self.pending = 0;
     }
 
-    /// Un autre geste qui change la grille ou la façon de jouer : un glissé qui change une case, Annuler,
-    /// Refaire, le Brouillon allumé, une pose refusée.
+    /// Un autre geste qui change la grille : un glissé qui change une case, une pose refusée.
     pub fn other(&mut self) {
         self.crossed_left = true;
         self.pending = 0;
+    }
+
+    /// Annuler, Refaire ou le Brouillon allumé : ni Sans croix, ni la Gamme.
+    pub fn rewound(&mut self) {
+        self.other();
+        self.order_lost = true;
     }
 }
 
@@ -102,7 +110,7 @@ pub fn found(w: &Won) -> Vec<Secret> {
     if !w.trace.live || w.helped || w.k != 1 || w.order.len() != w.n {
         return out;
     }
-    if w.n >= Secret::Gamme.min_n() && w.order.iter().enumerate().all(|(r, &c)| c / w.n == r) {
+    if w.n >= Secret::Gamme.min_n() && !w.trace.order_lost && w.order.iter().enumerate().all(|(r, &c)| c / w.n == r) {
         out.push(Secret::Gamme);
     }
     if w.n >= Secret::SansCroix.min_n() && !w.trace.crossed_left && w.trace.pending == 0 {
@@ -180,7 +188,7 @@ mod tests {
             t.placed(c);
         }
         assert_eq!(found(&won(9, &order, &t)), vec![Secret::Gamme]);
-        // Un Annuler au milieu : perdu aussi.
+        // Un glissé au milieu : Sans croix est perdu, pas la Gamme.
         let mut t = row_order_trace(&order[..4]);
         t.other();
         for &c in &order[4..] {
@@ -188,6 +196,14 @@ mod tests {
             t.placed(c);
         }
         assert_eq!(found(&won(9, &order, &t)), vec![Secret::Gamme]);
+        // Un Annuler (ou le Brouillon) : les deux sont perdus.
+        let mut u = row_order_trace(&order[..4]);
+        u.rewound();
+        for &c in &order[4..] {
+            u.crossed(c);
+            u.placed(c);
+        }
+        assert!(found(&won(9, &order, &u)).is_empty());
         // La trace se garde et se relit (la reprise donne le même verdict).
         let back = Trace::deserialize_json(&t.serialize_json()).unwrap();
         assert_eq!(back, t);

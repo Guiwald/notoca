@@ -646,14 +646,15 @@ fn home_fetes_front(ctx: &Ctx, inp: &Input, view: Rect, t: f32) {
     // La salve finit son dessin même si 14:15 passe entre-temps.
     let age = HOME_FETE.with(|h| {
         let mut h = h.borrow_mut();
-        if has(E::FallasMascleta) && h.mascleta_day != day {
+        // Seulement une fois les sons chargés (au lancement, ils arrivent quelques images plus tard).
+        if has(E::FallasMascleta) && ctx.audio.ready() && h.mascleta_day != day {
             h.mascleta_day = day;
             h.mascleta_at = Some(t);
             ctx.audio.play(Sfx::Mascleta);
         }
         h.mascleta_at.map(|t0| t - t0)
     });
-    if let Some(age) = age.filter(|&a| (0.0..f2::MASCLETA_SECS + 1.0).contains(&a)) {
+    if let Some(age) = age.filter(|&a| (0.0..f2::MASCLETA_SECS).contains(&a)) {
         f2::draw_mascleta(view, age, calm);
     }
     // Ce qu'on touche : un œuf (il s'ouvre), le hérisson qui dort (il éternue).
@@ -670,7 +671,9 @@ fn home_fetes_front(ctx: &Ctx, inp: &Input, view: Rect, t: f32) {
             }
         }
     }
-    if has(E::Hibernation) && ui::clicked(inp, Rect::new(SLOT_LL.x - 60.0, SLOT_LL.y - 50.0, 120.0, 100.0)) {
+    // Le jour de l'équinoxe, il s'étire (réveillé) : il n'éternue plus.
+    let waking = has(E::Saison(cal::Saison::EquinoxeMars));
+    if has(E::Hibernation) && !waking && ui::clicked(inp, Rect::new(SLOT_LL.x - 60.0, SLOT_LL.y - 50.0, 120.0, 100.0)) {
         HOME_FETE.with(|h| {
             let mut h = h.borrow_mut();
             if h.sneeze.map_or(true, |t0| t - t0 > f2::SNEEZE_SECS) {
@@ -769,7 +772,7 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) -> 
                     ctx.audio.play(Sfx::Erase);
                 } else if LOGO_SOLUTION[r] == c {
                     g.pieces |= b;
-                    ctx.audio.place(0, r);
+                    ctx.audio.place(ctx.universe, r);
                     if g.pieces.count_ones() == 4 {
                         g.won = Some(t);
                         solved_now = true;
