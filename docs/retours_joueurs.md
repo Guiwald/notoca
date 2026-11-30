@@ -111,10 +111,12 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
    sauter un niveau, « je pense pas ». Rien à faire.
 4. **Effacer une croix posée sans le vouloir** : « si on met une croix sans faire exprès on peut pas
    l'enlever ». Le propriétaire : « c'est vrai je m'étais fait la remarque ».
-   - **Existe, mais caché** : glisser le doigt depuis la croix vers une case voisine l'efface
-     (`Board::paint`, `erase`), et « Annuler » défait le dernier geste. Le jeu le dit une fois, dans les
-     premières grilles (« Glisse le doigt pour poser des croix, ou pour les effacer »), puis dans l'indice
-     d'une croix mal placée.
+   - **Existe, mais caché** : glisser le doigt depuis la croix vers une case voisine vide l'efface
+     (`Board::paint`, `erase` ; le glissé efface aussi les croix des cases qu'il traverse). « Annuler »
+     défait le dernier geste.
+   - Le jeu ne le dit que dans l'indice d'une croix mal placée. La phrase prévue pour les premières grilles
+     (« Glisse le doigt pour poser des croix, ou pour les effacer », `TutoDrag`) n'est jamais affichée :
+     `draw_tuto` dépend du champ `tuto`, toujours faux (en v1.2.0 comme dans `main`).
    - Le piège : toucher la croix une deuxième fois tente une pièce. Sur une case hors de la solution, c'est
      une erreur (en v1.3 avec les Vies, un cœur perdu), et la case reste marquée fausse : ni toucher ni
      glisser ne l'efface.
@@ -125,9 +127,11 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
    - Existe :
      - dans chaque chapitre de dix grilles, la 8e est un pic, la 4e et la 9e des respirations (`spec`,
        `src/campaign.rs`) ;
-     - Expert (10×10 et 11×11, deux variantes de règles) s'ouvre après 30 grilles Difficiles, ou tout de
+     - Expert (jusqu'à 11×11, deux variantes de règles) s'ouvre après 30 grilles Difficiles, ou tout de
        suite par l'Épreuve : le petit bouton rond sur le cadenas d'Expert ;
-     - Lucifer et ses trois flammes ; le Chrono, ouvert dès le début (bouton de l'accueil).
+     - Lucifer et ses trois flammes, qui s'ouvre après 20 grilles Expert, ou par la Porte (le bouton rond
+       sur le cadenas de Lucifer) ;
+     - le Chrono, ouvert dès le début (bouton de l'accueil).
    - On ne sait pas encore à quelle difficulté elle joue : la question lui est posée.
 6. **Une monnaie pour choisir ses habillages** : « ça serait peut être bien un système d'argent pour
    débloquer les skin plutôt que de les débloquer sans choisir non? »
