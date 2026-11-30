@@ -649,6 +649,17 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
         ctx.save.store();
     }
     text_c(f, tr(ctx.lang, T::Vitrine), V_W * 0.5, 70.0, 52.0, u.ink);
+    // La petite clé dorée : elle n'existe qu'après le premier secret, et ouvre leur tiroir.
+    if !ctx.save.secrets.is_empty() {
+        let c = vec2(V_W - 66.0, 70.0);
+        let sel = v.tab == TAB_SECRETS;
+        ui::round_button(inp, c, 32.0, if sel { u.accent } else { u.panel }, |p| icon_key(p, 34.0, rgb(214, 160, 30)));
+        if ui::round_button_clicked(inp, c, 32.0) {
+            ctx.audio.play(Sfx::Click);
+            v.tab = TAB_SECRETS;
+            v.replay = None;
+        }
+    }
     // Les onglets.
     let tabs = [T::Universes, T::TabEffects, T::TabBadges, T::TabNotebook, T::TabNecklaces, T::TabAlmanac];
     let tw = (V_W - 48.0) / tabs.len() as f32;
@@ -671,9 +682,45 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
         2 => tab_badges(ctx, u),
         3 => tab_notebook(ctx, inp, u, v),
         4 => tab_necklaces(ctx, u),
+        TAB_SECRETS => tab_secrets(ctx, t, u),
         _ => tab_almanac(ctx, inp, t, u, v),
     }
     false
+}
+
+/// L'onglet caché des secrets (ouvert par la clé dorée).
+const TAB_SECRETS: usize = 6;
+
+/// Le tiroir des secrets : seulement ceux qu'on a trouvés, chacun avec son jour. Ni total, ni case vide, ni
+/// silhouette (`docs/idees/modes_secrets/verdict.md` §4.5).
+fn tab_secrets(ctx: &Ctx, t: f32, u: &Universe) {
+    let f = &ctx.fonts.main;
+    let cell = vec2((V_W - 48.0 - 2.0 * 16.0) / 3.0, 196.0);
+    for (k, found) in ctx.save.secrets.iter().enumerate() {
+        let r = Rect::new(24.0 + (k % 3) as f32 * (cell.x + 16.0), 216.0 + (k / 3) as f32 * (cell.y + 14.0), cell.x, cell.y);
+        rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
+        let c = vec2(r.center().x, r.y + 82.0);
+        match found.id.as_str() {
+            "secret:logo" => {
+                // La petite grille du logo, résolue.
+                let s = 26.0;
+                let x0 = c.x - 2.0 * s;
+                let y0 = c.y - 2.0 * s;
+                for i in 0..16 {
+                    let reg = crate::LOGO_REGIONS[i / 4][i % 4];
+                    draw_rectangle(x0 + (i % 4) as f32 * s, y0 + (i / 4) as f32 * s, s, s, u.regions[reg]);
+                }
+                draw_rectangle_lines(x0 - 2.0, y0 - 2.0, 4.0 * s + 4.0, 4.0 * s + 4.0, 4.0, u.border);
+                for (row, &col) in crate::LOGO_SOLUTION.iter().enumerate() {
+                    univers::draw_piece(u, vec2(x0 + col as f32 * s + s * 0.5, y0 + row as f32 * s + s * 0.5), s, 1.0, t + row as f32);
+                }
+            }
+            _ => icon_key(c, 70.0, rgb(214, 160, 30)),
+        }
+        let (y, m, d) = daily::ymd(found.day);
+        let label = format!("{d:02}/{m:02}/{:02}", y % 100);
+        text_c(f, &label, r.center().x, r.bottom() - 28.0, 30.0, u.ink);
+    }
 }
 
 /// Les fêtes de l'Almanach, dans l'ordre de l'année du jeu (il est né le 30/11), puis celles qui reviennent

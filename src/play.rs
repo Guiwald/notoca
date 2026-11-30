@@ -272,6 +272,8 @@ pub struct Play {
     curtain: Option<Option<f32>>,
     /// Le journal des poses (les cases du message partagé du défi).
     pub log: PlaceLog,
+    /// Les gestes qui comptent pour les modes secrets.
+    trace: regions::secrets::Trace,
     /// Brouillon : activé, et ses pions fantômes (jamais vérifiés).
     draft: bool,
     ghosts: regions::puzzle::Bits,
@@ -407,6 +409,7 @@ impl Play {
             flames_out: [-1.0; 3],
             curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
             log: PlaceLog::default(),
+            trace: regions::secrets::Trace::new(),
             draft: false,
             ghosts: 0,
             last_real: 0.0,
@@ -476,8 +479,12 @@ impl Play {
 
     fn handle_tap(&mut self, i: usize, ctx: &mut Ctx) {
         match self.board.tap(i) {
-            Tap::Crossed => ctx.audio.play(Sfx::Cross),
+            Tap::Crossed => {
+                self.trace.crossed(i);
+                ctx.audio.play(Sfx::Cross);
+            }
             Tap::Placed => {
+                self.trace.placed(i);
                 // Les croix automatiques ont servi (pas seulement été permises) : la grille sera 🪄.
                 self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
@@ -486,6 +493,7 @@ impl Play {
                 self.burst(i, 8, ctx);
             }
             Tap::Won => {
+                self.trace.placed(i);
                 self.auto_used |= self.board.auto != 0;
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
@@ -501,6 +509,7 @@ impl Play {
                 }
             }
             Tap::Wrong => {
+                self.trace.other();
                 if matches!(self.kind, PlayKind::Tutorial(_)) {
                     // Le tutoriel ne compte pas d'erreur, et la case n'est pas barrée.
                     self.board.errors = 0;
@@ -577,6 +586,7 @@ impl Play {
             elapsed: self.elapsed,
             log: self.log.flat(),
             auto_used: self.auto_used || self.board.auto != 0,
+            trace: self.trace.clone(),
         }));
         ctx.save.store();
     }
@@ -599,6 +609,13 @@ impl Play {
         self.elapsed = r.elapsed;
         self.log = PlaceLog::from_flat(&r.log);
         self.auto_used |= r.auto_used;
+        // La trace des secrets : reprise telle quelle ; une partie entamée sous une version sans trace ne
+        // déclenche rien.
+        if r.trace.live {
+            self.trace = r.trace.clone();
+        } else if !(r.stars.is_empty() && r.crosses.is_empty() && r.elapsed == 0.0) {
+            self.trace = regions::secrets::Trace::default();
+        }
         // Une grille reprise a déjà compté sa tentative.
         self.try_counted = true;
         if let Some(l) = &mut self.lives {
@@ -784,6 +801,20 @@ impl Play {
                 let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
+            // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6).
+            if !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
+                let order: Vec<usize> = self.log.entries.iter().map(|&(c, _)| c as usize).collect();
+                let won = regions::secrets::Won {
+                    n: self.board.n(),
+                    k: self.board.g.k,
+                    helped: self.auto_used || self.board.auto != 0 || self.board.errors > 0 || self.board.hints > 0,
+                    order: &order,
+                    trace: &self.trace,
+                };
+                for sec in regions::secrets::found(&won) {
+                    ctx.save.ombre_seen(regions::secrets::ombre_slot(sec, self.board.n()));
+                }
+            }
             // La première victoire du soir du 19 mars brûle la falla (celle de l'accueil disparaît).
             if self.fete.crema && !self.lucifer {
                 ctx.save.crema_year = regions::daily::ymd(self.fete.day).0 as u16;
@@ -944,18 +975,22 @@ impl Play {
         if ui::clicked(inp, tools[0]) && self.board.can_undo() {
             ctx.audio.play(Sfx::Click);
             self.board.undo();
+            self.trace.other();
             self.hint = None;
         }
         if ui::clicked(inp, tools[1]) && self.board.can_redo() {
             ctx.audio.play(Sfx::Click);
             self.board.redo();
+            self.trace.other();
             self.hint = None;
         }
         if ui::clicked(inp, tools[2]) {
             // Le Brouillon : des pions fantômes, jamais vérifiés. Le couper les efface.
             ctx.audio.play(Sfx::Click);
             self.draft = !self.draft;
-            if !self.draft {
+            if self.draft {
+                self.trace.other();
+            } else {
                 self.ghosts = 0;
             }
         }
@@ -1023,6 +1058,7 @@ impl Play {
             }
             if let Some(step) = sound {
                 ctx.audio.tick(step - 1);
+                self.trace.other();
                 self.hint = None;
             }
         }

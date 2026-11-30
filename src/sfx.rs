@@ -27,6 +27,8 @@ pub enum Sfx {
     Mascleta,
     /// « Toca madera » : deux coups sur du bois.
     Knock,
+    /// Un secret trouvé : un accord, puis le déclic d'une serrure.
+    Secret,
 }
 
 /// Le timbre d'un univers.
@@ -74,6 +76,7 @@ impl Audio {
             (Sfx::Tick, synth_tap(2400.0, 0.02, 0.18)),
             (Sfx::Mascleta, synth_mascleta()),
             (Sfx::Knock, synth_knock()),
+            (Sfx::Secret, synth_secret()),
         ] {
             if let Ok(s) = load_sound_from_bytes(&wav(&samples)).await {
                 sounds.push((kind, s));
@@ -355,6 +358,32 @@ fn synth_mascleta() -> Vec<f32> {
     for (i, o) in out.iter_mut().enumerate() {
         let fade = if i + n(0.1) > len { (len - i) as f32 / n(0.1) as f32 } else { 1.0 };
         *o = (*o * 0.9).tanh() * fade;
+    }
+    out
+}
+
+/// Un secret : un accord de do majeur en cloches douces (0,7 s), puis le déclic d'une serrure.
+fn synth_secret() -> Vec<f32> {
+    let dur = 0.9;
+    let freqs = [523.25f32, 659.25, 783.99, 1046.5];
+    let mut out: Vec<f32> = (0..n(dur))
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let mut v = 0.0;
+            for (k, &f) in freqs.iter().enumerate() {
+                // Les notes s'égrènent (40 ms d'écart), puis tiennent ensemble.
+                let tk = t - k as f32 * 0.04;
+                if tk > 0.0 {
+                    v += (TAU * f * tk).sin() * (-tk / 0.35).exp() * (1.0 - (-tk / 0.004).exp());
+                }
+            }
+            v * 0.16
+        })
+        .collect();
+    for (i, v) in synth_tap(2600.0, 0.025, 0.3).into_iter().chain(std::iter::repeat(0.0).take(n(0.03))).chain(synth_tap(1700.0, 0.03, 0.35)).enumerate() {
+        if let Some(o) = out.get_mut(n(0.6) + i) {
+            *o += v;
+        }
     }
     out
 }

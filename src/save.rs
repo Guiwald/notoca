@@ -121,6 +121,16 @@ pub struct Resume {
     pub log: Vec<u8>,
     /// Des croix automatiques ont servi pendant la partie (le 🪄 du message), même si le réglage a changé.
     pub auto_used: bool,
+    /// Les gestes qui comptent pour les modes secrets (`regions::secrets`) ; absent d'une vieille sauvegarde.
+    pub trace: regions::secrets::Trace,
+}
+
+/// Un secret trouvé, et le jour où il l'a été.
+#[derive(Clone, Debug, Default, PartialEq, SerJson, DeJson)]
+#[nserde(default)]
+pub struct SecretFound {
+    pub id: String,
+    pub day: u32,
 }
 
 #[derive(Clone, Debug, SerJson, DeJson)]
@@ -223,6 +233,11 @@ pub struct SaveData {
     pub reserve_open: Vec<Resume>,
     /// Les Fallas : l'année où la falla de l'accueil a brûlé (la première victoire du soir du 19 mars).
     pub crema_year: u16,
+    /// Les secrets trouvés (la clé dorée de la Vitrine n'apparaît qu'avec le premier).
+    pub secrets: Vec<SecretFound>,
+    /// Le mode ombre : combien de fois chaque façon de jouer secrète, encore fermée, s'est vue, par taille
+    /// (`regions::secrets::ombre_slot`). Rien ne s'affiche : on le lit dans le code de secours.
+    pub ombre: Vec<u32>,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
     pub speed: bool,
@@ -408,6 +423,8 @@ impl Default for SaveData {
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
             crema_year: 0,
+            secrets: Vec::new(),
+            ombre: Vec::new(),
             speed: false,
             reduce_motion: false,
             motion_asked: false,
@@ -623,6 +640,30 @@ impl SaveData {
     }
 
     /// Note une grille de campagne gagnée sans erreur ni indice.
+    /// Le secret `id` est-il trouvé ?
+    pub fn has_secret(&self, id: &str) -> bool {
+        self.secrets.iter().any(|f| f.id == id)
+    }
+
+    /// Le secret `id` vient d'être trouvé le jour `day` (la première fois seulement) : vrai s'il est nouveau.
+    pub fn find_secret(&mut self, id: &str, day: u32) -> bool {
+        if self.has_secret(id) {
+            return false;
+        }
+        self.secrets.push(SecretFound { id: id.to_string(), day });
+        true
+    }
+
+    /// Le mode ombre : une façon de jouer secrète s'est vue.
+    pub fn ombre_seen(&mut self, slot: usize) {
+        if self.ombre.len() < regions::secrets::OMBRE_SLOTS {
+            self.ombre.resize(regions::secrets::OMBRE_SLOTS, 0);
+        }
+        if let Some(c) = self.ombre.get_mut(slot) {
+            *c = c.saturating_add(1);
+        }
+    }
+
     pub fn mark_flawless(&mut self, skill: Skill, i: usize) {
         let key = skill.index() as u32 * 10_000 + i as u32;
         if !self.flawless.contains(&key) {

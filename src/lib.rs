@@ -14,3 +14,4 @@ pub mod palette;
 pub mod progress;
 pub mod puzzle;
 pub mod rng;
+pub mod secrets;

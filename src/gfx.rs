@@ -343,6 +343,16 @@ pub fn icon_undo(c: Vec2, s: f32, col: Color, th: f32) {
     draw_line(bot.x, bot.y, center.x - s * 0.22, bot.y, th, col);
 }
 
+/// Une clé (le tiroir des secrets de la Vitrine) : un anneau à gauche, la tige et deux dents à droite.
+pub fn icon_key(c: Vec2, s: f32, col: Color) {
+    let th = (s * 0.11).max(2.0);
+    let ring = vec2(c.x - s * 0.28, c.y);
+    draw_circle_lines(ring.x, ring.y, s * 0.2, th, col);
+    draw_line(ring.x + s * 0.2, c.y, c.x + s * 0.46, c.y, th, col);
+    draw_line(c.x + s * 0.3, c.y, c.x + s * 0.3, c.y + s * 0.2, th, col);
+    draw_line(c.x + s * 0.43, c.y, c.x + s * 0.43, c.y + s * 0.15, th, col);
+}
+
 pub fn icon_lock(c: Vec2, s: f32, col: Color, th: f32) {
     let w = s * 0.56;
     rrect(c.x - w * 0.5, c.y - s * 0.05, w, s * 0.44, s * 0.08, col);

@@ -608,7 +608,8 @@ fn home_fetes_back(ctx: &Ctx, view: Rect, t: f32) {
             let d2 = vec2(a.cos(), a.sin()) * 7.0;
             draw_line(x - d2.x, y - d2.y, x + d2.x, y + d2.y, 5.0, cols[k as usize % cols.len()]);
         }
-        draw_date_icon(d.icon, vec2(V_W * 0.5 + 120.0, 156.0), 70.0, &univers::UNIVERSES[0], tt);
+        // À côté de la petite grille du logo, sans cacher de case (elle se joue).
+        draw_date_icon(d.icon, vec2(V_W * 0.5 + 152.0, 160.0), 70.0, &univers::UNIVERSES[0], tt);
     }
 }
 
@@ -714,36 +715,113 @@ struct LogoPlay {
     held: Option<(usize, f32)>,
     /// NOTACO : jusqu'à quand les deux lettres restent interverties (temps de l'accueil).
     swap_until: f32,
+    /// Le secret du logo : la petite grille, touchée, devient jouable.
+    grid: Option<LogoGrid>,
 }
+
+/// La petite grille du logo, jouable : les pièces posées (une case par bit), la pièce fausse qui tremble
+/// (sa case, depuis quand), la victoire (depuis quand), le dernier toucher.
+struct LogoGrid {
+    pieces: u16,
+    wrong: Option<(usize, f32)>,
+    won: Option<f32>,
+    last: f32,
+}
+
+/// La petite grille du logo : ses régions et sa solution (une colonne par ligne). Une vraie grille à
+/// solution unique (test `logo_unique`).
+pub const LOGO_REGIONS: [[usize; 4]; 4] = [[0, 0, 1, 1], [0, 2, 2, 1], [3, 2, 2, 1], [3, 3, 2, 1]];
+pub const LOGO_SOLUTION: [usize; 4] = [1, 3, 0, 2];
 
 thread_local! {
     static LOGO: std::cell::RefCell<LogoPlay> = std::cell::RefCell::new(LogoPlay {
         off: Vec::new(),
         held: None,
         swap_until: if (platform::now() * 1000.0) as u64 % 1000 == 0 { 2.4 } else { 0.0 },
+        grid: None,
     });
 }
 
-fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) {
+/// Le logo de l'accueil. Vrai quand la petite grille vient d'être résolue (le secret du logo).
+fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) -> bool {
     let f = &ctx.fonts.main;
     let name = tr(ctx.lang, T::GameName);
-    // Une petite grille 4×4 animée au-dessus du nom.
+    // Une petite grille 4×4 au-dessus du nom : animée ; touchée, elle se vide et se joue (le secret du logo).
     let s = 46.0;
     let x0 = V_W * 0.5 - 2.0 * s;
     let y0 = y - 250.0;
-    let sol = [1usize, 3, 0, 2];
+    let grid_r = Rect::new(x0 - 3.0, y0 - 3.0, 4.0 * s + 6.0, 4.0 * s + 6.0);
+    let mut solved_now = false;
+    let playing = LOGO.with(|cell| {
+        let mut lp = cell.borrow_mut();
+        let tapped = ui::clicked(inp, grid_r);
+        match &mut lp.grid {
+            None if tapped => {
+                lp.grid = Some(LogoGrid { pieces: 0, wrong: None, won: None, last: t });
+                ctx.audio.play(Sfx::Click);
+            }
+            Some(g) if tapped && g.won.is_none() => {
+                g.last = t;
+                let c = (((inp.pos.x - x0) / s).floor().clamp(0.0, 3.0)) as usize;
+                let r = (((inp.pos.y - y0) / s).floor().clamp(0.0, 3.0)) as usize;
+                let b = 1u16 << (r * 4 + c);
+                if g.pieces & b != 0 {
+                    g.pieces &= !b;
+                    ctx.audio.play(Sfx::Erase);
+                } else if LOGO_SOLUTION[r] == c {
+                    g.pieces |= b;
+                    ctx.audio.place(0, r);
+                    if g.pieces.count_ones() == 4 {
+                        g.won = Some(t);
+                        solved_now = true;
+                        ctx.audio.play(Sfx::Secret);
+                    }
+                } else {
+                    // Une pièce fausse tremble, puis s'en va : pas de compteur, c'est un jouet.
+                    g.wrong = Some((r * 4 + c, t));
+                    ctx.audio.play(Sfx::Wrong);
+                }
+            }
+            _ => {}
+        }
+        // La grille redevient animée 2,4 s après la victoire, ou 10 s sans toucher.
+        if let Some(g) = &lp.grid {
+            if g.won.map_or(t - g.last > 10.0, |w| t - w > 2.4) {
+                lp.grid = None;
+            }
+        }
+        lp.grid.as_ref().map(|g| (g.pieces, g.wrong, g.won))
+    });
     for r in 0..4 {
         for c in 0..4 {
-            // Une vraie grille (une pièce par région, sans contact), à solution unique.
-            let reg = [[0, 0, 1, 1], [0, 2, 2, 1], [3, 2, 2, 1], [3, 3, 2, 1]][r][c];
-            draw_rectangle(x0 + c as f32 * s, y0 + r as f32 * s, s, s, u.regions[reg]);
+            draw_rectangle(x0 + c as f32 * s, y0 + r as f32 * s, s, s, u.regions[LOGO_REGIONS[r][c]]);
         }
     }
     draw_rectangle_lines(x0 - 3.0, y0 - 3.0, 4.0 * s + 6.0, 4.0 * s + 6.0, 6.0, u.border);
-    for r in 0..4 {
-        let k = ((t * 1.2 - r as f32 * 0.35).rem_euclid(4.0)).min(1.0);
-        univers::draw_piece(u, vec2(x0 + sol[r] as f32 * s + s * 0.5, y0 + r as f32 * s + s * 0.5), s, k, t + r as f32);
+    let center = |i: usize| vec2(x0 + (i % 4) as f32 * s + s * 0.5, y0 + (i / 4) as f32 * s + s * 0.5);
+    match playing {
+        None => {
+            for r in 0..4 {
+                let k = ((t * 1.2 - r as f32 * 0.35).rem_euclid(4.0)).min(1.0);
+                univers::draw_piece(u, center(r * 4 + LOGO_SOLUTION[r]), s, k, t + r as f32);
+            }
+        }
+        Some((pieces, wrong, _)) => {
+            for i in 0..16 {
+                if pieces & (1 << i) != 0 {
+                    univers::draw_piece(u, center(i), s, 1.0, t + i as f32);
+                }
+            }
+            if let Some((i, t0)) = wrong {
+                let age = t - t0;
+                if age < 0.45 {
+                    let shake = if ctx.save.reduce_motion { 0.0 } else { (age * 60.0).sin() * 5.0 * (1.0 - age / 0.45) };
+                    univers::draw_piece(u, center(i) + vec2(shake, 0.0), s, 1.0 - age / 0.45, t);
+                }
+            }
+        }
     }
+    let jump = playing.and_then(|(_, _, won)| won).map(|w| t - w);
     // Les lettres, une par une.
     let size = 112.0;
     let letters: Vec<String> = name.chars().map(|c| c.to_string()).collect();
@@ -795,11 +873,23 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) {
             xs[3] = b + (a - b) * (1.0 - k);
             xs[5] = a + (b - a) * (1.0 - k);
         }
-        let lift = |k: usize| if lp.held.map_or(false, |(h, _)| h == k) { -8.0 } else { 0.0 };
+        let lift = |k: usize| {
+            let held = if lp.held.map_or(false, |(h, _)| h == k) { -8.0 } else { 0.0 };
+            // Le secret du logo : les lettres sautent l'une après l'autre, sur l'accord.
+            let hop = match jump {
+                Some(a) if !ctx.save.reduce_motion => {
+                    let p = ((a - k as f32 * 0.08) / 0.45).clamp(0.0, 1.0);
+                    -34.0 * (p * std::f32::consts::PI).sin()
+                }
+                _ => 0.0,
+            };
+            held + hop
+        };
         for k in 0..letters.len() {
             text_c_outline(f, &letters[k], xs[k], y + lift(k), size, WHITE, u.border);
         }
     });
+    solved_now
 }
 
 /// Une difficulté choisie mais fermée (sauvegarde ancienne, Lucifer pas encore prêt) : on revient à Difficile.
@@ -817,7 +907,12 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     home_fetes_back(ctx, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
-    title_logo(ctx, inp, u, 400.0, t);
+    if title_logo(ctx, inp, u, 400.0, t) {
+        let today = platform::today();
+        if ctx.save.find_secret("secret:logo", today) {
+            ctx.save.store();
+        }
+    }
     // Le prochain but, toujours visible : la fine barre du Sentier.
     let to_sentier = collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t);
     home_fetes_front(ctx, inp, view, t);
@@ -1526,4 +1621,20 @@ fn gate_card(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univer
         return start_gate(ctx);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La petite grille du logo se joue (le secret du logo) : elle doit avoir une seule solution, la sienne.
+    #[test]
+    fn logo_unique() {
+        let regions: Vec<u8> = LOGO_REGIONS.iter().flatten().map(|&r| r as u8).collect();
+        let g = regions::puzzle::Geom::new(4, 1, &regions);
+        let sols = regions::exact::solutions(&g, 0, 3);
+        assert_eq!(sols.len(), 1);
+        let mine = LOGO_SOLUTION.iter().enumerate().fold(0u128, |m, (r, &c)| m | (1u128 << (r * 4 + c)));
+        assert_eq!(sols[0], mine);
+    }
 }
