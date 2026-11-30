@@ -1,12 +1,12 @@
-//! Le Calendrier vivant (`docs/idees/oeufs_de_paques.md`, §2 et §3) : un socle purement fonctionnel,
-//! sans horloge ni rendu, qui répond à deux questions :
+//! Le Calendrier vivant (`docs/idees/oeufs_de_paques.md`, §2, §3 et §4) : un socle purement
+//! fonctionnel, sans horloge ni rendu, qui répond à deux questions :
 //!
-//! 1. **Quels événements du lot 1 sont actifs** pour un jour civil local (jours depuis le 1er janvier
-//!    1970) et une heure locale (`evenements`, `evenements_seconde`) ;
+//! 1. **Quels événements des lots 1, 2 et 3 sont actifs** pour un jour civil local (jours depuis le
+//!    1er janvier 1970) et une heure locale (`evenements`, `evenements_seconde`) ;
 //! 2. **À quelles dates tombent les repères mobiles et astronomiques** : Pâques (comput grégorien de
-//!    Meeus, Jones et Butcher), Mardi gras, solstices et équinoxes (polynôme et termes périodiques de
-//!    Meeus, ch. 27), et pleines lunes (table des 310 instants UT de 2026 à 2050 convertis en date de
-//!    Madrid, puis mois synodique moyen au-delà).
+//!    Meeus, Jones et Butcher), Mardi gras, lundi de Pâques, solstices et équinoxes (polynôme et
+//!    termes périodiques de Meeus, ch. 27), et pleines lunes (table des 310 instants UT de 2026 à
+//!    2050 convertis en date de Madrid, puis mois synodique moyen au-delà).
 //!
 //! Règle n° 1 : **décor, jamais règle**. Ce module ne touche jamais `daily::level`, `daily::share_text`,
 //! ni la grille, le chrono, les étoiles, les indices ou la série.
@@ -14,7 +14,7 @@
 use crate::daily;
 
 // -------------------------------------------------------------------------------------------------
-// Événements du lot 1
+// Événements du Calendrier vivant (lots 1, 2 et 3)
 // -------------------------------------------------------------------------------------------------
 
 /// Les numéros de défi qui reçoivent une broderie sur le Rideau du défi (lot 1).
@@ -31,9 +31,35 @@ pub const DOUZE_RAISINS_DEBUT_SEC: u32 = 23 * 3600 + 59 * 60 + 45;
 /// L'intervalle entre deux coups de minuit (secondes).
 pub const DOUZE_RAISINS_PAS: u32 = 3;
 
-/// Un événement du Calendrier vivant (lot 1).
+/// Fenêtre locale de la mascletà des Fallas (1–19 mars) : `[14:00, 14:15[` (`840..855`).
+pub const MASCLETA_DEBUT_MINUTE: u16 = 14 * 60;
+pub const MASCLETA_FIN_MINUTE: u16 = 14 * 60 + 15;
+
+/// Minute locale de début de la cremà des Fallas (19 mars) : `20:00` (`1200`).
+pub const CREMA_DEBUT_MINUTE: u16 = 20 * 60;
+
+/// Fenêtre locale de la nuit de Sant Joan (23 juin `21:00` → 24 juin `06:00`).
+pub const SANT_JOAN_DEBUT_MINUTE: u16 = 21 * 60;
+pub const SANT_JOAN_FIN_MINUTE: u16 = 6 * 60;
+
+/// Fenêtre locale des hérissons noctambules (`22:00` → `06:00`).
+pub const NOCTAMBULE_DEBUT_MINUTE: u16 = 22 * 60;
+pub const NOCTAMBULE_FIN_MINUTE: u16 = 6 * 60;
+
+/// Dates civiles `(année, mois, jour)` des éclipses remarquables :
+/// - `2/8/2027` : éclipse solaire totale ;
+/// - `26/1/2028` : éclipse solaire annulaire ;
+/// - `31/12/2028` : éclipse lunaire totale.
+pub const ECLIPSES: [(i32, u32, u32); 3] = [
+    (2027, 8, 2),
+    (2028, 1, 26),
+    (2028, 12, 31),
+];
+
+/// Un événement du Calendrier vivant (lots 1, 2 et 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evenement {
+    // --- Lot 1 ---
     /// Nadal (24–26 décembre) : neige fine, houx au cadre, grelots à la victoire.
     Nadal,
     /// Inocentada (28 décembre) : bonhomme de papier dans le dos d'une pièce à l'écran de fin.
@@ -44,6 +70,58 @@ pub enum Evenement {
     FeveEtBefana,
     /// Numéro brodé sur le Rideau du défi (#100, #365, #500, #1000, #1470).
     NumeroBrode(u32),
+
+    // --- Lots 2 et 3 ---
+    /// Sainte Brigide / Imbolc (1er février) : croix de joncs tressés.
+    Brigid,
+    /// Chandeleur (2 février) : une crêpe qui saute sur l'accueil.
+    Chandeleur,
+    /// Carnaval / Mardi gras (`Pâques − 47`) : loups vénitiens hors grille.
+    Carnaval,
+    /// Le cœur qui ne touche pas (14 février) : cœur de papier entre les deux pièces les plus proches.
+    Coeur,
+    /// Fallas (1–19 mars) : falla de gemmes qui grandit dans le décor.
+    Fallas,
+    /// Mascletà des Fallas (1–19 mars, de 14:00 à 14:15 locale) : fumée et salve de 2 s au plus.
+    FallasMascleta,
+    /// Plantà des Fallas (15–19 mars) : la falla est dressée dans toute sa hauteur.
+    FallasPlanta,
+    /// Cremà des Fallas (19 mars, à partir de 20:00 locale) : embrasement doux sans scintillement.
+    FallasCrema,
+    /// Pádraig (1–17 mars) : trèfles dans le décor.
+    Padraig,
+    /// Harpe de Pádraig (17 mars) : harpe celtique dorée.
+    PadraigHarpe,
+    /// Jour de π (14 mars) : l'onde d'Atelier trace un cercle.
+    JourDePi,
+    /// Pâques et sa veille (Samedi saint et dimanche de Pâques) : trois œufs cachés et hérissons nouveau-nés.
+    Paques,
+    /// Cachirulos (lundi de Pâques) : cerfs-volants hexagonaux dans le ciel.
+    Cachirulos,
+    /// Poisson d'avril (1er avril) : poisson de papier dans le dos d'une pièce.
+    PoissonDavril,
+    /// Toca madera (mardi 13, vendredi 13, vendredi 17) : chat noir qui passe, toucher du bois (du fer en italien).
+    TocaMadera,
+    /// Solstice ou équinoxe (jour civil à l'heure de Madrid).
+    Saison(Saison),
+    /// Sant Joan (23 juin à partir de 21:00 jusqu'au 24 juin à 06:00 locale) : feu de la Saint-Jean.
+    SantJoan,
+    /// Étoiles filantes / Perséides (10–13 août).
+    EtoilesFilantes,
+    /// Éclipse remarquable (2/8/2027, 26/1/2028, 31/12/2028) : soleil noir cerclé d'or.
+    Eclipse,
+    /// Mocadorà de Sant Donís (9 octobre) : mouchoir et fruits de massepain.
+    Mocadora,
+    /// Samhain (31 octobre – 2 novembre) : navet creusé.
+    Samhain,
+    /// Pleine lune (fenêtre de 3 jours autour de la pleine lune de Madrid : veille, jour même, lendemain).
+    PleineLune,
+    /// Hérissons noctambules (de 22:00 à 06:00 locale) : lucioles et hérissons qui lèvent le museau.
+    HerissonsNoctambules,
+    /// Hibernation (du 1er novembre à l'équinoxe de mars inclus) : hérisson qui dort sous les feuilles.
+    Hibernation,
+    /// Anniversaire du jeu (30 novembre, à partir de 2027 / défi #366) : bougie sur le logo.
+    Anniversaire,
 }
 
 /// Seconde locale dans la journée (`0..86_400`), d'après l'heure UTC et le décalage horaire en minutes.
@@ -64,22 +142,28 @@ pub fn minute_locale(unix_secs: f64, offset_min: i32) -> u16 {
 /// l'événement durant toute la minute `23:59` (`minute == 1439`). Utiliser [`evenements_seconde`] ou
 /// [`grain_douze_raisins`] pour le déclenchement exact à la seconde (`23:59:48..24:00:00`).
 pub fn evenements(jour: u32, minute: u16) -> Vec<Evenement> {
-    let (_, m, d) = daily::ymd(jour);
-    let mut out = evenements_du_jour(jour, m, d);
-    if (m == 12 && d == 31 && minute == DOUZE_RAISINS_MINUTE) || (m == 1 && d == 1 && minute == 0) {
-        out.push(Evenement::DouzeRaisins);
+    let (y, m, d) = daily::ymd(jour);
+    let mut out = evenements_du_jour(jour, y, m, d);
+    if minute < 1440 {
+        evenements_horaires(&mut out, m, d, minute);
+        // Les douze raisins : la minute des cuartos (23:59 le 31/12) et celle des coups de minuit (00:00 le 1/1).
+        if (m == 12 && d == 31 && minute == DOUZE_RAISINS_MINUTE) || (m == 1 && d == 1 && minute == 0) {
+            out.push(Evenement::DouzeRaisins);
+        }
     }
     out
 }
 
-/// Événements du lot 1 actifs pour le jour local `jour` (jours depuis 1970) et la `seconde` locale
-/// (`0..86_400`). Les douze raisins ne sont actifs que le 31 décembre entre `23:59:48` et `23:59:59`
-/// inclus (`86_388..86_400`).
+/// Événements actifs (lots 1, 2 et 3) pour le jour local `jour` et la `seconde` locale (`0..86_400`). Les
+/// douze raisins suivent [`grain_douze_raisins`] (cuartos dès 23:59:45 le 31/12, coups de minuit le 1/1).
 pub fn evenements_seconde(jour: u32, seconde: u32) -> Vec<Evenement> {
-    let (_, m, d) = daily::ymd(jour);
-    let mut out = evenements_du_jour(jour, m, d);
-    if grain_douze_raisins(jour, seconde).is_some() {
-        out.push(Evenement::DouzeRaisins);
+    let (y, m, d) = daily::ymd(jour);
+    let mut out = evenements_du_jour(jour, y, m, d);
+    if seconde < 86_400 {
+        evenements_horaires(&mut out, m, d, (seconde / 60) as u16);
+        if grain_douze_raisins(jour, seconde).is_some() {
+            out.push(Evenement::DouzeRaisins);
+        }
     }
     out
 }
@@ -102,8 +186,61 @@ pub fn grain_douze_raisins(jour: u32, seconde: u32) -> Option<u8> {
     }
 }
 
-fn evenements_du_jour(jour: u32, m: u32, d: u32) -> Vec<Evenement> {
+/// Vrai si `jour` est un jour de « toca madera » : mardi 13, vendredi 13 ou vendredi 17.
+pub fn est_toca_madera(jour: u32) -> bool {
+    let (_, _, d) = daily::ymd(jour);
+    if d != 13 && d != 17 {
+        return false;
+    }
+    let wd = daily::weekday(jour);
+    (wd == 1 && d == 13) || (wd == 4 && (d == 13 || d == 17))
+}
+
+/// Vrai si `jour` tombe dans la fenêtre d'hibernation : du 1er novembre à l'équinoxe de mars
+/// (heure de Madrid) inclus — le jour de l'équinoxe marquant le réveil où le hérisson s'étire.
+pub fn est_hibernation(jour: u32) -> bool {
+    let (y, m, _) = daily::ymd(jour);
+    m >= 11 || m <= 2 || (m == 3 && jour <= saison_jour_madrid(y, Saison::EquinoxeMars))
+}
+
+/// Vrai si `jour` correspond à l'une des éclipses remarquables ([`ECLIPSES`]).
+pub fn est_eclipse(jour: u32) -> bool {
+    let (y, m, d) = daily::ymd(jour);
+    ECLIPSES.contains(&(y, m, d))
+}
+
+/// Vrai si `jour` tombe dans la fenêtre de 3 jours autour d'une pleine lune (veille, jour même ou
+/// lendemain à l'heure de Madrid).
+pub fn est_fenetre_pleine_lune(jour: u32) -> bool {
+    distance_pleine_lune(jour).abs() <= 1
+}
+
+/// Avancement de la construction de la falla (`0.0..=1.0`) du 1er au 19 mars : grandit jour après
+/// jour jusqu'à atteindre `1.0` à la plantà (15–19 mars), ou `None` en dehors des Fallas.
+pub fn fallas_progression(jour: u32) -> Option<f32> {
+    let (_, m, d) = daily::ymd(jour);
+    if m == 3 && (1..=19).contains(&d) {
+        Some((d as f32 / 15.0).min(1.0))
+    } else {
+        None
+    }
+}
+
+/// Nombre d'années célébrées lors de l'anniversaire du jeu (30 novembre, à partir de 2027), ou `None`
+/// les autres jours (ainsi que le jour du lancement, 30 novembre 2026).
+pub fn annees_anniversaire(jour: u32) -> Option<u32> {
+    let (y, m, d) = daily::ymd(jour);
+    if m == 11 && d == 30 && y > 2026 {
+        Some((y - 2026) as u32)
+    } else {
+        None
+    }
+}
+
+fn evenements_du_jour(jour: u32, y: i32, m: u32, d: u32) -> Vec<Evenement> {
     let mut out = Vec::new();
+
+    // --- Lot 1 ---
     if m == 12 && (24..=26).contains(&d) {
         out.push(Evenement::Nadal);
     }
@@ -119,11 +256,107 @@ fn evenements_du_jour(jour: u32, m: u32, d: u32) -> Vec<Evenement> {
             out.push(Evenement::NumeroBrode(n));
         }
     }
+
+    // --- Lots 2 et 3 (fêtes calendaires fixes et mobiles) ---
+    if m == 2 && d == 1 {
+        out.push(Evenement::Brigid);
+    }
+    if m == 2 && d == 2 {
+        out.push(Evenement::Chandeleur);
+    }
+    if m == 2 && d == 14 {
+        out.push(Evenement::Coeur);
+    }
+    if m == 3 && (1..=19).contains(&d) {
+        out.push(Evenement::Fallas);
+        if d >= 15 {
+            out.push(Evenement::FallasPlanta);
+        }
+    }
+    if m == 3 && (1..=17).contains(&d) {
+        out.push(Evenement::Padraig);
+        if d == 17 {
+            out.push(Evenement::PadraigHarpe);
+        }
+    }
+    if m == 3 && d == 14 {
+        out.push(Evenement::JourDePi);
+    }
+    if (2..=4).contains(&m) {
+        let p = paques(y);
+        if jour == p - 47 {
+            out.push(Evenement::Carnaval);
+        }
+        if jour == p - 1 || jour == p {
+            out.push(Evenement::Paques);
+        }
+        if jour == p + 1 {
+            out.push(Evenement::Cachirulos);
+        }
+    }
+    if m == 4 && d == 1 {
+        out.push(Evenement::PoissonDavril);
+    }
+    if est_toca_madera(jour) {
+        out.push(Evenement::TocaMadera);
+    }
+    let saison_mois = match m {
+        3 => Some(Saison::EquinoxeMars),
+        6 => Some(Saison::SolsticeJuin),
+        9 => Some(Saison::EquinoxeSeptembre),
+        12 => Some(Saison::SolsticeDecembre),
+        _ => None,
+    };
+    if let Some(s) = saison_mois {
+        if jour == saison_jour_madrid(y, s) {
+            out.push(Evenement::Saison(s));
+        }
+    }
+    if m == 8 && (10..=13).contains(&d) {
+        out.push(Evenement::EtoilesFilantes);
+    }
+    if ECLIPSES.contains(&(y, m, d)) {
+        out.push(Evenement::Eclipse);
+    }
+    if m == 10 && d == 9 {
+        out.push(Evenement::Mocadora);
+    }
+    if (m == 10 && d == 31) || (m == 11 && (1..=2).contains(&d)) {
+        out.push(Evenement::Samhain);
+    }
+    if m == 11 && d == 30 && y > 2026 {
+        out.push(Evenement::Anniversaire);
+    }
+    if est_fenetre_pleine_lune(jour) {
+        out.push(Evenement::PleineLune);
+    }
+    if est_hibernation(jour) {
+        out.push(Evenement::Hibernation);
+    }
+
     out
 }
 
+/// Événements dépendant de l'heure locale (appelée uniquement pour `minute < 1440`).
+fn evenements_horaires(out: &mut Vec<Evenement>, m: u32, d: u32, minute: u16) {
+    if m == 3 && (1..=19).contains(&d) && (MASCLETA_DEBUT_MINUTE..MASCLETA_FIN_MINUTE).contains(&minute) {
+        out.push(Evenement::FallasMascleta);
+    }
+    if m == 3 && d == 19 && minute >= CREMA_DEBUT_MINUTE {
+        out.push(Evenement::FallasCrema);
+    }
+    if (m == 6 && d == 23 && minute >= SANT_JOAN_DEBUT_MINUTE)
+        || (m == 6 && d == 24 && minute < SANT_JOAN_FIN_MINUTE)
+    {
+        out.push(Evenement::SantJoan);
+    }
+    if minute >= NOCTAMBULE_DEBUT_MINUTE || minute < NOCTAMBULE_FIN_MINUTE {
+        out.push(Evenement::HerissonsNoctambules);
+    }
+}
+
 // -------------------------------------------------------------------------------------------------
-// Pâques (comput grégorien) et Mardi gras
+// Pâques (comput grégorien), Mardi gras et lundi de Pâques
 // -------------------------------------------------------------------------------------------------
 
 /// Mois (`3` ou `4`) et jour du dimanche de Pâques dans le calendrier grégorien, par l'algorithme
@@ -156,6 +389,11 @@ pub fn paques(annee: i32) -> u32 {
 /// Mardi gras : 47 jours avant Pâques (jours depuis le 1er janvier 1970, pour `annee >= 1970`).
 pub fn mardi_gras(annee: i32) -> u32 {
     paques(annee) - 47
+}
+
+/// Lundi de Pâques : lendemain de Pâques (cachirulos, jours depuis le 1er janvier 1970).
+pub fn lundi_de_paques(annee: i32) -> u32 {
+    paques(annee) + 1
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -648,31 +886,38 @@ mod tests {
     /// Tous les événements du lot 1, leurs bornes exactes et leurs non-déclenchements.
     #[test]
     fn evenements_lot_1() {
+        // Les lots 2 et 3 ajoutent d'autres événements les mêmes jours (pleine lune, nuit, hibernation) : on
+        // ne regarde ici que ceux du lot 1.
+        let lot1 = |v: Vec<Evenement>| -> Vec<Evenement> {
+            v.into_iter()
+                .filter(|e| matches!(e, Evenement::Nadal | Evenement::Inocentada | Evenement::DouzeRaisins | Evenement::FeveEtBefana | Evenement::NumeroBrode(_)))
+                .collect()
+        };
         // Nadal : 24–26 décembre.
-        assert!(evenements(j(2026, 12, 23), 720).is_empty());
+        assert!(lot1(evenements(j(2026, 12, 23), 720)).is_empty());
         for d in 24..=26 {
-            assert_eq!(evenements(j(2026, 12, d), 0), vec![Evenement::Nadal]);
-            assert_eq!(evenements(j(2026, 12, d), 1439), vec![Evenement::Nadal]);
+            assert_eq!(lot1(evenements(j(2026, 12, d), 0)), vec![Evenement::Nadal]);
+            assert_eq!(lot1(evenements(j(2026, 12, d), 1439)), vec![Evenement::Nadal]);
         }
-        assert!(evenements(j(2026, 12, 27), 720).is_empty());
+        assert!(lot1(evenements(j(2026, 12, 27), 720)).is_empty());
 
         // Inocentada : 28 décembre.
-        assert_eq!(evenements(j(2026, 12, 28), 720), vec![Evenement::Inocentada]);
-        assert!(evenements(j(2026, 12, 29), 720).is_empty());
+        assert_eq!(lot1(evenements(j(2026, 12, 28), 720)), vec![Evenement::Inocentada]);
+        assert!(lot1(evenements(j(2026, 12, 29), 720)).is_empty());
 
         // Douze raisins : les cuartos de 23:59:45 à minuit (aucun grain), puis un grain par coup de minuit,
         // à 00:00:00 et toutes les 3 s, et la gerbe jusqu'à 00:00:45.
         let dec31 = j(2026, 12, 31);
         let jan01 = j(2027, 1, 1);
-        assert!(evenements(dec31, 23 * 60 + 58).is_empty());
-        assert_eq!(evenements(dec31, 23 * 60 + 59), vec![Evenement::DouzeRaisins]);
-        assert_eq!(evenements(jan01, 0), vec![Evenement::DouzeRaisins]);
-        assert!(evenements(jan01, 1).is_empty());
+        assert!(lot1(evenements(dec31, 23 * 60 + 58)).is_empty());
+        assert_eq!(lot1(evenements(dec31, 23 * 60 + 59)), vec![Evenement::DouzeRaisins]);
+        assert_eq!(lot1(evenements(jan01, 0)), vec![Evenement::DouzeRaisins]);
+        assert!(lot1(evenements(jan01, 1)).is_empty());
 
-        assert!(evenements_seconde(dec31, 23 * 3600 + 59 * 60 + 44).is_empty());
+        assert!(lot1(evenements_seconde(dec31, 23 * 3600 + 59 * 60 + 44)).is_empty());
         for s in 86_385..86_400 {
             assert_eq!(grain_douze_raisins(dec31, s), Some(0), "cuartos à {s}");
-            assert_eq!(evenements_seconde(dec31, s), vec![Evenement::DouzeRaisins]);
+            assert_eq!(lot1(evenements_seconde(dec31, s)), vec![Evenement::DouzeRaisins]);
         }
         assert_eq!(grain_douze_raisins(jan01, 0), Some(1));
         assert_eq!(grain_douze_raisins(jan01, 2), Some(1));
@@ -680,24 +925,24 @@ mod tests {
         assert_eq!(grain_douze_raisins(jan01, 33), Some(12));
         assert_eq!(grain_douze_raisins(jan01, 44), Some(12));
         assert_eq!(grain_douze_raisins(jan01, 45), None);
-        assert!(evenements(dec31, 1440).is_empty(), "minute hors borne ignorée");
+        assert!(lot1(evenements(dec31, 1440)).is_empty(), "minute hors borne ignorée");
 
         // Fève et Befana : 6 janvier.
-        assert!(evenements(j(2027, 1, 5), 600).is_empty());
-        assert_eq!(evenements(j(2027, 1, 6), 600), vec![Evenement::FeveEtBefana]);
-        assert!(evenements(j(2027, 1, 7), 600).is_empty());
+        assert!(lot1(evenements(j(2027, 1, 5), 600)).is_empty());
+        assert_eq!(lot1(evenements(j(2027, 1, 6), 600)), vec![Evenement::FeveEtBefana]);
+        assert!(lot1(evenements(j(2027, 1, 7), 600)).is_empty());
 
         // Numéros brodés : #100 (9/3/2027), #365, #500, #1000, #1470.
         assert_eq!(daily::ymd(daily::day_of_number(100)), (2027, 3, 9));
         for n in NUMEROS_BRODES {
             let jour = daily::day_of_number(n);
-            assert_eq!(evenements(jour, 720), vec![Evenement::NumeroBrode(n)], "défi #{n}");
-            assert!(evenements(jour - 1, 720).is_empty(), "veille du défi #{n}");
-            assert!(evenements(jour + 1, 720).is_empty(), "lendemain du défi #{n}");
+            assert_eq!(lot1(evenements(jour, 720)), vec![Evenement::NumeroBrode(n)], "défi #{n}");
+            assert!(lot1(evenements(jour - 1, 720)).is_empty(), "veille du défi #{n}");
+            assert!(lot1(evenements(jour + 1, 720)).is_empty(), "lendemain du défi #{n}");
         }
         // Avant le lancement du défi (jour < DAY0), aucun numéro brodé ne se déclenche.
-        assert!(evenements(daily::DAY0 - 1, 720).is_empty());
-        assert!(evenements(daily::DAY0, 720).is_empty(), "le défi #1 n'est pas brodé au lot 1");
+        assert!(lot1(evenements(daily::DAY0 - 1, 720)).is_empty());
+        assert!(lot1(evenements(daily::DAY0, 720)).is_empty(), "le défi #1 n'est pas brodé au lot 1");
     }
 
     /// Helpers d'heure locale alignés sur `daily::day_of`.
@@ -712,7 +957,8 @@ mod tests {
         assert_eq!(daily::ymd(jour), (2026, 12, 31));
         assert_eq!(sec, DOUZE_RAISINS_DEBUT_SEC);
         assert_eq!(min, DOUZE_RAISINS_MINUTE);
-        assert_eq!(evenements_seconde(jour, sec), vec![Evenement::DouzeRaisins]);
+        assert!(evenements_seconde(jour, sec).contains(&Evenement::DouzeRaisins));
+        assert!(!evenements_seconde(jour, sec - 1).contains(&Evenement::DouzeRaisins));
     }
 
     /// Conversion UT → heure de Madrid (changements d'heure printemps/automne) et cohérence avec `daily`.
@@ -882,5 +1128,257 @@ mod tests {
             daily::share_text(&cent),
             "Notoca #100 · 7×7\n⏱ 2:00 🥈 · ❌ 1 · 💡 0\n🟩🟩🟧🟩🟩🟩🟩\n🔥 10"
         );
+    }
+
+    /// Calendrier 2027 : épingle chaque date des lots 2 et 3 du document (`oeufs_de_paques.md`, §4)
+    /// ainsi que les bornes exactes (jours et heures) et les coïncidences remarquables.
+    #[test]
+    fn calendrier_2027_dates_epinglees() {
+        let a = |jour: u32, min: u16, ev: Evenement| evenements(jour, min).contains(&ev);
+
+        // Brigid (1/2) et Chandeleur (2/2).
+        assert!(!a(j(2027, 1, 31), 720, Evenement::Brigid));
+        assert!(a(j(2027, 2, 1), 720, Evenement::Brigid));
+        assert!(!a(j(2027, 2, 2), 720, Evenement::Brigid));
+
+        assert!(!a(j(2027, 2, 1), 720, Evenement::Chandeleur));
+        assert!(a(j(2027, 2, 2), 720, Evenement::Chandeleur));
+        assert!(!a(j(2027, 2, 3), 720, Evenement::Chandeleur));
+
+        // Carnaval (Mardi gras = Pâques − 47) : 09/02/2027 ; 29/02/2028 (année bissextile).
+        assert_eq!(daily::ymd(mardi_gras(2027)), (2027, 2, 9));
+        assert!(!a(j(2027, 2, 8), 720, Evenement::Carnaval));
+        assert!(a(j(2027, 2, 9), 720, Evenement::Carnaval));
+        assert!(!a(j(2027, 2, 10), 720, Evenement::Carnaval));
+        assert!(a(j(2028, 2, 29), 720, Evenement::Carnaval));
+
+        // Le cœur qui ne touche pas (14/2).
+        assert!(!a(j(2027, 2, 13), 720, Evenement::Coeur));
+        assert!(a(j(2027, 2, 14), 720, Evenement::Coeur));
+        assert!(!a(j(2027, 2, 15), 720, Evenement::Coeur));
+
+        // Fallas (1–19/3) : mascletà 14:00–14:15, plantà 15–19/3, cremà 19/3 après 20:00.
+        assert!(!a(j(2027, 2, 28), 720, Evenement::Fallas));
+        assert_eq!(fallas_progression(j(2027, 2, 28)), None);
+        for d in 1..=19 {
+            let jour = j(2027, 3, d);
+            assert!(a(jour, 720, Evenement::Fallas), "Fallas le {d}/3");
+            assert_eq!(a(jour, 720, Evenement::FallasPlanta), d >= 15, "Plantà le {d}/3");
+            assert!(!a(jour, 13 * 60 + 59, Evenement::FallasMascleta));
+            assert!(a(jour, 14 * 60, Evenement::FallasMascleta));
+            assert!(a(jour, 14 * 60 + 14, Evenement::FallasMascleta));
+            assert!(!a(jour, 14 * 60 + 15, Evenement::FallasMascleta));
+            let prog = fallas_progression(jour).expect("progression pendant les Fallas");
+            assert!((0.0..=1.0).contains(&prog));
+            if d >= 15 {
+                assert!((prog - 1.0).abs() < 1e-6);
+            }
+        }
+        assert!(!a(j(2027, 3, 20), 14 * 60, Evenement::Fallas));
+        assert!(!a(j(2027, 3, 20), 14 * 60, Evenement::FallasMascleta));
+        assert!(!a(j(2027, 3, 20), 14 * 60, Evenement::FallasPlanta));
+        assert_eq!(fallas_progression(j(2027, 3, 20)), None);
+
+        // Bornes exactes à la seconde de la mascletà et de la cremà.
+        let mar19 = j(2027, 3, 19);
+        assert!(!evenements_seconde(mar19, 14 * 3600 - 1).contains(&Evenement::FallasMascleta));
+        assert!(evenements_seconde(mar19, 14 * 3600).contains(&Evenement::FallasMascleta));
+        assert!(evenements_seconde(mar19, 14 * 3600 + 15 * 60 - 1).contains(&Evenement::FallasMascleta));
+        assert!(!evenements_seconde(mar19, 14 * 3600 + 15 * 60).contains(&Evenement::FallasMascleta));
+
+        assert!(!a(j(2027, 3, 18), 21 * 60, Evenement::FallasCrema));
+        assert!(!a(mar19, 19 * 60 + 59, Evenement::FallasCrema));
+        assert!(a(mar19, 20 * 60, Evenement::FallasCrema));
+        assert!(a(mar19, 23 * 60 + 59, Evenement::FallasCrema));
+        assert!(!a(mar19, 1440, Evenement::FallasCrema));
+        assert!(!a(j(2027, 3, 20), 0, Evenement::FallasCrema));
+
+        // Pádraig (trèfles 1–17/3, harpe le 17/3) et Jour de π (14/3).
+        assert!(!a(j(2027, 2, 28), 720, Evenement::Padraig));
+        for d in 1..=17 {
+            let jour = j(2027, 3, d);
+            assert!(a(jour, 720, Evenement::Padraig), "Pádraig le {d}/3");
+            assert_eq!(a(jour, 720, Evenement::PadraigHarpe), d == 17);
+        }
+        assert!(!a(j(2027, 3, 18), 720, Evenement::Padraig));
+        assert!(!a(j(2027, 3, 18), 720, Evenement::PadraigHarpe));
+
+        // Coïncidence #100 (9/3/2027) et Jour de π (14/3/2027).
+        let def100 = j(2027, 3, 9);
+        assert!(a(def100, 720, Evenement::NumeroBrode(100)));
+        assert!(a(def100, 720, Evenement::Fallas));
+        assert!(a(def100, 720, Evenement::Padraig));
+        assert!(!a(j(2027, 3, 13), 720, Evenement::JourDePi));
+        assert!(a(j(2027, 3, 14), 720, Evenement::JourDePi));
+        assert!(!a(j(2027, 3, 15), 720, Evenement::JourDePi));
+
+        // Pâques 2027 (veille 27/3, jour 28/3), cachirulos (lundi de Pâques 29/3) et Poisson d'avril (1/4).
+        assert!(!a(j(2027, 3, 26), 720, Evenement::Paques));
+        assert!(a(j(2027, 3, 27), 720, Evenement::Paques));
+        assert!(a(j(2027, 3, 28), 720, Evenement::Paques));
+        assert!(!a(j(2027, 3, 29), 720, Evenement::Paques));
+
+        assert_eq!(daily::ymd(lundi_de_paques(2027)), (2027, 3, 29));
+        assert_eq!(daily::weekday(lundi_de_paques(2027)), 0, "lundi de Pâques est un lundi");
+        assert!(!a(j(2027, 3, 28), 720, Evenement::Cachirulos));
+        assert!(a(j(2027, 3, 29), 720, Evenement::Cachirulos));
+        assert!(!a(j(2027, 3, 30), 720, Evenement::Cachirulos));
+
+        assert!(!a(j(2027, 3, 31), 720, Evenement::PoissonDavril));
+        assert!(a(j(2027, 4, 1), 720, Evenement::PoissonDavril));
+        assert!(!a(j(2027, 4, 2), 720, Evenement::PoissonDavril));
+        // En 2029, la veille de Pâques tombe le 31/3 et Pâques coïncide avec le 1er avril.
+        assert!(a(j(2029, 3, 31), 720, Evenement::Paques));
+        assert!(a(j(2029, 4, 1), 720, Evenement::Paques));
+        assert!(a(j(2029, 4, 1), 720, Evenement::PoissonDavril));
+
+        // Toca madera en 2027 : exactement les 5 dates (mardi 13, vendredi 13, vendredi 17).
+        let toca_2027: Vec<(i32, u32, u32)> = (j(2027, 1, 1)..=j(2027, 12, 31))
+            .filter(|&jour| a(jour, 720, Evenement::TocaMadera))
+            .map(daily::ymd)
+            .collect();
+        assert_eq!(
+            toca_2027,
+            vec![
+                (2027, 4, 13),  // mardi 13
+                (2027, 7, 13),  // mardi 13
+                (2027, 8, 13),  // vendredi 13
+                (2027, 9, 17),  // vendredi 17
+                (2027, 12, 17), // vendredi 17
+            ]
+        );
+
+        // Solstices et équinoxes 2027 (jours de Madrid), plus le cas 2030 qui passe minuit à Madrid.
+        assert!(a(j(2027, 3, 20), 720, Evenement::Saison(Saison::EquinoxeMars)));
+        assert!(a(j(2027, 6, 21), 720, Evenement::Saison(Saison::SolsticeJuin)));
+        assert!(a(j(2027, 9, 23), 720, Evenement::Saison(Saison::EquinoxeSeptembre)));
+        assert!(a(j(2027, 12, 22), 720, Evenement::Saison(Saison::SolsticeDecembre)));
+        assert!(a(j(2028, 6, 20), 720, Evenement::Saison(Saison::SolsticeJuin)));
+        // Équinoxe de septembre 2030 : 22/09 23:27 UT → 23/09 01:27 CEST à Madrid.
+        assert!(!a(j(2030, 9, 22), 720, Evenement::Saison(Saison::EquinoxeSeptembre)));
+        assert!(a(j(2030, 9, 23), 720, Evenement::Saison(Saison::EquinoxeSeptembre)));
+
+        // Sant Joan : 23/6 21:00 → 24/6 06:00.
+        let jun23 = j(2027, 6, 23);
+        let jun24 = j(2027, 6, 24);
+        assert!(!a(jun23, 20 * 60 + 59, Evenement::SantJoan));
+        assert!(a(jun23, 21 * 60, Evenement::SantJoan));
+        assert!(a(jun23, 23 * 60 + 59, Evenement::SantJoan));
+        assert!(!a(jun23, 1440, Evenement::SantJoan));
+        assert!(a(jun24, 0, Evenement::SantJoan));
+        assert!(a(jun24, 5 * 60 + 59, Evenement::SantJoan));
+        assert!(!a(jun24, 6 * 60, Evenement::SantJoan));
+
+        // Éclipses remarquables : 2/8/2027, 26/1/2028, 31/12/2028.
+        for (ey, em, ed) in ECLIPSES {
+            let jour = j(ey, em, ed);
+            assert!(est_eclipse(jour));
+            assert!(a(jour, 720, Evenement::Eclipse));
+            assert!(!a(jour - 1, 720, Evenement::Eclipse));
+            assert!(!a(jour + 1, 720, Evenement::Eclipse));
+        }
+
+        // Étoiles filantes (10–13/8) ; défi #256 le 12/8/2027 ; vendredi 13 le 13/8/2027.
+        assert_eq!(daily::ymd(daily::day_of_number(256)), (2027, 8, 12));
+        assert!(!a(j(2027, 8, 9), 720, Evenement::EtoilesFilantes));
+        for d in 10..=13 {
+            assert!(a(j(2027, 8, d), 720, Evenement::EtoilesFilantes));
+        }
+        assert!(a(j(2027, 8, 13), 720, Evenement::TocaMadera));
+        assert!(!a(j(2027, 8, 14), 720, Evenement::EtoilesFilantes));
+
+        // Mocadorà (9/10, défi #314 en 2027).
+        assert_eq!(daily::ymd(daily::day_of_number(314)), (2027, 10, 9));
+        assert!(!a(j(2027, 10, 8), 720, Evenement::Mocadora));
+        assert!(a(j(2027, 10, 9), 720, Evenement::Mocadora));
+        assert!(!a(j(2027, 10, 10), 720, Evenement::Mocadora));
+
+        // Samhain (31/10–2/11).
+        assert!(!a(j(2027, 10, 30), 720, Evenement::Samhain));
+        assert!(a(j(2027, 10, 31), 720, Evenement::Samhain));
+        assert!(a(j(2027, 11, 1), 720, Evenement::Samhain));
+        assert!(a(j(2027, 11, 2), 720, Evenement::Samhain));
+        assert!(!a(j(2027, 11, 3), 720, Evenement::Samhain));
+
+        // Anniversaire du jeu (30/11, défi #366 en 2027 ; pas le jour du lancement 30/11/2026).
+        assert_eq!(daily::ymd(daily::day_of_number(366)), (2027, 11, 30));
+        assert!(!a(j(2026, 11, 30), 720, Evenement::Anniversaire));
+        assert_eq!(annees_anniversaire(j(2026, 11, 30)), None);
+        assert!(!a(j(2027, 11, 29), 720, Evenement::Anniversaire));
+        assert!(a(j(2027, 11, 30), 720, Evenement::Anniversaire));
+        assert_eq!(annees_anniversaire(j(2027, 11, 30)), Some(1));
+        assert!(!a(j(2027, 12, 1), 720, Evenement::Anniversaire));
+        assert!(a(j(2028, 11, 30), 720, Evenement::Anniversaire));
+        assert_eq!(annees_anniversaire(j(2028, 11, 30)), Some(2));
+    }
+
+    /// Fenêtre de 3 jours des pleines lunes, hérissons noctambules (22:00–06:00) et hibernation
+    /// (du 1/11 à l'équinoxe de mars inclus) sur toute l'année 2027.
+    #[test]
+    fn pleine_lune_noctambules_et_hibernation() {
+        // Les 12 pleines lunes de 2027 (heure de Madrid) et leur fenêtre de 3 jours.
+        let lunes_2027 = pleines_lunes_annee(2027);
+        assert_eq!(
+            lunes_2027.iter().map(|&d| daily::ymd(d)).collect::<Vec<_>>(),
+            vec![
+                (2027, 1, 22),
+                (2027, 2, 21),
+                (2027, 3, 22),
+                (2027, 4, 21),
+                (2027, 5, 20),
+                (2027, 6, 19),
+                (2027, 7, 18),
+                (2027, 8, 17),
+                (2027, 9, 16),
+                (2027, 10, 15),
+                (2027, 11, 14),
+                (2027, 12, 13),
+            ]
+        );
+        for &pl in &lunes_2027 {
+            assert!(!evenements(pl - 2, 720).contains(&Evenement::PleineLune));
+            for off in [-1i32, 0, 1] {
+                let jour = (pl as i32 + off) as u32;
+                assert!(evenements(jour, 720).contains(&Evenement::PleineLune));
+            }
+            assert!(!evenements(pl + 2, 720).contains(&Evenement::PleineLune));
+        }
+
+        // Hérissons noctambules : 22:00–06:00 (minutes 0..360 et 1320..1440).
+        let ete = j(2027, 7, 1);
+        assert!(evenements(ete, 0).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements(ete, 5 * 60 + 59).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements(ete, 6 * 60).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements(ete, 12 * 60).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements(ete, 21 * 60 + 59).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements(ete, 22 * 60).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements(ete, 23 * 60 + 59).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements(ete, 1440).contains(&Evenement::HerissonsNoctambules));
+
+        assert!(evenements_seconde(ete, 0).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements_seconde(ete, 6 * 3600 - 1).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements_seconde(ete, 6 * 3600).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements_seconde(ete, 22 * 3600 - 1).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements_seconde(ete, 22 * 3600).contains(&Evenement::HerissonsNoctambules));
+        assert!(evenements_seconde(ete, 86_399).contains(&Evenement::HerissonsNoctambules));
+        assert!(!evenements_seconde(ete, 86_400).contains(&Evenement::HerissonsNoctambules));
+
+        // Hibernation sur tout 2027 : 01/01..=20/03 et 01/11..=31/12.
+        let eq = j(2027, 3, 20);
+        let nov1 = j(2027, 11, 1);
+        for jour in j(2027, 1, 1)..=j(2027, 12, 31) {
+            let attendu = jour <= eq || jour >= nov1;
+            assert_eq!(est_hibernation(jour), attendu, "hibernation {:?}", daily::ymd(jour));
+            assert_eq!(
+                evenements(jour, 720).contains(&Evenement::Hibernation),
+                attendu,
+                "evenements hibernation {:?}",
+                daily::ymd(jour)
+            );
+        }
+        // Le jour de l'équinoxe porte à la fois Hibernation (dernier jour : réveil) et Saison(EquinoxeMars).
+        assert!(evenements(eq, 720).contains(&Evenement::Hibernation));
+        assert!(evenements(eq, 720).contains(&Evenement::Saison(Saison::EquinoxeMars)));
+        assert!(!evenements(eq + 1, 720).contains(&Evenement::Hibernation));
     }
 }

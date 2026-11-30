@@ -22,6 +22,11 @@ pub enum Sfx {
     Unlock,
     Hint,
     Tick,
+    /// La mascletà des Fallas (14:00, du 1er au 19 mars) : une salve de pétards de 2 s, de plus en plus
+    /// serrée, au volume des effets.
+    Mascleta,
+    /// « Toca madera » : deux coups sur du bois.
+    Knock,
 }
 
 /// Le timbre d'un univers.
@@ -67,6 +72,8 @@ impl Audio {
             (Sfx::Unlock, synth_unlock()),
             (Sfx::Hint, synth_hint()),
             (Sfx::Tick, synth_tap(2400.0, 0.02, 0.18)),
+            (Sfx::Mascleta, synth_mascleta()),
+            (Sfx::Knock, synth_knock()),
         ] {
             if let Ok(s) = load_sound_from_bytes(&wav(&samples)).await {
                 sounds.push((kind, s));
@@ -311,6 +318,53 @@ fn synth_wood(f: f32, dur: f32) -> Vec<f32> {
             ((y * gain).clamp(-0.6, 0.6) + 0.4 * body) * fade
         })
         .collect()
+}
+
+/// Mascletà : 2 s de pétards (un coup sourd et un claquement de bruit chacun), de plus en plus serrés,
+/// jusqu'au « terratrèmol » final.
+fn synth_mascleta() -> Vec<f32> {
+    let total = n(2.1);
+    let mut out = vec![0.0f32; total];
+    let mut at = 0.0f32;
+    let mut k = 0u32;
+    while at < 1.9 {
+        let start = n(at);
+        // Un coup sourd (sinus de 70 à 40 Hz, 140 ms) et un claquement (bruit de 400 Hz à 3 kHz, 70 ms).
+        let thump_d = 0.14;
+        let mut ph = 0.0f32;
+        for i in 0..n(thump_d) {
+            let t = i as f32 / RATE as f32;
+            ph += (70.0 - 30.0 * t / thump_d) / RATE as f32;
+            if let Some(o) = out.get_mut(start + i) {
+                *o += (ph * TAU).sin() * env(t, 0.002, thump_d) * 0.55;
+            }
+        }
+        for (i, v) in band_noise(900 + k * 7, 400.0, 3000.0, 0.07, 1.3).into_iter().enumerate() {
+            if let Some(o) = out.get_mut(start + i) {
+                *o += v;
+            }
+        }
+        // L'écart entre deux coups passe de 0,28 s à 0,05 s.
+        let gap = 0.05 + 0.23 * (1.0 - at / 1.9).powf(1.6);
+        let jitter = ((k.wrapping_mul(2_654_435_761) >> 20) % 100) as f32 / 100.0 * 0.03;
+        at += gap + jitter;
+        k += 1;
+    }
+    // Pas de saturation : la somme est adoucie, puis la queue s'éteint.
+    let len = out.len();
+    for (i, o) in out.iter_mut().enumerate() {
+        let fade = if i + n(0.1) > len { (len - i) as f32 / n(0.1) as f32 } else { 1.0 };
+        *o = (*o * 0.9).tanh() * fade;
+    }
+    out
+}
+
+/// « Toca madera » : deux coups secs sur du bois, à 120 ms d'écart.
+fn synth_knock() -> Vec<f32> {
+    let mut v = synth_wood(380.0, 0.09);
+    v.extend(std::iter::repeat(0.0).take(n(0.03)));
+    v.extend(synth_wood(360.0, 0.09));
+    v
 }
 
 /// Bruit filtré en passe-bande (deux filtres d'un pôle), enveloppe courte.

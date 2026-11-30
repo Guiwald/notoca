@@ -221,6 +221,8 @@ pub struct SaveData {
     pub reserve_won: Vec<u32>,
     /// Les grilles en cours de la réserve libre, une par difficulté (`Resume::level` : [`reserve_key`]).
     pub reserve_open: Vec<Resume>,
+    /// Les Fallas : l'année où la falla de l'accueil a brûlé (la première victoire du soir du 19 mars).
+    pub crema_year: u16,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
     pub speed: bool,
@@ -405,6 +407,7 @@ impl Default for SaveData {
             vitrine_seen: 0,
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
+            crema_year: 0,
             speed: false,
             reduce_motion: false,
             motion_asked: false,

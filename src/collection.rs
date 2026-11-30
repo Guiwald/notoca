@@ -579,6 +579,8 @@ pub fn sentier(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe) -> 
 pub struct Vitrine {
     pub tab: usize,
     pub page: usize,
+    /// La page de l'Almanach (les fêtes, puis les cartes postales).
+    pub alma: usize,
     /// Carte du Carnet retournée (sa phrase).
     pub card: Option<usize>,
     /// Almanach : la fête qu'on revoit, et depuis quand.
@@ -674,79 +676,303 @@ pub fn vitrine(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, v: 
     false
 }
 
-/// Les fêtes de l'Almanach : (mois, jour) et ce qu'on y voit. Le numéro brodé suit les défis ronds.
-const ALMANAC: [(u32, u32); 4] = [(12, 24), (12, 28), (12, 31), (1, 6)];
+/// Les fêtes de l'Almanach, dans l'ordre de l'année du jeu (il est né le 30/11), puis celles qui reviennent
+/// souvent. Le numéro brodé suit les défis ronds.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Alma {
+    Nadal,
+    Inocentada,
+    Raisins,
+    Feve,
+    Brigid,
+    Chandeleur,
+    Carnaval,
+    Coeur,
+    Pi,
+    Padraig,
+    Fallas,
+    Paques,
+    Cachirulos,
+    Poisson,
+    SantJoan,
+    Eclipse,
+    Etoiles,
+    Mocadora,
+    Samhain,
+    Hibernation,
+    Anniversaire,
+    TocaMadera,
+    Lune,
+    Noctambules,
+    Numero,
+}
 
-/// L'Almanach (`docs/idees/oeufs_de_paques.md`) : les fêtes de l'année, sans un mot. Celles déjà passées
-/// depuis le premier défi sont en couleur et se revoient d'un toucher ; celles à venir, en silhouette. Les
-/// secrets n'y sont jamais listés.
+const ALMANAC: [Alma; 25] = [
+    Alma::Nadal,
+    Alma::Inocentada,
+    Alma::Raisins,
+    Alma::Feve,
+    Alma::Brigid,
+    Alma::Chandeleur,
+    Alma::Carnaval,
+    Alma::Coeur,
+    Alma::Pi,
+    Alma::Padraig,
+    Alma::Fallas,
+    Alma::Paques,
+    Alma::Cachirulos,
+    Alma::Poisson,
+    Alma::SantJoan,
+    Alma::Eclipse,
+    Alma::Etoiles,
+    Alma::Mocadora,
+    Alma::Samhain,
+    Alma::Hibernation,
+    Alma::Anniversaire,
+    Alma::TocaMadera,
+    Alma::Lune,
+    Alma::Noctambules,
+    Alma::Numero,
+];
+
+/// Neuf fêtes par page ; la dernière page est celle des cartes postales.
+const ALMANAC_PER_PAGE: usize = 9;
+pub const ALMANAC_POSTCARDS: usize = ALMANAC.len().div_ceil(ALMANAC_PER_PAGE);
+
+impl Alma {
+    /// L'événement du calendrier qui fait la fête (le numéro brodé se cherche à part).
+    fn event(self) -> Option<regions::calendrier::Evenement> {
+        use regions::calendrier::Evenement as E;
+        Some(match self {
+            Alma::Nadal => E::Nadal,
+            Alma::Inocentada => E::Inocentada,
+            Alma::Raisins => E::DouzeRaisins,
+            Alma::Feve => E::FeveEtBefana,
+            Alma::Brigid => E::Brigid,
+            Alma::Chandeleur => E::Chandeleur,
+            Alma::Carnaval => E::Carnaval,
+            Alma::Coeur => E::Coeur,
+            Alma::Pi => E::JourDePi,
+            Alma::Padraig => E::PadraigHarpe,
+            Alma::Fallas => E::FallasCrema,
+            Alma::Paques => E::Paques,
+            Alma::Cachirulos => E::Cachirulos,
+            Alma::Poisson => E::PoissonDavril,
+            Alma::SantJoan => E::SantJoan,
+            Alma::Eclipse => E::Eclipse,
+            Alma::Etoiles => E::EtoilesFilantes,
+            Alma::Mocadora => E::Mocadora,
+            Alma::Samhain => E::Samhain,
+            Alma::Hibernation => E::Hibernation,
+            Alma::Anniversaire => E::Anniversaire,
+            Alma::TocaMadera => E::TocaMadera,
+            Alma::Lune => E::PleineLune,
+            Alma::Noctambules => E::HerissonsNoctambules,
+            Alma::Numero => return None,
+        })
+    }
+}
+
+/// Pour chaque fête de l'Almanach : le dernier jour où elle a eu lieu depuis le premier défi (jusqu'à
+/// aujourd'hui), et le prochain. On sonde chaque jour à 23:59, la minute où les fêtes du soir (la cremà, la
+/// Saint-Jean, les noctambules, les douze raisins) ont toutes lieu. Calculé une fois par jour.
+fn almanac_days(today: u32) -> Vec<(Option<u32>, Option<u32>)> {
+    thread_local! {
+        static CACHE: std::cell::RefCell<(u32, Vec<(Option<u32>, Option<u32>)>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+    }
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.0 != today || c.1.is_empty() {
+            let mut out = vec![(None, None); ALMANAC.len()];
+            let probe = regions::calendrier::DOUZE_RAISINS_MINUTE;
+            let first = daily::DAY0.max(today.saturating_sub(400));
+            // Le passé, du plus récent au plus ancien.
+            for d in (first..=today).rev() {
+                let ev = regions::calendrier::evenements(d, probe);
+                for (k, a) in ALMANAC.iter().enumerate() {
+                    if out[k].0.is_none() && a.event().is_some_and(|e| ev.contains(&e)) {
+                        out[k].0 = Some(d);
+                    }
+                }
+            }
+            // L'avenir, sur un peu plus de deux ans (l'éclipse du 31/12/2028).
+            for d in today + 1..today + 800 {
+                let ev = regions::calendrier::evenements(d, probe);
+                for (k, a) in ALMANAC.iter().enumerate() {
+                    if out[k].1.is_none() && a.event().is_some_and(|e| ev.contains(&e)) {
+                        out[k].1 = Some(d);
+                    }
+                }
+                if out.iter().zip(ALMANAC.iter()).all(|(o, a)| o.1.is_some() || a.event().is_none()) {
+                    break;
+                }
+            }
+            *c = (today, out);
+        }
+        c.1.clone()
+    })
+}
+
+/// L'Almanach (`docs/idees/oeufs_de_paques.md`) : les fêtes de l'année, sans un mot, neuf par page, puis les
+/// cartes postales. Celles déjà passées depuis le premier défi sont en couleur et se revoient d'un toucher ;
+/// celles à venir, en silhouette, avec leur date. Les secrets n'y sont jamais listés.
 fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine) {
-    let f = &ctx.fonts.main;
+    let font = ctx.fonts.main.clone();
+    let f = &font;
     let today = crate::platform::today();
     let (ty, _, _) = daily::ymd(today);
-    // Le défi rond suivant (ou le dernier passé, s'il n'y en a plus).
+    let pages = ALMANAC_POSTCARDS + 1;
+    v.alma = v.alma.min(pages - 1);
+    // Les flèches et les points des pages, en bas.
+    let nav_y = 216.0 + 3.0 * (196.0 + 14.0) + 40.0;
+    for (dir, c) in [(-1i32, vec2(80.0, nav_y)), (1, vec2(V_W - 80.0, nav_y))] {
+        let target = v.alma as i32 + dir;
+        if target < 0 || target >= pages as i32 {
+            continue;
+        }
+        ui::round_button(inp, c, 34.0, u.panel, |p| icon_arrow(p, 15.0, u.ink, dir < 0));
+        if ui::round_button_clicked(inp, c, 34.0) {
+            ctx.audio.play(Sfx::Click);
+            v.alma = target as usize;
+            v.replay = None;
+        }
+    }
+    for p in 0..pages {
+        let c = vec2(V_W * 0.5 + (p as f32 - (pages - 1) as f32 * 0.5) * 34.0, nav_y);
+        if p == ALMANAC_POSTCARDS {
+            // La page des cartes postales : un petit carré.
+            let s = if p == v.alma { 11.0 } else { 8.0 };
+            draw_rectangle(c.x - s, c.y - s, 2.0 * s, 2.0 * s, if p == v.alma { u.accent } else { alpha(u.ink, 0.3) });
+        } else {
+            draw_circle(c.x, c.y, if p == v.alma { 10.0 } else { 7.0 }, if p == v.alma { u.accent } else { alpha(u.ink, 0.3) });
+        }
+        if ui::clicked(inp, Rect::new(c.x - 17.0, c.y - 24.0, 34.0, 48.0)) && p != v.alma {
+            ctx.audio.play(Sfx::Click);
+            v.alma = p;
+            v.replay = None;
+        }
+    }
+    if v.alma == ALMANAC_POSTCARDS {
+        almanac_postcards(ctx, inp, u, v, today, ty);
+        return;
+    }
+    let days = almanac_days(today);
+    // Le défi rond : le dernier déjà passé (en couleur), sinon le prochain (en silhouette).
     let n_today = if today >= daily::DAY0 { daily::number(today) } else { 0 };
-    // Le dernier numéro rond déjà passé (en couleur), sinon le prochain (en silhouette).
     let rounds = regions::calendrier::NUMEROS_BRODES;
     let round = rounds.iter().rev().copied().find(|&n| n <= n_today).or(rounds.iter().copied().find(|&n| n > n_today)).unwrap_or(100);
     let round_day = daily::DAY0 + round - 1;
     let cell = vec2((V_W - 48.0 - 2.0 * 16.0) / 3.0, 196.0);
-    for k in 0..ALMANAC.len() + 1 {
-        let r = Rect::new(24.0 + (k % 3) as f32 * (cell.x + 16.0), 216.0 + (k / 3) as f32 * (cell.y + 14.0), cell.x, cell.y);
-        // La dernière occurrence (cette année ou l'an passé) : passée si elle tombe entre le premier défi et
-        // aujourd'hui.
-        let (day, label) = if k < ALMANAC.len() {
-            let (m, d) = ALMANAC[k];
-            let this = daily::days_from_ymd(ty, m, d);
-            let last = if this <= today { this } else { daily::days_from_ymd(ty - 1, m, d) };
-            (last, format!("{d:02}/{m:02}"))
+    let first = v.alma * ALMANAC_PER_PAGE;
+    for k in first..(first + ALMANAC_PER_PAGE).min(ALMANAC.len()) {
+        let j = k - first;
+        let a = ALMANAC[k];
+        let r = Rect::new(24.0 + (j % 3) as f32 * (cell.x + 16.0), 216.0 + (j / 3) as f32 * (cell.y + 14.0), cell.x, cell.y);
+        let (last, next) = if a == Alma::Numero {
+            if round_day <= today { (Some(round_day), None) } else { (None, Some(round_day)) }
         } else {
-            (round_day, format!("#{round}"))
+            days[k]
         };
-        let past = day >= daily::DAY0 && day <= today;
+        let past = last.is_some();
         rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
         let c = vec2(r.center().x, r.y + 82.0);
         // Revoir : l'animation dure 2 s, puis la case revient à sa pose de repos.
-        let age = match v.replay {
-            Some((j, t0)) if j == k && t - t0 < 2.0 => t - t0,
-            _ => 0.25,
+        let replay = match v.replay {
+            Some((i, t0)) if i == k && t - t0 < 2.0 => Some(t - t0),
+            _ => None,
         };
-        match k {
-            0 => crate::fetes::draw_bells(c, 96.0, age.min(crate::fetes::BELLS_SECS - 0.01)),
-            1 => crate::fetes::draw_paper_figure(c, 70.0, if age > 0.3 { age } else { 0.0 }, crate::fetes::Paper::Man),
-            2 => {
-                // Les douze raisins, en petit : un cadran et ses grains.
-                draw_circle(c.x, c.y, 38.0, rgb(250, 246, 232));
-                draw_circle_lines(c.x, c.y, 38.0, 4.0, u.ink);
-                draw_line(c.x, c.y, c.x, c.y - 28.0, 4.0, u.ink);
-                let eaten = if age > 0.3 { ((age - 0.3) * 8.0) as usize } else { 0 };
-                for g in 0..12 {
-                    if g < eaten {
-                        continue;
-                    }
-                    let a = g as f32 / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-                    draw_circle(c.x + a.cos() * 52.0, c.y + a.sin() * 52.0, 7.0, rgb(120, 170, 70));
-                }
-            }
-            3 => {
-                crate::fetes::draw_crown(c - vec2(0.0, 24.0), 70.0);
-                crate::fetes::draw_feve(c + vec2(0.0, 30.0), 40.0);
-            }
-            _ => crate::fetes::draw_embroidered_number(f, c, round, 38.0, rgb(248, 220, 126)),
-        }
-        // À venir : en silhouette (voilé), la date seulement.
+        draw_almanac_fete(ctx, f, a, c, r, replay, round, t, u);
+        // À venir : en silhouette (voilé).
         if !past {
             rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.72));
         }
-        text_c(f, &label, r.center().x, r.bottom() - 28.0, 30.0, if past { u.ink } else { alpha(u.ink, 0.45) });
+        // La date : la dernière fois, sinon la prochaine (avec l'année si elle est loin) ; les noctambules
+        // reviennent chaque nuit, à 22:00.
+        let label = match (a, last.or(next)) {
+            (Alma::Numero, _) => format!("#{round}"),
+            (Alma::Noctambules, _) => "22:00".to_string(),
+            (_, Some(d)) => {
+                let (dy, m, dd) = daily::ymd(d);
+                if !past && dy > ty + 1 { format!("{dd:02}/{m:02}/{:02}", dy % 100) } else { format!("{dd:02}/{m:02}") }
+            }
+            (_, None) => String::new(),
+        };
+        text_c(f, &label, r.center().x, r.bottom() - 28.0, fit_size(f, &label, 30.0, r.w - 12.0), if past { u.ink } else { alpha(u.ink, 0.45) });
         if past && ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             v.replay = Some((k, t));
         }
     }
-    // Les cartes postales : chacune s'ouvre à sa date (une fête, une pleine lune, un défi rond), puis reste
-    // pour toujours ; avant, sa silhouette et sa date. Faite : la forme en or.
-    let top = 216.0 + 2.0 * (cell.y + 14.0) + 10.0;
+}
+
+/// Une fête de l'Almanach dans sa case : au repos, une image fixe ; revue (`replay` : depuis quand),
+/// l'animation de la fête pendant 2 s.
+#[allow(clippy::too_many_arguments)]
+fn draw_almanac_fete(ctx: &Ctx, f: &Font, a: Alma, c: Vec2, r: Rect, replay: Option<f32>, round: u32, t: f32, u: &Universe) {
+    use crate::fetes;
+    use crate::fetes_lot2 as f2;
+    // Au repos : figé (comme en Animations réduites) ; revu : animé, sauf si les animations sont réduites.
+    let calm = replay.is_none() || ctx.save.reduce_motion;
+    let age = replay.unwrap_or(0.25);
+    let one_shot = |x: f32| if replay.is_some() { x } else { 0.0 };
+    match a {
+        Alma::Nadal => fetes::draw_bells(c, 96.0, age.min(fetes::BELLS_SECS - 0.01)),
+        Alma::Inocentada => fetes::draw_paper_figure(c, 70.0, one_shot(age), fetes::Paper::Man),
+        Alma::Raisins => {
+            // Les douze raisins, en petit : un cadran et ses grains.
+            draw_circle(c.x, c.y, 38.0, rgb(250, 246, 232));
+            draw_circle_lines(c.x, c.y, 38.0, 4.0, u.ink);
+            draw_line(c.x, c.y, c.x, c.y - 28.0, 4.0, u.ink);
+            let eaten = if age > 0.3 { ((age - 0.3) * 8.0) as usize } else { 0 };
+            for g in 0..12 {
+                if g < eaten {
+                    continue;
+                }
+                let a = g as f32 / 12.0 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                draw_circle(c.x + a.cos() * 52.0, c.y + a.sin() * 52.0, 7.0, rgb(120, 170, 70));
+            }
+        }
+        Alma::Feve => {
+            fetes::draw_crown(c - vec2(0.0, 24.0), 70.0);
+            fetes::draw_feve(c + vec2(0.0, 30.0), 40.0);
+        }
+        Alma::Brigid => f2::draw_brigid_cross(c, 108.0, t, calm),
+        Alma::Chandeleur => f2::draw_crepe(c, 118.0, t, calm),
+        Alma::Carnaval => f2::draw_venetian_mask(c, 116.0, -0.08, rgb(118, 56, 114), t, calm),
+        Alma::Coeur => f2::draw_paper_heart(c - vec2(48.0, 0.0), c + vec2(48.0, 0.0), 46.0, one_shot(age).max(if replay.is_some() { 0.0 } else { f2::HEART_SECS * 0.6 }), calm),
+        Alma::Pi => f2::draw_pi_circle(c, 48.0, if replay.is_some() { age } else { f2::PI_CIRCLE_SECS }, calm),
+        Alma::Padraig => {
+            f2::draw_shamrock(c - vec2(32.0, 0.0), 54.0, -0.2);
+            f2::draw_harp(c + vec2(26.0, 0.0), 84.0, t, calm);
+        }
+        Alma::Fallas => f2::draw_falla(c + vec2(0.0, 48.0), 108.0, 1.0, replay, t, calm),
+        Alma::Paques => f2::draw_easter_egg(c, 92.0, if replay.is_some() { (age / 0.6).clamp(0.0, 1.0) } else { 0.0 }, 0, t, calm),
+        Alma::Cachirulos => f2::draw_cachirulo(c - vec2(0.0, 14.0), 92.0, -0.12, rgb(66, 142, 216), rgb(248, 204, 72), t, calm),
+        Alma::Poisson => fetes::draw_paper_figure(c, 80.0, one_shot(age), fetes::Paper::Fish),
+        Alma::SantJoan => f2::draw_sant_joan_fire(c, 110.0, t, calm),
+        Alma::Eclipse => f2::draw_eclipse(c, 36.0, t, calm),
+        Alma::Etoiles => f2::draw_shooting_stars(Rect::new(r.x, r.y, r.w, 160.0 / 0.16), t, calm),
+        Alma::Mocadora => f2::draw_mocadora(c, 118.0, t, calm),
+        Alma::Samhain => f2::draw_samhain_turnip(c, 112.0, t, calm),
+        Alma::Hibernation => f2::draw_hibernation(c, 104.0, replay, false, t, calm),
+        Alma::Anniversaire => f2::draw_birthday_candle(c + vec2(0.0, 44.0), 96.0, t, calm),
+        Alma::TocaMadera => {
+            // Une pièce de l'univers, qui touche du bois (du fer en italien).
+            univers::draw_piece(u, c, 96.0, 1.0, t);
+            f2::draw_touch_wood(c, 96.0, if replay.is_some() { age } else { f2::TOUCH_WOOD_SECS }, ctx.lang == crate::i18n::Lang::It, calm);
+        }
+        Alma::Lune => f2::draw_moon_disc(c, 42.0, t, calm),
+        Alma::Noctambules => f2::draw_night_hedgehog(c, 106.0, t, calm),
+        Alma::Numero => fetes::draw_embroidered_number(f, c, round, 38.0, rgb(248, 220, 126)),
+    }
+}
+
+/// La page des cartes postales : chacune s'ouvre à sa date (une fête, une pleine lune, un défi rond), puis
+/// reste pour toujours ; avant, sa silhouette et sa date. Faite : la forme en or.
+fn almanac_postcards(ctx: &mut Ctx, inp: &Input, u: &Universe, v: &mut Vitrine, today: u32, ty: i32) {
+    let font = ctx.fonts.main.clone();
+    let f = &font;
+    let top = 236.0;
     let pw = (V_W - 48.0 - 4.0 * 12.0) / 5.0;
     for (k, card) in ctx.postcards.iter().enumerate() {
         let r = Rect::new(24.0 + (k % 5) as f32 * (pw + 12.0), top + (k / 5) as f32 * (pw + 40.0), pw, pw + 28.0);
@@ -1036,6 +1262,33 @@ fn tab_necklaces(ctx: &mut Ctx, u: &Universe) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// L'Almanach trouve chaque fête : au premier défi, toutes ont une prochaine date (l'éclipse du 2/8/2027,
+    /// l'anniversaire du 30/11/2027) ; un an plus tard, toutes sont passées.
+    #[test]
+    fn almanac_finds_every_fete() {
+        let day0 = daily::DAY0;
+        let at0 = almanac_days(day0);
+        for (k, a) in ALMANAC.iter().enumerate() {
+            if *a != Alma::Numero {
+                assert!(at0[k].1.is_some() || at0[k].0 == Some(day0), "{a:?} sans date");
+            }
+        }
+        let ymd = |d: Option<u32>| d.map(daily::ymd);
+        let idx = |a: Alma| ALMANAC.iter().position(|&b| b == a).unwrap();
+        assert_eq!(ymd(at0[idx(Alma::Raisins)].1), Some((2026, 12, 31)));
+        assert_eq!(ymd(at0[idx(Alma::Eclipse)].1), Some((2027, 8, 2)));
+        assert_eq!(ymd(at0[idx(Alma::Anniversaire)].1), Some((2027, 11, 30)));
+        assert_eq!(ymd(at0[idx(Alma::SantJoan)].1), Some((2027, 6, 23)));
+        assert_eq!(ymd(at0[idx(Alma::Fallas)].1), Some((2027, 3, 19)));
+        assert_eq!(ymd(at0[idx(Alma::Paques)].1), Some((2027, 3, 27)));
+        let later = almanac_days(day0 + 366);
+        for (k, a) in ALMANAC.iter().enumerate() {
+            if *a != Alma::Numero {
+                assert!(later[k].0.is_some(), "{a:?} pas encore passée après un an");
+            }
+        }
+    }
 
     /// La sauvegarde, la Vitrine et la patine rangent les univers dans le même ordre.
     #[test]

@@ -6,6 +6,7 @@ mod collection;
 mod daily_screen;
 mod effects;
 mod fetes;
+mod fetes_lot2;
 mod gfx;
 mod illustrations;
 mod i18n;
@@ -199,7 +200,7 @@ fn start_postcard(ctx: &mut Ctx, k: usize) -> Option<Screen> {
 
 /// L'Almanach de la Vitrine (après une carte postale).
 fn almanac() -> Screen {
-    Screen::Vitrine(collection::Vitrine { tab: 5, page: 0, card: None, replay: None, start: None })
+    Screen::Vitrine(collection::Vitrine { tab: 5, page: 0, alma: collection::ALMANAC_POSTCARDS, card: None, replay: None, start: None })
 }
 
 /// Le défi du jour `day` (aujourd'hui, ou un jour de l'archive).
@@ -484,14 +485,111 @@ thread_local! {
     static GRAPE_RUNG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
-/// Le fond de l'accueil les jours de fête : la neige de Nadal, et les confettis d'une date à fêter du joueur
-/// (même Calendrier vivant coupé : c'est la sienne), avec son pictogramme sur la petite grille du logo.
+/// L'état des fêtes de l'accueil qu'on touche : les œufs de Pâques ouverts (l'instant), l'éternuement du
+/// hérisson qui hiberne, la dernière mascletà tirée (le jour) et son instant.
+#[derive(Default)]
+struct HomeFete {
+    eggs: [Option<f32>; 3],
+    sneeze: Option<f32>,
+    mascleta_day: u32,
+    mascleta_at: Option<f32>,
+}
+
+thread_local! {
+    static HOME_FETE: std::cell::RefCell<HomeFete> = std::cell::RefCell::new(HomeFete::default());
+}
+
+/// Les places des décors de l'accueil, autour de la petite grille du logo (x 235–485, y 147–397) : en
+/// haut à gauche, en bas à gauche et en bas à droite ; et les trois œufs de Pâques.
+const SLOT_UL: Vec2 = vec2(105.0, 150.0);
+const SLOT_LL: Vec2 = vec2(112.0, 330.0);
+const SLOT_LR: Vec2 = vec2(610.0, 330.0);
+/// (Le troisième prend la place du bas à droite, libre à Pâques : la falla a brûlé le 19/3.)
+const EGG_SPOTS: [Vec2; 3] = [vec2(62.0, 236.0), vec2(658.0, 236.0), vec2(612.0, 350.0)];
+
+/// Le ciel de l'accueil : la bande du haut de la mise en page (pas celle de l'écran, qui peut dépasser
+/// sur les téléphones allongés).
+fn home_sky(view: Rect) -> Rect {
+    Rect::new(view.x, 0.0, view.w, V_H)
+}
+
+/// Le fond de l'accueil les jours de fête : la neige de Nadal, le ciel (lune, éclipse, étoiles filantes,
+/// lucioles, loups, trèfles, cerfs-volants), les décors autour du logo, et les confettis d'une date à fêter
+/// du joueur (même Calendrier vivant coupé : c'est la sienne), avec son pictogramme sur la petite grille.
 fn home_fetes_back(ctx: &Ctx, view: Rect, t: f32) {
-    use regions::calendrier::Evenement as E;
+    use fetes_lot2 as f2;
+    use regions::calendrier::{self as cal, Evenement as E, Saison};
     let (day, _, ev) = live_now(ctx);
     let calm = ctx.save.reduce_motion;
-    if ev.contains(&E::Nadal) {
+    let sky = home_sky(view);
+    let has = |e: E| ev.contains(&e);
+    if has(E::Nadal) {
         fetes::draw_snow(view, t, calm);
+    }
+    // Le ciel. L'éclipse du 31/12/2028 tombe une nuit de pleine lune : elle prend sa place.
+    if has(E::Eclipse) {
+        f2::draw_eclipse(vec2(V_W * 0.84, 92.0), 34.0, t, calm);
+    } else if has(E::PleineLune) {
+        f2::draw_full_moon(sky, t, calm);
+    }
+    if has(E::EtoilesFilantes) {
+        f2::draw_shooting_stars(sky, t, calm);
+    }
+    let hibernating = has(E::Hibernation);
+    // Les lucioles et le hérisson noctambule, la nuit, sauf l'hiver (il dort).
+    if has(E::HerissonsNoctambules) && !hibernating {
+        f2::draw_fireflies(view, t, calm);
+        f2::draw_night_hedgehog(SLOT_LL, 96.0, t, calm);
+    }
+    if has(E::Carnaval) {
+        f2::draw_carnival_masks(sky, t, calm);
+    }
+    if has(E::Padraig) {
+        f2::draw_shamrocks(sky, t, calm);
+    }
+    if has(E::Cachirulos) {
+        f2::draw_cachirulos(sky, t, calm);
+    }
+    // En haut à gauche.
+    if has(E::Brigid) {
+        f2::draw_brigid_cross(SLOT_UL, 86.0, t, calm);
+    }
+    if has(E::PadraigHarpe) {
+        f2::draw_harp(SLOT_UL, 100.0, t, calm);
+    }
+    // En bas à gauche : le hérisson qui hiberne (au printemps, il s'étire).
+    if hibernating {
+        let wake = has(E::Saison(Saison::EquinoxeMars));
+        let sneeze = HOME_FETE.with(|h| h.borrow().sneeze.map(|t0| t - t0));
+        f2::draw_hibernation(SLOT_LL, 108.0, sneeze, wake, t, calm);
+    }
+    // En bas à droite : la falla (qui grandit, puis brûle au soir du 19), la crêpe, le feu de la Saint-Jean,
+    // le mouchoir de la Mocadorà, le navet de Samhain.
+    if has(E::Fallas) {
+        let (y, _, _) = regions::daily::ymd(day);
+        if ctx.save.crema_year != y as u16 {
+            let growth = cal::fallas_progression(day).unwrap_or(1.0);
+            f2::draw_falla(SLOT_LR + vec2(0.0, 64.0), 120.0, growth, None, t, calm);
+        }
+    }
+    if has(E::Chandeleur) {
+        f2::draw_crepe(SLOT_LR, 118.0, t, calm);
+    }
+    if has(E::SantJoan) {
+        f2::draw_sant_joan_fire(SLOT_LR, 118.0, t, calm);
+    }
+    if has(E::Mocadora) {
+        f2::draw_mocadora(SLOT_LR, 112.0, t, calm);
+    }
+    if has(E::Samhain) {
+        f2::draw_samhain_turnip(SLOT_LR, 108.0, t, calm);
+    }
+    if has(E::Paques) {
+        let opened = HOME_FETE.with(|h| h.borrow().eggs);
+        for (k, &c) in EGG_SPOTS.iter().enumerate() {
+            let open = opened[k].map_or(0.0, |t0| if calm { 1.0 } else { ((t - t0) / 0.6).clamp(0.0, 1.0) });
+            f2::draw_easter_egg(c, 58.0, open, k as u8, t, calm);
+        }
     }
     let (y, mm, dd) = regions::daily::ymd(day);
     // Le 29/02 se fête le 28 les années non bissextiles.
@@ -515,20 +613,71 @@ fn home_fetes_back(ctx: &Ctx, view: Rect, t: f32) {
 }
 
 /// Le devant de l'accueil les jours de fête (au-dessus du logo et de la barre du Sentier) : la Befana qui
-/// passe, et les douze raisins de minuit.
-fn home_fetes_front(ctx: &Ctx, view: Rect, t: f32) {
+/// passe, le chat noir, la bougie d'anniversaire, la mascletà, les douze raisins de minuit ; et ce qu'on
+/// touche (les œufs de Pâques, le hérisson qui éternue).
+fn home_fetes_front(ctx: &Ctx, inp: &Input, view: Rect, t: f32) {
+    use fetes_lot2 as f2;
     use regions::calendrier::{self as cal, Evenement as E};
     if ctx.save.calendar_off {
         return;
     }
     let (day, sec, ev) = live_now(ctx);
     let calm = ctx.save.reduce_motion;
-    if ev.contains(&E::FeveEtBefana) && !calm {
+    let has = |e: E| ev.contains(&e);
+    if has(E::FeveEtBefana) && !calm {
         // La Befana traverse le ciel toutes les 18 s, en 4 s.
         let k = t.rem_euclid(18.0) / 4.0;
         if k < 1.0 {
             fetes::draw_broom(view, k);
         }
+    }
+    if has(E::TocaMadera) {
+        // Le chat noir passe toutes les 20 s, en 4,5 s, entre la barre du Sentier et la petite grille.
+        let k = t.rem_euclid(20.0) / 4.5;
+        if calm || k < 1.0 {
+            f2::draw_black_cat(Rect::new(view.x, 0.0, view.w, 875.0), k.min(1.0), calm);
+        }
+    }
+    if has(E::Anniversaire) {
+        f2::draw_birthday_candle(vec2(V_W * 0.5, 147.0), 76.0, t, calm);
+    }
+    // La mascletà : une salve de 2 s, une fois par jour et par lancement, dès 14:00 ou à l'ouverture.
+    if has(E::FallasMascleta) {
+        let age = HOME_FETE.with(|h| {
+            let mut h = h.borrow_mut();
+            if h.mascleta_day != day {
+                h.mascleta_day = day;
+                h.mascleta_at = Some(t);
+                ctx.audio.play(Sfx::Mascleta);
+            }
+            h.mascleta_at.map(|t0| t - t0)
+        });
+        if let Some(age) = age.filter(|&a| a < f2::MASCLETA_SECS + 1.0) {
+            f2::draw_mascleta(view, age, calm);
+        }
+    }
+    // Ce qu'on touche : un œuf (il s'ouvre), le hérisson qui dort (il éternue).
+    if has(E::Paques) {
+        for (k, &c) in EGG_SPOTS.iter().enumerate() {
+            if ui::clicked(inp, Rect::new(c.x - 40.0, c.y - 44.0, 80.0, 88.0)) {
+                HOME_FETE.with(|h| {
+                    let mut h = h.borrow_mut();
+                    if h.eggs[k].is_none() {
+                        h.eggs[k] = Some(t);
+                        ctx.audio.play(Sfx::Star);
+                    }
+                });
+            }
+        }
+    }
+    if has(E::Hibernation) && ui::clicked(inp, Rect::new(SLOT_LL.x - 60.0, SLOT_LL.y - 50.0, 120.0, 100.0)) {
+        HOME_FETE.with(|h| {
+            let mut h = h.borrow_mut();
+            if h.sneeze.map_or(true, |t0| t - t0 > f2::SNEEZE_SECS) {
+                h.sneeze = Some(t);
+                ctx.audio.play(Sfx::Sniff);
+            }
+        });
     }
     // Les douze raisins : le cadran attend pendant les cuartos, puis un grain par coup de minuit (un coup de
     // cloche chacun), puis la gerbe. La phase suit l'horloge, pas le temps de l'appli.
@@ -671,7 +820,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     title_logo(ctx, inp, u, 400.0, t);
     // Le prochain but, toujours visible : la fine barre du Sentier.
     let to_sentier = collection::sentier_bar(ctx, inp, u, view.y.max(0.0) + 60.0, t);
-    home_fetes_front(ctx, view, t);
+    home_fetes_front(ctx, inp, view, t);
     if to_sentier {
         ctx.audio.play(Sfx::Click);
         return Some(Screen::Sentier);
@@ -761,7 +910,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             ctx.audio.play(Sfx::Click);
             next = Some(match k {
                 0 => Screen::Levels { skill: sk, page: nl / 25 },
-                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, card: None, replay: None, start: None }),
+                1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, alma: 0, card: None, replay: None, start: None }),
                 _ => Screen::Settings { scroll: 0.0, moved: 0.0, pending: None },
             });
         }

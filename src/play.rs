@@ -152,6 +152,24 @@ struct Fete {
     inocentada: bool,
     /// Fève et Befana : une pièce couronnée à la victoire.
     feve: bool,
+    /// Le 14/2 : les deux pièces les plus proches s'envoient un cœur de papier.
+    coeur: bool,
+    /// Le 1/4 : un poisson de papier dans le dos d'une pièce.
+    poisson: bool,
+    /// Toca madera : chaque pièce touche du bois (du fer en italien).
+    toca: bool,
+    /// En italien, on touche du fer.
+    iron: bool,
+    /// Le 14/3 : un cercle tracé sur la grille.
+    pi: bool,
+    /// Le soir du 19/3, si la falla n'a pas encore brûlé cette année : la victoire l'embrase.
+    crema: bool,
+    /// Le ciel du fond (la seule chose qui change pendant une grille) : la lune, l'éclipse, les étoiles
+    /// filantes, les lucioles.
+    moon: bool,
+    eclipse: bool,
+    shooting: bool,
+    fireflies: bool,
     /// Le jour (pour tirer la pièce couronnée ou décorée).
     day: u32,
 }
@@ -163,12 +181,29 @@ impl Fete {
         }
         use regions::calendrier::Evenement as E;
         let (day, _, ev) = crate::live_now(ctx);
-        Fete { nadal: ev.contains(&E::Nadal), inocentada: ev.contains(&E::Inocentada), feve: ev.contains(&E::FeveEtBefana), day }
+        let has = |e: E| ev.contains(&e);
+        let (y, _, _) = regions::daily::ymd(day);
+        Fete {
+            nadal: has(E::Nadal),
+            inocentada: has(E::Inocentada),
+            feve: has(E::FeveEtBefana),
+            coeur: has(E::Coeur),
+            poisson: has(E::PoissonDavril),
+            toca: has(E::TocaMadera),
+            iron: ctx.lang == crate::i18n::Lang::It,
+            pi: has(E::JourDePi),
+            crema: has(E::FallasCrema) && ctx.save.crema_year != y as u16,
+            moon: has(E::PleineLune) && !has(E::Eclipse),
+            eclipse: has(E::Eclipse),
+            shooting: has(E::EtoilesFilantes),
+            fireflies: has(E::HerissonsNoctambules) && !has(E::Hibernation),
+            day,
+        }
     }
 
     /// Un événement se joue à la victoire (au lieu de l'animation de l'univers).
     fn at_victory(&self) -> bool {
-        self.nadal || self.inocentada || self.feve
+        self.nadal || self.inocentada || self.feve || self.coeur || self.poisson || self.toca || self.pi || self.crema
     }
 }
 
@@ -749,6 +784,13 @@ impl Play {
                 let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
+            // La première victoire du soir du 19 mars brûle la falla (celle de l'accueil disparaît).
+            if self.fete.crema && !self.lucifer {
+                ctx.save.crema_year = regions::daily::ymd(self.fete.day).0 as u16;
+            }
+            if self.fete.toca && !self.lucifer && !self.speed {
+                ctx.audio.play(Sfx::Knock);
+            }
             ctx.save.store();
             // Un moment rare, environ une victoire sur 40 (hors tutoriel, Chrono et Lucifer ; jamais un jour de
             // fête). Au défi du jour, la graine est le numéro du défi : toute la famille voit le même.
@@ -1119,6 +1161,29 @@ impl Play {
         if self.fete.nadal && !self.calm {
             crate::fetes::draw_bells(vec2(V_W * 0.5, 130.0), 120.0, age);
         }
+        use crate::fetes_lot2 as f2;
+        if self.fete.poisson {
+            crate::fetes::draw_paper_figure(c + vec2(s * 0.1, s * 0.05), s * 0.7, if self.calm { 0.0 } else { age }, crate::fetes::Paper::Fish);
+        }
+        if self.fete.coeur {
+            let pts: Vec<Vec2> = stars.iter().map(|&i| self.cell_center(i)).collect();
+            if let Some((a, b)) = f2::closest_pair(&pts) {
+                f2::draw_paper_heart(a, b, s * 0.6, age, self.calm);
+            }
+        }
+        if self.fete.toca {
+            for &i in &stars {
+                f2::draw_touch_wood(self.cell_center(i), s, age, self.fete.iron, self.calm);
+            }
+        }
+        if self.fete.pi {
+            let r = board_rect();
+            f2::draw_pi_circle(r.center(), r.w * 0.34, age, self.calm);
+        }
+        if self.fete.crema {
+            // Dans les collines, sous les boutons (pas sur l'en-tête ni la grille).
+            f2::draw_falla(vec2(V_W * 0.5, 1236.0), 150.0, 1.0, Some(age), self.t, self.calm);
+        }
         if let Some(kind) = self.rare {
             if !self.calm {
                 crate::fetes::draw_rare_moment(kind, view, age);
@@ -1228,6 +1293,21 @@ impl Play {
         univers::draw_background(u, view, self.t);
         if self.fete.nadal && !self.lucifer {
             crate::fetes::draw_snow(view, self.t, self.calm);
+        }
+        // Le ciel du fond, derrière l'en-tête et la grille.
+        if !self.lucifer {
+            use crate::fetes_lot2 as f2;
+            if self.fete.eclipse {
+                f2::draw_eclipse(vec2(V_W * 0.84, 92.0), 34.0, self.t, self.calm);
+            } else if self.fete.moon {
+                f2::draw_full_moon(view, self.t, self.calm);
+            }
+            if self.fete.shooting {
+                f2::draw_shooting_stars(view, self.t, self.calm);
+            }
+            if self.fete.fireflies {
+                f2::draw_fireflies(view, self.t, self.calm);
+            }
         }
         if self.lucifer {
             self.draw_night(view);
