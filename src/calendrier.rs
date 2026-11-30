@@ -64,7 +64,8 @@ pub enum Evenement {
     Nadal,
     /// Inocentada (28 décembre) : bonhomme de papier dans le dos d'une pièce à l'écran de fin.
     Inocentada,
-    /// Les douze raisins (31 décembre, de 23:59:48 à 00:00, hors grille).
+    /// Les douze raisins (hors grille) : les cuartos le 31 décembre dès 23:59:45, puis un grain par coup de
+    /// minuit, le 1er janvier de 00:00:00 à 00:00:35.
     DouzeRaisins,
     /// Fève et Befana (6 janvier) : fève sous une pièce tirée par la date, balai dans le ciel.
     FeveEtBefana,
@@ -138,9 +139,9 @@ pub fn minute_locale(unix_secs: f64, offset_min: i32) -> u16 {
 /// Événements du lot 1 actifs pour le jour local `jour` (jours depuis 1970) et la `minute` locale
 /// (`0..1440`).
 ///
-/// Pour les douze raisins du 31 décembre, qui commencent exactement à 23:59:48, cette fonction signale
-/// l'événement durant toute la minute `23:59` (`minute == 1439`). Utiliser [`evenements_seconde`] ou
-/// [`grain_douze_raisins`] pour le déclenchement exact à la seconde (`23:59:48..24:00:00`).
+/// Pour les douze raisins, cette fonction signale l'événement pendant toute la minute `23:59` du 31 décembre
+/// et la minute `00:00` du 1er janvier. Utiliser [`evenements_seconde`] ou [`grain_douze_raisins`] pour le
+/// déclenchement exact à la seconde (les cuartos dès 23:59:45, les grains de 00:00:00 à 00:00:35).
 pub fn evenements(jour: u32, minute: u16) -> Vec<Evenement> {
     let (y, m, d) = daily::ymd(jour);
     let mut out = evenements_du_jour(jour, y, m, d);
@@ -168,8 +169,9 @@ pub fn evenements_seconde(jour: u32, seconde: u32) -> Vec<Evenement> {
     out
 }
 
-/// Numéro du coup de cloche (`1..=12`) pendant les douze raisins du 31 décembre (`23:59:48..=23:59:59`),
-/// ou `None` en dehors de ces douze secondes.
+/// Les douze raisins : `Some(0)` pendant les cuartos (le 31 décembre dès 23:59:45), puis le numéro du coup
+/// de cloche (`1..=12`, un toutes les 3 s le 1er janvier dès 00:00:00), `Some(12)` jusqu'à 00:00:44, et
+/// `None` en dehors.
 pub fn grain_douze_raisins(jour: u32, seconde: u32) -> Option<u8> {
     let (_, m, d) = daily::ymd(jour);
     let fin = 12 * DOUZE_RAISINS_PAS;

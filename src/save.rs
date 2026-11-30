@@ -639,7 +639,6 @@ impl SaveData {
         record
     }
 
-    /// Note une grille de campagne gagnée sans erreur ni indice.
     /// Le secret `id` est-il trouvé ?
     pub fn has_secret(&self, id: &str) -> bool {
         self.secrets.iter().any(|f| f.id == id)
@@ -664,6 +663,7 @@ impl SaveData {
         }
     }
 
+    /// Note une grille de campagne gagnée sans erreur ni indice.
     pub fn mark_flawless(&mut self, skill: Skill, i: usize) {
         let key = skill.index() as u32 * 10_000 + i as u32;
         if !self.flawless.contains(&key) {
@@ -751,7 +751,6 @@ impl SaveData {
         self.daily.iter().find(|r| r.day == day)
     }
 
-    /// Enregistre un défi fini (une seule fois : il rapporte ses étoiles une seule fois).
     /// Un défi refait (déjà fini) : seul son meilleur temps refait change. Rend vrai si c'est un nouveau record.
     pub fn daily_replayed(&mut self, day: u32, secs: u32) -> bool {
         let Some(r) = self.daily.iter_mut().find(|r| r.day == day) else { return false };
@@ -762,6 +761,7 @@ impl SaveData {
         record
     }
 
+    /// Enregistre un défi fini (une seule fois : il rapporte ses étoiles une seule fois).
     pub fn daily_won(&mut self, r: DayResult) -> bool {
         if self.day_result(r.day).is_some() {
             return false;

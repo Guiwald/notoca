@@ -169,7 +169,7 @@ pub fn hub(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, h: &mut
     }
     text_c(f, &size, V_W * 0.5, card.y + 112.0, 30.0, alpha(u.ink, 0.65));
     // L'illustration du jour (la scène du jour de la semaine, ou celle d'une fête), sans un mot.
-    crate::illustrations::draw_daily_illustration(Rect::new(card.x + 30.0, card.y + 135.0, card.w - 60.0, 170.0), h.day, t, ctx.save.reduce_motion);
+    crate::illustrations::draw_daily_illustration(Rect::new(card.x + 30.0, card.y + 135.0, card.w - 60.0, 170.0), h.day, t, ctx.save.reduce_motion, !ctx.save.calendar_off);
     let result = ctx.save.daily.iter().find(|r| r.day == h.day).cloned();
     match &result {
         Some(r) => {
@@ -284,6 +284,8 @@ fn icon_calendar(c: Vec2, s: f32, col: Color) {
 pub struct DailyCal {
     pub year: i32,
     pub month: u32,
+    /// Le jour du défi d'où l'on vient (le retour y ramène).
+    pub from: u32,
 }
 
 pub enum CalAction {

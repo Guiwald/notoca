@@ -801,8 +801,9 @@ impl Play {
                 let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
-            // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6).
-            if !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
+            // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6). Seulement à la
+            // première victoire d'une grille : rejouée, sa solution est connue.
+            if first && !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
                 let order: Vec<usize> = self.log.entries.iter().map(|&(c, _)| c as usize).collect();
                 let won = regions::secrets::Won {
                     n: self.board.n(),
@@ -816,7 +817,7 @@ impl Play {
                 }
             }
             // La première victoire du soir du 19 mars brûle la falla (celle de l'accueil disparaît).
-            if self.fete.crema && !self.lucifer {
+            if self.fete.crema && !self.lucifer && !self.speed {
                 ctx.save.crema_year = regions::daily::ymd(self.fete.day).0 as u16;
             }
             if self.fete.toca && !self.lucifer && !self.speed {
@@ -1111,6 +1112,8 @@ impl Play {
                 // Le défi recommence sur place : les erreurs et indices déjà comptés restent (le message
                 // partagé ne ment pas), le rideau se rebaisse.
                 self.board.clear();
+                // Recommencée, la grille n'ouvre plus de secret (sa solution est en partie connue).
+                self.trace = regions::secrets::Trace::default();
                 self.ghosts = 0;
                 self.hint = None;
                 self.hint_stage = 0;
@@ -1741,9 +1744,10 @@ impl Play {
             }
         }
         // Brouillon : les pions fantômes, à moitié effacés, avec leur halo (jamais vérifiés).
-        // Ce qu'un pion exclurait : ses voisines (plus clair), sa ligne et sa colonne.
+        // Ce qu'un pion exclurait : ses voisines (plus clair), sa ligne et sa colonne (en « Deux par ligne », une
+        // deuxième pièce y reste permise : seulement les voisines).
         for i in cells(self.ghosts) {
-            let line = (g.rows[i / n] | g.cols[i % n]) & !g.nbr[i] & !bit(i);
+            let line = if g.k == 1 { (g.rows[i / n] | g.cols[i % n]) & !g.nbr[i] & !bit(i) } else { 0 };
             for j in cells(g.nbr[i] & !self.board.stars) {
                 let (x, y) = (r.x + (j % n) as f32 * s, r.y + (j / n) as f32 * s);
                 draw_rectangle(x, y, s, s, alpha(WHITE, 0.14));

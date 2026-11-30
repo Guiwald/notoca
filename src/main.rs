@@ -388,7 +388,7 @@ async fn main() {
             Screen::Dates { edit } => dates(&mut ctx, &inp, view, t, &u, edit),
             Screen::DailyCal(c) => match daily_screen::calendar(&mut ctx, &inp, view, t, &u, c) {
                 daily_screen::CalAction::None => None,
-                daily_screen::CalAction::Back => Some(Screen::Daily(daily_screen::DailyHub { day: platform::today() })),
+                daily_screen::CalAction::Back => Some(Screen::Daily(daily_screen::DailyHub { day: c.from })),
                 daily_screen::CalAction::Open(day) => Some(Screen::Daily(daily_screen::DailyHub { day })),
             },
             Screen::Vitrine(v) => {
@@ -415,7 +415,7 @@ async fn main() {
                 daily_screen::DailyAction::Play(day) => start_daily(&mut ctx, day),
                 daily_screen::DailyAction::Calendar(day) => {
                     let (y, m, _) = regions::daily::ymd(day);
-                    Some(Screen::DailyCal(daily_screen::DailyCal { year: y, month: m }))
+                    Some(Screen::DailyCal(daily_screen::DailyCal { year: y, month: m, from: day }))
                 }
             },
             Screen::ChronoLadder => match chrono_screen::ladder(&mut ctx, &inp, view, t, &u) {
@@ -643,19 +643,18 @@ fn home_fetes_front(ctx: &Ctx, inp: &Input, view: Rect, t: f32) {
         f2::draw_birthday_candle(vec2(V_W * 0.5, 147.0), 76.0, t, calm);
     }
     // La mascletà : une salve de 2 s, une fois par jour et par lancement, dès 14:00 ou à l'ouverture.
-    if has(E::FallasMascleta) {
-        let age = HOME_FETE.with(|h| {
-            let mut h = h.borrow_mut();
-            if h.mascleta_day != day {
-                h.mascleta_day = day;
-                h.mascleta_at = Some(t);
-                ctx.audio.play(Sfx::Mascleta);
-            }
-            h.mascleta_at.map(|t0| t - t0)
-        });
-        if let Some(age) = age.filter(|&a| a < f2::MASCLETA_SECS + 1.0) {
-            f2::draw_mascleta(view, age, calm);
+    // La salve finit son dessin même si 14:15 passe entre-temps.
+    let age = HOME_FETE.with(|h| {
+        let mut h = h.borrow_mut();
+        if has(E::FallasMascleta) && h.mascleta_day != day {
+            h.mascleta_day = day;
+            h.mascleta_at = Some(t);
+            ctx.audio.play(Sfx::Mascleta);
         }
+        h.mascleta_at.map(|t0| t - t0)
+    });
+    if let Some(age) = age.filter(|&a| (0.0..f2::MASCLETA_SECS + 1.0).contains(&a)) {
+        f2::draw_mascleta(view, age, calm);
     }
     // Ce qu'on touche : un œuf (il s'ouvre), le hérisson qui dort (il éternue).
     if has(E::Paques) {
@@ -1560,11 +1559,13 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
 
 fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     univers::draw_background(u, view, t);
-    let f = &ctx.fonts.main;
     if back_button(ctx, inp, u) {
         return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
     }
-    title_logo(ctx, inp, u, 480.0, t);
+    if title_logo(ctx, inp, u, 480.0, t) && ctx.save.find_secret("secret:logo", platform::today()) {
+        ctx.save.store();
+    }
+    let f = &ctx.fonts.main;
     text_wrap_c(f, tr(ctx.lang, T::Dedication), V_W * 0.5, 600.0, 40.0, V_W - 120.0, u.accent);
     text_wrap_c(f, tr(ctx.lang, T::CreditsBody), V_W * 0.5, 720.0, 28.0, V_W - 140.0, alpha(u.ink, 0.75));
     text_c(f, &format!("v{}", env!("CARGO_PKG_VERSION")), V_W * 0.5, 1180.0, 24.0, alpha(u.ink, 0.4));

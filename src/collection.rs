@@ -820,44 +820,59 @@ impl Alma {
     }
 }
 
-/// Pour chaque fête de l'Almanach : le dernier jour où elle a eu lieu depuis le premier défi (jusqu'à
-/// aujourd'hui), et le prochain. On sonde chaque jour à 23:59, la minute où les fêtes du soir (la cremà, la
-/// Saint-Jean, les noctambules, les douze raisins) ont toutes lieu. Calculé une fois par jour.
-fn almanac_days(today: u32) -> Vec<(Option<u32>, Option<u32>)> {
+/// Les jours où chaque fête a lieu, sondés à 23:59 (la minute où les fêtes du soir ont toutes lieu) : un
+/// masque par jour, un bit par fête, d'un an avant le premier défi (ou aujourd'hui) à 800 jours après
+/// aujourd'hui (l'éclipse du 31/12/2028). Calculé une fois par jour : `(premier jour, masques)`.
+fn almanac_occ(today: u32) -> (u32, std::rc::Rc<Vec<u32>>) {
     thread_local! {
-        static CACHE: std::cell::RefCell<(u32, Vec<(Option<u32>, Option<u32>)>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+        static CACHE: std::cell::RefCell<(u32, u32, std::rc::Rc<Vec<u32>>)> = std::cell::RefCell::new((0, 0, std::rc::Rc::new(Vec::new())));
     }
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
-        if c.0 != today || c.1.is_empty() {
-            let mut out = vec![(None, None); ALMANAC.len()];
+        if c.0 != today || c.2.is_empty() {
+            let lo = daily::DAY0.min(today).saturating_sub(370);
             let probe = regions::calendrier::DOUZE_RAISINS_MINUTE;
-            let first = daily::DAY0.max(today.saturating_sub(400));
-            // Le passé, du plus récent au plus ancien.
-            for d in (first..=today).rev() {
-                let ev = regions::calendrier::evenements(d, probe);
-                for (k, a) in ALMANAC.iter().enumerate() {
-                    if out[k].0.is_none() && a.event().is_some_and(|e| ev.contains(&e)) {
-                        out[k].0 = Some(d);
-                    }
-                }
-            }
-            // L'avenir, sur un peu plus de deux ans (l'éclipse du 31/12/2028).
-            for d in today + 1..today + 800 {
-                let ev = regions::calendrier::evenements(d, probe);
-                for (k, a) in ALMANAC.iter().enumerate() {
-                    if out[k].1.is_none() && a.event().is_some_and(|e| ev.contains(&e)) {
-                        out[k].1 = Some(d);
-                    }
-                }
-                if out.iter().zip(ALMANAC.iter()).all(|(o, a)| o.1.is_some() || a.event().is_none()) {
-                    break;
-                }
-            }
-            *c = (today, out);
+            let days = (lo..=today + 800)
+                .map(|d| {
+                    let ev = regions::calendrier::evenements(d, probe);
+                    ALMANAC.iter().enumerate().fold(0u32, |m, (k, a)| if a.event().is_some_and(|e| ev.contains(&e)) { m | 1 << k } else { m })
+                })
+                .collect();
+            *c = (today, lo, std::rc::Rc::new(days));
         }
-        c.1.clone()
+        (c.1, c.2.clone())
     })
+}
+
+/// Pour chaque fête de l'Almanach : est-elle déjà passée (depuis le premier défi, jusqu'à maintenant), et son
+/// jour de référence (la dernière fois si elle est passée, sinon la prochaine). Le jour de référence est le
+/// premier jour de sa fenêtre (Nadal le 24/12, l'hibernation le 1/11), sauf Pâques (le dimanche) et la pleine
+/// lune (le jour même, au milieu de ses trois jours). `now` : les événements de cet instant (une fête du soir
+/// n'est passée qu'une fois commencée).
+fn almanac_dates(today: u32, now: &[regions::calendrier::Evenement]) -> Vec<(bool, Option<u32>)> {
+    let (lo, days) = almanac_occ(today);
+    let hi = lo + days.len() as u32;
+    ALMANAC
+        .iter()
+        .enumerate()
+        .map(|(k, a)| {
+            let Some(e) = a.event() else { return (false, None) };
+            let occ = |d: u32| d >= lo && d < hi && days[(d - lo) as usize] & (1 << k) != 0;
+            let last = if now.contains(&e) { Some(today) } else { (daily::DAY0..today).rev().find(|&d| occ(d)) };
+            let past = last.is_some();
+            let Some(mut d) = last.or_else(|| (today..hi).find(|&d| occ(d))) else { return (false, None) };
+            // Le début de la fenêtre.
+            let mut steps = 0;
+            while d > lo && occ(d - 1) && steps < 366 {
+                d -= 1;
+                steps += 1;
+            }
+            if matches!(a, Alma::Paques | Alma::Lune) {
+                d += 1;
+            }
+            (past, Some(d))
+        })
+        .collect()
 }
 
 /// L'Almanach (`docs/idees/oeufs_de_paques.md`) : les fêtes de l'année, sans un mot, neuf par page, puis les
@@ -903,7 +918,9 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         almanac_postcards(ctx, inp, u, v, today, ty);
         return;
     }
-    let days = almanac_days(today);
+    let (now_day, sec, _) = crate::live_now(ctx);
+    let now = if now_day == today { regions::calendrier::evenements(today, (sec / 60).min(1439) as u16) } else { Vec::new() };
+    let dates = almanac_dates(today, &now);
     // Le défi rond : le dernier déjà passé (en couleur), sinon le prochain (en silhouette).
     let n_today = if today >= daily::DAY0 { daily::number(today) } else { 0 };
     let rounds = regions::calendrier::NUMEROS_BRODES;
@@ -915,12 +932,7 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         let j = k - first;
         let a = ALMANAC[k];
         let r = Rect::new(24.0 + (j % 3) as f32 * (cell.x + 16.0), 216.0 + (j / 3) as f32 * (cell.y + 14.0), cell.x, cell.y);
-        let (last, next) = if a == Alma::Numero {
-            if round_day <= today { (Some(round_day), None) } else { (None, Some(round_day)) }
-        } else {
-            days[k]
-        };
-        let past = last.is_some();
+        let (past, when) = if a == Alma::Numero { (round_day <= today, Some(round_day)) } else { dates[k] };
         rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.92));
         let c = vec2(r.center().x, r.y + 82.0);
         // Revoir : l'animation dure 2 s, puis la case revient à sa pose de repos.
@@ -935,7 +947,7 @@ fn tab_almanac(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitrine
         }
         // La date : la dernière fois, sinon la prochaine (avec l'année si elle est loin) ; les noctambules
         // reviennent chaque nuit, à 22:00.
-        let label = match (a, last.or(next)) {
+        let label = match (a, when) {
             (Alma::Numero, _) => format!("#{round}"),
             (Alma::Noctambules, _) => "22:00".to_string(),
             (_, Some(d)) => {
@@ -1314,27 +1326,47 @@ mod tests {
     /// l'anniversaire du 30/11/2027) ; un an plus tard, toutes sont passées.
     #[test]
     fn almanac_finds_every_fete() {
+        use regions::calendrier::evenements;
         let day0 = daily::DAY0;
-        let at0 = almanac_days(day0);
+        let noon = |d: u32| evenements(d, 720);
+        let at0 = almanac_dates(day0, &noon(day0));
         for (k, a) in ALMANAC.iter().enumerate() {
             if *a != Alma::Numero {
-                assert!(at0[k].1.is_some() || at0[k].0 == Some(day0), "{a:?} sans date");
+                assert!(at0[k].1.is_some(), "{a:?} sans date");
             }
         }
         let ymd = |d: Option<u32>| d.map(daily::ymd);
         let idx = |a: Alma| ALMANAC.iter().position(|&b| b == a).unwrap();
+        // Au premier défi : l'hibernation a commencé le 1/11 (passée) ; le reste est à venir.
+        assert_eq!(at0[idx(Alma::Hibernation)], (true, Some(daily::days_from_ymd(2026, 11, 1))));
+        assert!(!at0[idx(Alma::Raisins)].0);
         assert_eq!(ymd(at0[idx(Alma::Raisins)].1), Some((2026, 12, 31)));
+        assert_eq!(ymd(at0[idx(Alma::Nadal)].1), Some((2026, 12, 24)));
         assert_eq!(ymd(at0[idx(Alma::Eclipse)].1), Some((2027, 8, 2)));
         assert_eq!(ymd(at0[idx(Alma::Anniversaire)].1), Some((2027, 11, 30)));
         assert_eq!(ymd(at0[idx(Alma::SantJoan)].1), Some((2027, 6, 23)));
         assert_eq!(ymd(at0[idx(Alma::Fallas)].1), Some((2027, 3, 19)));
-        assert_eq!(ymd(at0[idx(Alma::Paques)].1), Some((2027, 3, 27)));
-        let later = almanac_days(day0 + 366);
+        assert_eq!(ymd(at0[idx(Alma::Paques)].1), Some((2027, 3, 28)));
+        // La pleine lune de Noël 2026 (fenêtre du 23 au 25/12) : le 24.
+        assert_eq!(ymd(at0[idx(Alma::Lune)].1), Some((2026, 12, 24)));
+        // Les douze raisins, le 31/12 à 10:00 : pas encore passés ; à 23:59, passés.
+        let eve = daily::days_from_ymd(2026, 12, 31);
+        assert!(!almanac_dates(eve, &evenements(eve, 600))[idx(Alma::Raisins)].0);
+        assert!(almanac_dates(eve, &evenements(eve, 1439))[idx(Alma::Raisins)].0);
+        // La même date avant et après : Nadal reste le 24/12, Pâques le dimanche.
+        let after = daily::days_from_ymd(2027, 4, 10);
+        let d_after = almanac_dates(after, &noon(after));
+        assert_eq!(ymd(d_after[idx(Alma::Paques)].1), Some((2027, 3, 28)));
+        assert_eq!(ymd(d_after[idx(Alma::Nadal)].1), Some((2026, 12, 24)));
+        // Un an plus tard, tout est passé ; en 2030, l'éclipse garde sa dernière date.
+        let later = almanac_dates(day0 + 366, &noon(day0 + 366));
         for (k, a) in ALMANAC.iter().enumerate() {
             if *a != Alma::Numero {
-                assert!(later[k].0.is_some(), "{a:?} pas encore passée après un an");
+                assert!(later[k].0, "{a:?} pas encore passée après un an");
             }
         }
+        let y2030 = daily::days_from_ymd(2030, 2, 10);
+        assert_eq!(almanac_dates(y2030, &noon(y2030))[idx(Alma::Eclipse)], (true, Some(daily::days_from_ymd(2028, 12, 31))));
     }
 
     /// La sauvegarde, la Vitrine et la patine rangent les univers dans le même ordre.

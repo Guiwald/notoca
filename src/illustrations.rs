@@ -76,10 +76,12 @@ pub enum Scene {
 pub fn season_of(day: u32) -> Season {
     let (y, m, _) = daily::ymd(day);
     if (1970..=2999).contains(&y) {
-        let eq_mar = calendrier::equinoxe_mars(y);
-        let sol_jun = calendrier::solstice_juin(y);
-        let eq_sep = calendrier::equinoxe_septembre(y);
-        let sol_dec = calendrier::solstice_decembre(y);
+        // Le jour civil à l'heure de Madrid, comme le Calendrier vivant (le jour UT peut différer d'un jour).
+        use calendrier::{saison_jour_madrid as jour, Saison};
+        let eq_mar = jour(y, Saison::EquinoxeMars);
+        let sol_jun = jour(y, Saison::SolsticeJuin);
+        let eq_sep = jour(y, Saison::EquinoxeSeptembre);
+        let sol_dec = jour(y, Saison::SolsticeDecembre);
         if day < eq_mar {
             Season::Winter
         } else if day < sol_jun {
@@ -223,7 +225,8 @@ fn weekday_scene(day: u32) -> Scene {
 /// - `day` : jour civil local (jours depuis le 1er janvier 1970, comme dans `daily.rs`).
 /// - `t` : temps continu en secondes pour la petite animation douce.
 /// - `calm` : si `true` (Animations réduites), fige l'illustration sur une image calme et équilibrée.
-pub fn draw_daily_illustration(r: Rect, day: u32, t: f32, calm: bool) {
+/// - `festive` : faux si le Calendrier vivant est coupé : seulement la vignette du jour de la semaine.
+pub fn draw_daily_illustration(r: Rect, day: u32, t: f32, calm: bool, festive: bool) {
     if !r.x.is_finite() || !r.y.is_finite() || !r.w.is_finite() || !r.h.is_finite() || r.w <= 1.0 || r.h <= 1.0 {
         return;
     }
@@ -231,7 +234,7 @@ pub fn draw_daily_illustration(r: Rect, day: u32, t: f32, calm: bool) {
     let cv = Canvas::new(r);
     let season = season_of(day);
     let pal = SeasonPalette::of(season);
-    let scene = scene_of(day);
+    let scene = if festive { scene_of(day) } else { weekday_scene(day) };
     let (_, _, dom) = daily::ymd(day);
 
     let dark_sky = match scene {
