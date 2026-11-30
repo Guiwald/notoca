@@ -101,11 +101,12 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
    - **Arrive en v1.3** : le réglage « Vies », éteint au départ. Trois cœurs par grille ; au troisième, la
      grille est perdue et se rejoue (« Réessayer »).
 2. **Croix et pièces pas assez visibles** : « les croix et diamants pas assez visibles ». Les « diamants »
-   sont « les gemmes » : sans doute les pièces de l'Atelier, offert d'office en v1.2 (à confirmer).
+   sont « les gemmes », et la gemme, c'est le hérisson (« La gemme c'est le hérisson ? » « Oue ») : elle joue
+   au Pré.
    - C'est le deuxième retour sur la lisibilité de la grille, après « les cases pas assez séparées » (§2).
-   - Dans le code (`ATELIER`, `src/univers.rs`) : une gemme blanche à facettes grises et au contour sombre ;
-     une croix simple, de la couleur du trait ; des régions parfois pâles (jaune `FAE672`, bleu pâle
-     `D7E7FA`).
+   - Dans le code (`PRE`, `src/univers.rs` et `src/palette.rs`) : au Pré, la croix est faite de deux
+     brindilles fines (6,5 % de la case), brun foncé `382C23` à 75 % d'opacité, sur des régions de couleur
+     moyenne (ocre, mousse, terre cuite, sapin…). Le hérisson n'est pas reconnu comme tel.
 3. **Sauter des niveaux** : elle a vu qu'on peut jouer jusqu'à deux grilles après la première non finie, et
    que la suite attend qu'elles soient faites (`level_open`, `src/save.rs`). Elle n'en demande pas plus :
    sauter un niveau, « je pense pas ». Rien à faire.
@@ -136,7 +137,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      - Lucifer et ses trois flammes, qui s'ouvre après 20 grilles Expert, ou par la Porte (le bouton rond
        sur le cadenas de Lucifer) ;
      - le Chrono, ouvert dès le début (bouton de l'accueil).
-   - On ne sait pas encore à quelle difficulté elle joue : la question lui est posée.
+   - Elle jouait en Facile : « j'avais pas vu j'étais resté du côté facile en fait ». Cela explique sans
+     doute le « répétitif ».
 6. **Une monnaie pour choisir ses habillages** : « ça serait peut être bien un système d'argent pour
    débloquer les skin plutôt que de les débloquer sans choisir non? »
    - Le verdict a écarté la monnaie (§11, « Éclats d'Atelier ») : elle crée des comptes et l'air d'un jeu à
@@ -147,12 +149,36 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
    propriétaire : « Les grilles grandissent non? »
    - Existe : la taille monte avec la difficulté. Facile va de 5×5 à 7×7, Moyen de 7×7 à 9×9, Difficile de
      8×8 à 10×10, Expert jusqu'à 11×11.
-   - Pas clair : choisir sa taille, ou alterner petites et grandes grilles ? La question lui est posée.
+   - Elle était restée en Facile (5×5 à 7×7) : « Je sais pas, je vais regarder les autres niveaux ».
+8. **Les gestes** : « Juste je pense que les boutons pour annuler servent à rien, il faudrait juste faire en
+   sorte que pour mettre la gemme il faut double click, et sinon juste taper une fois pour mettre une croix
+   et l'enlever non? »
+   - Aujourd'hui, toucher une case y met une croix, la toucher encore tente une pièce (le geste du brief).
+     Sa proposition change ce geste de base.
+   - La v1.3 a choisi l'appui long pour effacer une croix (point 4).
+9. **La Porte** (elle l'a essayée pour aller tout de suite à Lucifer) : « elle est super dure donc c'est
+   bien, mais le problème c'est que c'est répétitif, et je suis même pas sûre qu'il soit possible sans déjà
+   connaître des réponses, ou en tout cas visuellement j'ai du mal à voir où j'ai mis une croix ou pas ».
+   - Dans le code : une grille Expert 11×11, sans erreur, sans indice et sans croix automatiques. Une erreur,
+     et l'essai est raté ; le suivant prend une autre des cinq grilles (`gate_tries`, `assets/porte.json`). Le
+     « répétitif » vient peut-être de là : tout recommencer à chaque erreur.
+   - Ses grilles demandent une ou deux Impasses (`docs/plan_v1.md`) : supposer une pièce et voir que cela
+     mène à une impossibilité. Tester la pièce pour de vrai est une erreur, donc un essai raté.
+   - **Existe, mais caché** : le Brouillon (bouton sous la grille) pose des pions d'essai, jamais vérifiés.
+     On peut tester une hypothèse sans risque. Aucun texte ne l'explique.
+   - Le piège du point 4 joue ici aussi : toucher une croix pour l'enlever tente une pièce, donc rate
+     l'essai.
+   - « j'ai du mal à voir où j'ai mis une croix » : la lisibilité revient une troisième fois, sur une grille
+     11×11.
 
 ### À étudier
 
-- **La lisibilité des pièces et des croix** (point 2), avec le trait entre les cases (§2) : deux joueuses le
-  disent. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par univers.
+- **La lisibilité des pièces et des croix** (points 2 et 9), avec le trait entre les cases (§2) : deux
+  joueuses, trois remarques. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par
+  univers, et sur les grilles 11×11.
+- **La Porte** (point 9) : une erreur fait tout recommencer sur une autre grille ; le Brouillon, qui aiderait,
+  n'est pas expliqué.
+- **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce.
 - **Choisir ses récompenses sans monnaie** (point 6).
 - **Des grilles plus dures de temps en temps, avec moins de vies** (point 5).
 - **Les tailles** (point 7), selon sa réponse.
