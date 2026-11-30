@@ -633,6 +633,11 @@ impl Play {
         }
         // Une grille reprise a déjà montré sa leçon.
         self.lesson = None;
+        // Une grille déjà entamée s'ouvre sur la pause : « Reprendre » ou « Recommencer » (on ne retombe pas en
+        // silence sur une erreur faite plus tôt ; retour du propriétaire, 30/11/2026).
+        if !r.stars.is_empty() || !r.crosses.is_empty() {
+            self.paused = true;
+        }
     }
 
     /// La carte de fin est ouverte.

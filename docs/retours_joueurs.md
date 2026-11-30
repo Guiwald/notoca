@@ -42,3 +42,31 @@ Ses retours, résumés :
    - les grandes grilles (14×14) sur un petit téléphone.
 3. **La Flotte préférée au Pré.** C'est un indice sur l'attrait des univers. Le Pré est l'univers de départ ;
    la Flotte s'ouvre à 20 étoiles.
+
+### Trois minutes de plus
+
+- **Les vies** : elle préfère jouer avec des vies. Sans vies, dit-elle, elle clique n'importe où et n'est pas
+  motivée à réussir.
+
+À étudier :
+
+- « Erreurs comptées, sans vies » est une décision du propriétaire, prise au départ (le brief). C'est à lui
+  de la rouvrir ou non.
+- Ce qu'elle décrit vient sans doute du refus expliqué : une pièce fausse est refusée, coûte une erreur,
+  mais renseigne. Deviner ne coûte donc presque rien, et seule la 2e étoile y perd.
+- Les vies sont une réponse parmi d'autres :
+  - des vies en option dans les réglages ;
+  - un mode à part (Lucifer a déjà trois flammes) ;
+  - des erreurs plus visibles ;
+  - une récompense plus forte pour une grille sans faute.
+
+## 3. Le propriétaire (30/11/2026)
+
+- **Recommencer une grille** : « Quand je commence une grille, il faut qu'on puisse l'annuler (recommencer
+  du début) car si on s'est trompé quelque part, même si on revient au menu, quand on revient la partie est
+  déjà en cours avec l'erreur. » « Recommencer » existait déjà, dans la pause, mais il ne l'a pas trouvé :
+  c'est un problème de découverte.
+  - **Retenu pour la v1.3** : une grille déjà entamée s'ouvre sur la pause, avec « Reprendre »,
+    « Recommencer » et « Quitter » (`restore` dans `src/play.rs`).
+  - Au défi du jour, « Recommencer » vide la grille mais garde les erreurs et les indices déjà comptés : le
+    message partagé ne ment pas.
