@@ -201,7 +201,7 @@ impl Run {
             // Les grilles déjà finies de la manche ont nourri la patine et le Carnet : on le garde.
             crate::collection::grant(ctx);
             ctx.save.store();
-            self.ceremony = crate::collection::next_ceremony(ctx).map(|id| (id, self.t + 1.2, 0.0, false));
+            self.ceremony = crate::collection::next_ceremony(ctx).into_iter().next().map(|id| (id, self.t + 1.2, 0.0, false));
             ctx.audio.play(Sfx::Lose);
         }
         // Sous 15 s, un pouls grave discret, une fois par seconde.
@@ -240,7 +240,7 @@ impl Run {
         ctx.save.store();
         ctx.audio.play(Sfx::Win);
         self.over = Some(RunEnd::Won { medal, record });
-        self.ceremony = crate::collection::next_ceremony(ctx).map(|id| (id, self.t + 1.2, 0.0, false));
+        self.ceremony = crate::collection::next_ceremony(ctx).into_iter().next().map(|id| (id, self.t + 1.2, 0.0, false));
     }
 
     fn hud(&self, ctx: &Ctx) -> ChronoHud {

@@ -217,7 +217,8 @@ impl Fete {
 /// plus tôt à `at` ; `skip` avance son horloge (un toucher l'écourte) ; `sounded` : le son est parti.
 #[derive(Clone)]
 struct Ceremony {
-    id: String,
+    /// Un déblocage, ou plusieurs à la fois : l'étagère.
+    ids: Vec<String>,
     at: f32,
     skip: f32,
     sounded: bool,
@@ -808,7 +809,8 @@ impl Play {
                 crate::collection::on_grid_won(ctx, &self.level, self.board.hints, first && !wand);
                 crate::collection::grant(ctx);
                 let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { 2.7 };
-                self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
+                let ids = crate::collection::next_ceremony(ctx);
+                self.ceremony = (!ids.is_empty()).then(|| Ceremony { ids, at, skip: 0.0, sounded: false });
             }
             // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6). Seulement à la
             // première victoire d'une grille (même gagnée avec les croix automatiques) : rejouée, sa solution est
@@ -1290,10 +1292,13 @@ impl Play {
                 crate::collection::CeremonyAction::Skip => c.skip += (1.5 - age).max(0.0),
                 crate::collection::CeremonyAction::Close { equip } => {
                     ctx.audio.play(Sfx::Click);
-                    let id = c.id.clone();
-                    crate::collection::ceremony_seen(ctx, &id);
-                    if equip {
-                        crate::collection::equip(ctx, &id);
+                    let ids = c.ids.clone();
+                    for id in &ids {
+                        crate::collection::ceremony_seen(ctx, id);
+                    }
+                    // « Essayer » : seulement pour un déblocage seul (l'étagère n'a que « ✓ »).
+                    if equip && ids.len() == 1 {
+                        crate::collection::equip(ctx, &ids[0]);
                     }
                     self.ceremony = None;
                 }
@@ -1447,7 +1452,11 @@ impl Play {
             self.draw_outcome(ctx, u, inp, view, o);
             if let (Some(c), Some(age)) = (&self.ceremony, self.ceremony_age()) {
                 if age >= 0.0 {
-                    crate::collection::draw_ceremony(ctx, u, &c.id, age, view);
+                    if c.ids.len() == 1 {
+                        crate::collection::draw_ceremony(ctx, u, &c.ids[0], age, view);
+                    } else {
+                        crate::collection::draw_shelf(ctx, u, &c.ids, age, view);
+                    }
                 }
             }
         }

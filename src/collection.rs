@@ -157,10 +157,14 @@ fn locked_universe(ctx: &Ctx, id: &str) -> Option<usize> {
     }
 }
 
-/// Le prochain déblocage à présenter sur un écran de fin (un seul par écran). Il n'est marqué vu qu'une
-/// fois la cérémonie fermée ([`ceremony_seen`]) : quitter l'écran avant la garde pour la fois suivante.
-pub fn next_ceremony(ctx: &Ctx) -> Option<String> {
-    ctx.save.owned.iter().find(|o| presentable(o) && !ctx.save.seen.contains(o) && locked_universe(ctx, o).is_none()).cloned()
+/// Les déblocages à présenter sur un écran de fin, dans l'ordre de [`rank`] : un seul d'habitude ; trois ou
+/// plus à la fois (après une mise à jour, par exemple), une étagère de huit au plus. Ils ne sont marqués vus
+/// qu'une fois la cérémonie fermée ([`ceremony_seen`]) : quitter l'écran avant les garde pour la fois suivante.
+pub fn next_ceremony(ctx: &Ctx) -> Vec<String> {
+    let mut v: Vec<String> = ctx.save.owned.iter().filter(|o| presentable(o) && !ctx.save.seen.contains(o) && locked_universe(ctx, o).is_none()).cloned().collect();
+    v.sort_by_key(|id| rank(id));
+    v.truncate(if v.len() >= 3 { 8 } else { 1 });
+    v
 }
 
 /// La cérémonie de `id` a été vue.
@@ -194,7 +198,14 @@ pub enum Item {
     /// Récompenses du Chrono : 0 sablier, 1 Fantôme, 2 comète, 3 chrono doré.
     Chrono(u8),
     Badge(usize),
+    /// Un son de pose, pour tous les univers : l'onde de synthèse (0 flûte, 1 sifflet, 2 puce).
+    Sound(u8),
+    /// La musique d'ambiance d'un univers : 1 à 3 voix (plus tard 4 : la version du soir).
+    Music(usize, u8),
 }
+
+/// Les sons de pose, dans l'ordre du Sentier : (identifiant, onde de synthèse de `sfx.rs`).
+pub const SOUNDS: [(&str, u8); 3] = [("son:flute", 0), ("son:sifflet", 1), ("son:puce", 2)];
 
 pub fn parse(id: &str) -> Option<Item> {
     let mut p = id.split(':');
@@ -219,7 +230,34 @@ pub fn parse(id: &str) -> Option<Item> {
         "cadre" => Frame::from_id(id).map(Item::Frame),
         "chrono" => ["sablier", "fantome", "comete", "dore"].iter().position(|&c| c == a).map(|k| Item::Chrono(k as u8)),
         "insigne" => a.parse().ok().filter(|&k: &usize| k < 12).map(Item::Badge),
+        "son" => SOUNDS.iter().find(|(s, _)| *s == id).map(|&(_, w)| Item::Sound(w)),
+        "mus" => {
+            let n = match b {
+                "1" | "2" | "3" => b.parse().ok()?,
+                _ => return None,
+            };
+            Some(Item::Music(uni(a)?, n))
+        }
         _ => None,
+    }
+}
+
+/// L'ordre des cérémonies (verdict des musiques §5) : un secret, puis univers, musique, personnage, saison,
+/// son, effet, cadre, insigne.
+fn rank(id: &str) -> u8 {
+    if id.starts_with("secret:") {
+        return 0;
+    }
+    match parse(id) {
+        Some(Item::Uni(_)) => 1,
+        Some(Item::Music(..)) => 2,
+        Some(Item::Piece(..)) => 3,
+        Some(Item::Season(..)) => 4,
+        Some(Item::Sound(_)) => 5,
+        Some(Item::Fx(_) | Item::Sparkles | Item::Chrono(_)) => 6,
+        Some(Item::Frame(_)) => 7,
+        Some(Item::Badge(_)) => 8,
+        None => 9,
     }
 }
 
@@ -233,12 +271,25 @@ fn category(id: &str) -> Option<String> {
         Item::Frame(_) => "cadre".into(),
         Item::Chrono(0) | Item::Chrono(3) => "cadran".into(),
         Item::Chrono(2) => "comete".into(),
+        Item::Sound(_) => "son".into(),
         _ => return None,
     })
 }
 
 pub fn equipped(ctx: &Ctx, id: &str) -> bool {
-    ctx.save.equipped.iter().any(|e| e == id)
+    match parse(id) {
+        // Les musiques ne s'équipent pas : un seul interrupteur, « Ambiance ».
+        Some(Item::Music(..)) => ctx.save.ambient_level > 0,
+        _ => ctx.save.equipped.iter().any(|e| e == id),
+    }
+}
+
+/// Le son de pose équipé (son onde), s'il y en a un.
+pub fn pose_sound(ctx: &Ctx) -> Option<u8> {
+    ctx.save.equipped.iter().find_map(|e| match parse(e) {
+        Some(Item::Sound(w)) => Some(w),
+        _ => None,
+    })
 }
 
 /// Équipe un objet (ou change d'univers) ; le toucher à nouveau le retire, sauf un univers.
@@ -249,6 +300,12 @@ pub fn equip(ctx: &mut Ctx, id: &str) {
     if let Some(Item::Uni(k)) = parse(id) {
         ctx.universe = k;
         ctx.save.universe = UNIVERSES[k].id.to_string();
+        ctx.save.store();
+        return;
+    }
+    // Une musique : l'interrupteur « Ambiance » (allumé à mi-volume, ou éteint).
+    if let Some(Item::Music(..)) = parse(id) {
+        ctx.save.ambient_level = if ctx.save.ambient_level > 0 { 0 } else { 2 };
         ctx.save.store();
         return;
     }
@@ -338,6 +395,50 @@ pub fn draw_item(id: &str, c: Vec2, size: f32, t: f32, lit: f32) {
             }
         }
         Item::Badge(k) => draw_badge(Badge::ALL[k], c, size * 0.42, 3),
+        Item::Sound(w) => {
+            // Un haut-parleur et son onde (sinus, triangle ou carré arrondi).
+            let s = size * 0.5;
+            let col = INK;
+            draw_rectangle(c.x - s * 0.8, c.y - s * 0.22, s * 0.3, s * 0.44, col);
+            draw_triangle(c + vec2(-s * 0.52, -s * 0.22), c + vec2(-s * 0.15, -s * 0.55), c + vec2(-s * 0.15, s * 0.55), col);
+            draw_triangle(c + vec2(-s * 0.52, -s * 0.22), c + vec2(-s * 0.52, s * 0.22), c + vec2(-s * 0.15, s * 0.55), col);
+            let mut prev = None;
+            for i in 0..=24 {
+                let x = i as f32 / 24.0;
+                let ph = x * 2.0;
+                let y = match w {
+                    0 => (ph * std::f32::consts::TAU).sin(),
+                    1 => 4.0 * (ph - 0.25 - (ph - 0.25).floor() - 0.5).abs() - 1.0,
+                    _ => ((ph * std::f32::consts::TAU).sin() * 3.0).tanh(),
+                };
+                let p = vec2(c.x + s * (0.05 + 0.8 * x), c.y - y * s * 0.3);
+                if let Some(q) = prev {
+                    let q: Vec2 = q;
+                    draw_line(q.x, q.y, p.x, p.y, (size * 0.05).max(2.0), rgb(214, 160, 30));
+                }
+                prev = Some(p);
+            }
+        }
+        Item::Music(k, n) => {
+            // Une croche aux couleurs de l'univers, et ses voix en points (●○○).
+            let u = UNIVERSES[k];
+            let s = size * 0.5;
+            let col = u.accent;
+            draw_circle(c.x - s * 0.3, c.y + s * 0.28, s * 0.2, col);
+            draw_circle(c.x + s * 0.32, c.y + s * 0.14, s * 0.2, col);
+            let th = (size * 0.06).max(2.0);
+            draw_line(c.x - s * 0.12, c.y + s * 0.28, c.x - s * 0.12, c.y - s * 0.5, th, col);
+            draw_line(c.x + s * 0.5, c.y + s * 0.14, c.x + s * 0.5, c.y - s * 0.64, th, col);
+            draw_line(c.x - s * 0.12, c.y - s * 0.5, c.x + s * 0.5, c.y - s * 0.64, th * 1.8, col);
+            for d in 0..3u8 {
+                let p = vec2(c.x + (d as f32 - 1.0) * s * 0.3, c.y + s * 0.72);
+                if d < n {
+                    draw_circle(p.x, p.y, s * 0.08, INK);
+                } else {
+                    draw_circle_lines(p.x, p.y, s * 0.08, 1.5, INK);
+                }
+            }
+        }
     }
     if lit < 1.0 {
         // La silhouette dans l'ombre : on assombrit la vignette.
@@ -453,6 +554,8 @@ pub fn draw_ceremony(ctx: &Ctx, u: &Universe, id: &str, age: f32, view: Rect) {
             Some(Item::Frame(_)) => tr(ctx.lang, T::NewFrame).to_string(),
             Some(Item::Chrono(_)) => tr(ctx.lang, T::NewChronoReward).to_string(),
             Some(Item::Badge(_)) => tr(ctx.lang, T::NewBadge).to_string(),
+            Some(Item::Sound(_)) => tr(ctx.lang, T::NewSound).to_string(),
+            Some(Item::Music(k, _)) => format!("{} · {}", tr(ctx.lang, T::NewMusic), uni(k)),
             None => String::new(),
         };
         let a = ((lit - 0.3) / 0.4).clamp(0.0, 1.0);
@@ -474,6 +577,43 @@ pub fn draw_ceremony(ctx: &Ctx, u: &Universe, id: &str, age: f32, view: Rect) {
             rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
             icon_check(a.center(), 22.0, u.on_accent);
         }
+    }
+}
+
+/// L'étagère des cadeaux (trois déblocages ou plus à la fois, après une mise à jour par exemple) : jusqu'à
+/// huit vignettes qui s'allument l'une après l'autre, sans un mot, puis « ✓ » (verdict des musiques §5).
+pub fn draw_shelf(ctx: &Ctx, u: &Universe, ids: &[String], age: f32, view: Rect) {
+    let k = (age / 0.25).min(1.0);
+    draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.05, 0.06, 0.1, 0.5 * k));
+    let card = ceremony_card();
+    rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.25 * k));
+    rrect(card.x, card.y, card.w, card.h, 36.0, alpha(u.panel, k));
+    let cols = 4;
+    let cell = (card.w - 60.0) / cols as f32;
+    let rows = ids.len().div_ceil(cols);
+    for r in 0..rows {
+        let shelf = card.y + 150.0 + r as f32 * 140.0;
+        draw_rectangle(card.x + 30.0, shelf + 52.0, card.w - 60.0, 10.0, alpha(shade(u.panel, 0.7), k));
+    }
+    for (j, id) in ids.iter().enumerate() {
+        let lit = if ctx.save.reduce_motion { ((age - 0.3) / 0.3).clamp(0.0, 1.0) } else { ((age - 0.3 - j as f32 * 0.12) / 0.4).clamp(0.0, 1.0) };
+        let row = j / cols;
+        let n_row = (ids.len() - row * cols).min(cols);
+        let x0 = V_W * 0.5 - n_row as f32 * cell * 0.5;
+        let c = vec2(x0 + ((j % cols) as f32 + 0.5) * cell, card.y + 150.0 + row as f32 * 140.0);
+        if lit > 0.0 {
+            draw_circle(c.x, c.y, 54.0 * lit, Color::new(1.0, 0.95, 0.7, 0.22 * lit));
+        }
+        draw_item(id, c, 92.0, age, lit);
+    }
+    if age > 0.9 {
+        icon_star(vec2(card.x + 50.0, card.y + 60.0), 14.0, rgb(255, 196, 40));
+        icon_star(vec2(card.right() - 56.0, card.y + 76.0), 10.0, rgb(255, 196, 40));
+    }
+    if age > 1.5 {
+        let (a, _) = ceremony_rects();
+        rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
+        icon_check(a.center(), 22.0, u.on_accent);
     }
 }
 
@@ -600,8 +740,14 @@ fn draw_condition(ctx: &Ctx, id: &str, c: Vec2, ink: Color) {
         return;
     }
     // La patine.
-    if let Some(Item::Piece(u, v @ 1..=3)) | Some(Item::Season(u, v @ 1..=2)) = parse(id) {
-        let kind = if id.starts_with("piece") { format!("piece:{v}") } else { format!("saison:{v}") };
+    if let Some(Item::Piece(u, v @ 1..=3)) | Some(Item::Season(u, v @ 1..=2)) | Some(Item::Music(u, v)) = parse(id) {
+        let kind = if id.starts_with("piece") {
+            format!("piece:{v}")
+        } else if id.starts_with("mus") {
+            format!("mus:{v}")
+        } else {
+            format!("saison:{v}")
+        };
         if let Some(&(need, _)) = progress::PATINA.iter().find(|(_, k)| *k == kind) {
             let won = ctx.save.patina.get(u).copied().unwrap_or(0);
             univers::draw_piece(&UNIVERSES[u], vec2(c.x - 26.0, c.y), 30.0, 1.0, 0.0);
@@ -632,6 +778,7 @@ fn universe_items(k: usize) -> Vec<String> {
         _ => v.push("piece:jardin:lanterne".into()),
     }
     v.extend((1..=2).map(|n| format!("saison:{id}:{n}")));
+    v.push(format!("mus:{id}:1"));
     v
 }
 
@@ -1208,6 +1355,7 @@ fn tab_effects(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe) {
     ids.push("fx:etincelles");
     ids.extend(Frame::ALL.iter().skip(1).map(|f| f.id()));
     ids.extend(["chrono:sablier", "chrono:fantome", "chrono:comete", "chrono:dore"]);
+    ids.extend(SOUNDS.iter().map(|(s, _)| *s));
     let cols = 4;
     let cell = 150.0;
     let x0 = V_W * 0.5 - cols as f32 * cell * 0.5;
@@ -1415,6 +1563,24 @@ mod tests {
         assert_eq!(parse("fx:kintsugi"), Some(Item::Fx(Victory::Kintsugi)));
         assert_eq!(parse("fx:etincelles"), Some(Item::Sparkles));
         assert_eq!(parse("cadre:laiton"), Some(Item::Frame(Frame::Brass)));
+        assert_eq!(parse("son:flute"), Some(Item::Sound(0)));
+        assert_eq!(parse("son:puce"), Some(Item::Sound(2)));
+        assert_eq!(parse("mus:jardin:1"), Some(Item::Music(3, 1)));
+        assert_eq!(parse("mus:boite"), None);
+        assert_eq!(parse("son:inconnu"), None);
+        // L'ordre des cérémonies : univers, musique, personnage, saison, son, effet, cadre, insigne.
+        let mut ids = vec!["insigne:0", "cadre:bois", "son:flute", "fx:feu", "saison:pre:1", "mus:pre:1", "piece:pre:1", "uni:flotte"];
+        ids.sort_by_key(|id| rank(id));
+        assert_eq!(ids, vec!["uni:flotte", "mus:pre:1", "piece:pre:1", "saison:pre:1", "son:flute", "fx:feu", "cadre:bois", "insigne:0"]);
+        // Chaque son et chaque musique du Sentier et de la patine se lit.
+        for (_, id) in progress::SENTIER {
+            assert!(parse(id).is_some(), "{id}");
+        }
+        for u in progress::UNIVERSES {
+            for id in progress::patina_earned(u, 1000) {
+                assert!(parse(&id).is_some(), "{id}");
+            }
+        }
         assert_eq!(parse("chrono:fantome"), Some(Item::Chrono(1)));
         assert_eq!(parse("insigne:11"), Some(Item::Badge(11)));
         assert_eq!(parse("cle:lanternes"), None);

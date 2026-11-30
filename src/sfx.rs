@@ -49,6 +49,8 @@ pub struct Audio {
     scales: Vec<Vec<Sound>>,
     /// Tics du glissé, de plus en plus aigus (7 crans).
     ticks: Vec<Sound>,
+    /// Le son de pose équipé (v1.3) : (onde, univers, ses 15 notes), synthétisé à la demande.
+    pub alt: Option<(u8, usize, Vec<Sound>)>,
     pub enabled: bool,
     /// Les volumes séparés (verdict §9.6), de 0 à 1 : les effets (et les tics), la mélodie (les notes).
     pub fx: f32,
@@ -57,7 +59,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn silent() -> Audio {
-        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), enabled: false, fx: 1.0, melody: 1.0 }
+        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, enabled: false, fx: 1.0, melody: 1.0 }
     }
 
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
@@ -84,16 +86,7 @@ impl Audio {
         }
         let mut scales = Vec::new();
         for t in &timbres {
-            let mut v = Vec::new();
-            // Gamme pentatonique majeure : toutes les notes vont bien ensemble.
-            let steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
-            for &st in &steps {
-                let f = t.base * 2f32.powf(st as f32 / 12.0);
-                if let Ok(s) = load_sound_from_bytes(&wav(&synth_note(*t, f))).await {
-                    v.push(s);
-                }
-            }
-            scales.push(v);
+            scales.push(scale(*t).await);
         }
         let mut ticks = Vec::new();
         for k in 0..7 {
@@ -101,7 +94,7 @@ impl Audio {
                 ticks.push(snd);
             }
         }
-        Audio { sounds, scales, ticks, enabled: true, fx: 1.0, melody: 1.0 }
+        Audio { sounds, scales, ticks, alt: None, enabled: true, fx: 1.0, melody: 1.0 }
     }
 
     /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
@@ -141,12 +134,28 @@ impl Audio {
         if !self.enabled || self.melody <= 0.0 {
             return;
         }
-        if let Some(scale) = self.scales.get(u).or(self.scales.first()) {
+        // Le son de pose équipé, s'il est prêt pour cet univers (sinon le timbre de l'univers).
+        let alt = self.alt.as_ref().filter(|(_, au, s)| *au == u && !s.is_empty()).map(|(_, _, s)| s);
+        if let Some(scale) = alt.or(self.scales.get(u)).or(self.scales.first()) {
             if !scale.is_empty() {
                 play_sound(&scale[degree.min(scale.len() - 1)], PlaySoundParams { looped: false, volume: 0.7 * self.melody });
             }
         }
     }
+}
+
+/// Les 15 notes des poses dans le timbre `t` : la gamme pentatonique majeure sur trois octaves (toutes les
+/// notes vont bien ensemble). Pour l'univers, ou pour un son de pose équipé (son onde, la note de l'univers).
+pub async fn scale(t: Timbre) -> Vec<Sound> {
+    let steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
+    let mut v = Vec::new();
+    for &st in &steps {
+        let f = t.base * 2f32.powf(st as f32 / 12.0);
+        if let Ok(s) = load_sound_from_bytes(&wav(&synth_note(t, f))).await {
+            v.push(s);
+        }
+    }
+    v
 }
 
 // ---------------------------------------------------------------------------------------------------

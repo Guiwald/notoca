@@ -244,6 +244,8 @@ async fn main() {
     // Les sons se chargent en tâche de fond : dans un navigateur, l'audio attend le premier geste.
     let loader = start_coroutine(Audio::load(timbres));
     let mut audio_ready = false;
+    // Le son de pose équipé : la gamme se synthétise en tâche de fond, pour (onde, univers).
+    let mut scale_job: Option<((u8, usize), macroquad::experimental::coroutines::Coroutine<Vec<macroquad::audio::Sound>>)> = None;
     rand::srand((get_time() * 1000.0) as u64);
     // v0.1 : seul le Pré est ouvert.
     let universe = 0;
@@ -280,6 +282,29 @@ async fn main() {
                 ctx.audio = a;
             }
             audio_ready = true;
+        }
+        if audio_ready {
+            let want = collection::pose_sound(&ctx).map(|w| (w, ctx.universe));
+            let have = ctx.audio.alt.as_ref().map(|(w, u, _)| (*w, *u));
+            match want {
+                None => ctx.audio.alt = None,
+                Some(key) if have != Some(key) => {
+                    if scale_job.as_ref().map(|(k, _)| *k) != Some(key) {
+                        let base = univers::UNIVERSES[key.1].timbre;
+                        let t = sfx::Timbre { wave: key.0, ..base };
+                        scale_job = Some((key, start_coroutine(sfx::scale(t))));
+                    }
+                    if let Some((k, job)) = &scale_job {
+                        if job.is_done() {
+                            if let Some(v) = job.retrieve() {
+                                ctx.audio.alt = Some((k.0, k.1, v));
+                            }
+                            scale_job = None;
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         let (cam, view) = make_camera();
         set_camera(&cam);
@@ -1220,6 +1245,10 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         if s.sound {
             v.push((T::VolEffects, None, false, 10));
             v.push((T::VolMelody, None, false, 11));
+            // L'ambiance, une fois une musique gagnée : éteinte par défaut, un seul interrupteur.
+            if s.owned.iter().any(|o| o.starts_with("mus:")) {
+                v.push((T::VolAmbient, None, false, 13));
+            }
         }
         v.extend([
             (T::AutoCross, Some(T::AutoCrossDesc), s.auto_cross, 1),
@@ -1244,6 +1273,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             let down = if id == 10 { ctx.save.fx_down } else { ctx.save.melody_down };
             let level = 3 - down.min(3);
             volume_row(ctx, inp, u, y, tr(ctx.lang, label), level)
+        } else if id == 13 {
+            volume_row(ctx, inp, u, y, tr(ctx.lang, label), ctx.save.ambient_level.min(3))
         } else if id == 3 {
             let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
             choice_row(ctx, inp, u, y, tr(ctx.lang, label), tr(ctx.lang, T::PatternsDesc), level)
@@ -1267,6 +1298,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
                 }
                 12 => s.calendar_off = !s.calendar_off,
+                13 => s.ambient_level = (s.ambient_level + 1) % 4,
                 11 => {
                     s.melody_down = (s.melody_down + 1) % 4;
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);

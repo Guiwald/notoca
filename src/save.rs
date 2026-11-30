@@ -238,6 +238,8 @@ pub struct SaveData {
     /// Le mode ombre : combien de fois chaque façon de jouer secrète, encore fermée, s'est vue, par taille
     /// (`regions::secrets::ombre_slot`). Rien ne s'affiche : on le lit dans le code de secours.
     pub ombre: Vec<u32>,
+    /// La musique d'ambiance (une fois gagnée) : 0 éteinte (par défaut), 1 à 3 son volume.
+    pub ambient_level: u8,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
     pub speed: bool,
@@ -425,6 +427,7 @@ impl Default for SaveData {
             crema_year: 0,
             secrets: Vec::new(),
             ombre: Vec::new(),
+            ambient_level: 0,
             speed: false,
             reduce_motion: false,
             motion_asked: false,

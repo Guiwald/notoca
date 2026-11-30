@@ -40,14 +40,18 @@ pub struct Stats {
 }
 
 /// Les bornes du Sentier (verdict §4.3) : étoiles, déblocage.
-pub const SENTIER: [(u32, &str); 12] = [
+pub const SENTIER: [(u32, &str); 15] = [
     (20, "uni:flotte"),
+    // v1.3 : les sons de pose (verdict des musiques §4.2), entre les bornes existantes.
+    (30, "son:flute"),
     (40, "fx:kintsugi"),
     (60, "uni:jardin"),
     (90, "cadre:bois"),
+    (105, "son:sifflet"),
     (120, "fx:feu"),
     (150, "fx:constellation"),
     (200, "fx:etincelles"),
+    (235, "son:puce"),
     (270, "cadre:ardoise"),
     (340, "cadre:laiton"),
     (420, "fx:pluie"),
@@ -64,7 +68,8 @@ pub fn next_milestone(stars: u32) -> Option<(u32, &'static str)> {
 pub const UNIVERSES: [&str; 4] = ["pre", "geo", "flotte", "jardin"];
 
 /// Les seuils de la patine (verdict §4.4) : grilles gagnées dans l'univers → déblocage.
-pub const PATINA: [(u32, &str); 5] = [(5, "piece:1"), (15, "saison:1"), (30, "piece:2"), (50, "saison:2"), (80, "piece:3")];
+/// v1.3 : la musique d'ambiance de l'univers à 10 grilles (verdict des musiques §4.3).
+pub const PATINA: [(u32, &str); 6] = [(5, "piece:1"), (10, "mus:1"), (15, "saison:1"), (30, "piece:2"), (50, "saison:2"), (80, "piece:3")];
 
 /// Le déblocage de patine `kind` (`piece:1`, `saison:2`…) pour l'univers `uni`.
 pub fn patina_id(uni: &str, kind: &str) -> String {
@@ -241,7 +246,8 @@ mod tests {
     #[test]
     fn sentier() {
         assert_eq!(next_milestone(0), Some((20, "uni:flotte")));
-        assert_eq!(next_milestone(20), Some((40, "fx:kintsugi")));
+        assert_eq!(next_milestone(20), Some((30, "son:flute")));
+        assert_eq!(next_milestone(30), Some((40, "fx:kintsugi")));
         assert_eq!(next_milestone(600), None);
         assert!(SENTIER.windows(2).all(|w| w[0].0 < w[1].0));
     }
@@ -268,7 +274,8 @@ mod tests {
             assert!(e.contains(&id.to_string()), "{id}");
         }
         assert!(!e.contains(&"chrono:comete".to_string()));
-        assert_eq!(patina_earned("flotte", 16), vec!["piece:flotte:1", "saison:flotte:1"]);
+        assert_eq!(patina_earned("flotte", 16), vec!["piece:flotte:1", "mus:flotte:1", "saison:flotte:1"]);
+        assert_eq!(patina_earned("pre", 9), vec!["piece:pre:1"]);
         assert_eq!(patina_id("pre", "saison:2"), "saison:pre:2");
     }
 
