@@ -5,6 +5,7 @@ mod chrono_screen;
 mod collection;
 mod daily_screen;
 mod effects;
+mod fetes;
 mod gfx;
 mod i18n;
 mod lucifer;
@@ -429,6 +430,56 @@ fn back_button(ctx: &Ctx, inp: &Input, u: &univers::Universe) -> bool {
     hit
 }
 
+/// Le Calendrier vivant maintenant : le jour et la seconde locaux, et les événements du jour (aucun s'il est
+/// coupé dans les réglages).
+pub fn live_now(ctx: &Ctx) -> (u32, u32, Vec<regions::calendrier::Evenement>) {
+    let now = platform::now();
+    let off = platform::tz_offset_min();
+    let day = regions::daily::day_of(now, off);
+    let sec = regions::calendrier::seconde_locale(now, off);
+    let ev = if ctx.save.calendar_off { Vec::new() } else { regions::calendrier::evenements_seconde(day, sec) };
+    (day, sec, ev)
+}
+
+thread_local! {
+    /// Le dernier grain des douze raisins qui a sonné (un coup de cloche par grain).
+    static GRAPE_RUNG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Les décors du jour sur l'accueil : la neige de Nadal, la Befana qui passe, les douze raisins de minuit.
+fn home_fetes(ctx: &Ctx, view: Rect, t: f32) {
+    use regions::calendrier::{self as cal, Evenement as E};
+    let (day, sec, ev) = live_now(ctx);
+    let calm = ctx.save.reduce_motion;
+    if ev.contains(&E::Nadal) {
+        fetes::draw_snow(view, t, calm);
+    }
+    if ev.contains(&E::FeveEtBefana) && !calm {
+        // La Befana traverse le ciel toutes les 18 s, en 4 s.
+        let k = t.rem_euclid(18.0) / 4.0;
+        if k < 1.0 {
+            fetes::draw_broom(view, k);
+        }
+    }
+    if ctx.save.calendar_off {
+        return;
+    }
+    // Les douze raisins : de 23:59:48 à minuit, un grain par coup de cloche ; puis la gerbe quelques secondes.
+    let (_, m, d) = regions::daily::ymd(day);
+    let grain = cal::grain_douze_raisins(day, sec);
+    if let Some(g) = grain {
+        fetes::draw_grapes(view, g, (sec - cal::DOUZE_RAISINS_DEBUT_SEC) as f32 + t.fract());
+        GRAPE_RUNG.with(|r| {
+            if r.get() != g {
+                r.set(g);
+                ctx.audio.play(Sfx::Star);
+            }
+        });
+    } else if (m, d) == (1, 1) && sec < 8 {
+        fetes::draw_grapes(view, 12, sec as f32 + t.fract());
+    }
+}
+
 /// Le logo dont les lettres refusent de se toucher (le nom est la règle) : on peut en saisir une et la
 /// pousser, les autres s'écartent ; au lâcher, tout revient. Et, un lancement sur mille, « NOTACO » : deux
 /// lettres interverties qui se remettent en place.
@@ -536,6 +587,7 @@ fn fix_skill(ctx: &mut Ctx) {
 fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     fix_skill(ctx);
     univers::draw_background(u, view, t);
+    home_fetes(ctx, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
     title_logo(ctx, inp, u, 400.0, t);

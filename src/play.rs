@@ -139,6 +139,35 @@ struct Refusal {
     zone: regions::puzzle::Bits,
 }
 
+/// Les décors du Calendrier vivant pour une partie (décor seulement, jamais une règle).
+#[derive(Clone, Copy, Default)]
+struct Fete {
+    /// Nadal : neige, houx au cadre, grelots à la victoire.
+    nadal: bool,
+    /// Inocentada : un bonhomme de papier dans le dos d'une pièce, à la victoire.
+    inocentada: bool,
+    /// Fève et Befana : une pièce couronnée à la victoire.
+    feve: bool,
+    /// Le jour (pour tirer la pièce couronnée ou décorée).
+    day: u32,
+}
+
+impl Fete {
+    fn of(ctx: &Ctx, kind: &PlayKind) -> Fete {
+        if matches!(kind, PlayKind::Tutorial(_)) {
+            return Fete::default();
+        }
+        use regions::calendrier::Evenement as E;
+        let (day, _, ev) = crate::live_now(ctx);
+        Fete { nadal: ev.contains(&E::Nadal), inocentada: ev.contains(&E::Inocentada), feve: ev.contains(&E::FeveEtBefana), day }
+    }
+
+    /// Un événement se joue à la victoire (au lieu de l'animation de l'univers).
+    fn at_victory(&self) -> bool {
+        self.nadal || self.inocentada || self.feve
+    }
+}
+
 /// La cérémonie d'un déblocage sur l'écran de fin : elle s'ouvre quand la carte de fin devient active, au
 /// plus tôt à `at` ; `skip` avance son horloge (un toucher l'écourte) ; `sounded` : le son est parti.
 #[derive(Clone)]
@@ -229,6 +258,10 @@ pub struct Play {
     trail: Vec<(Vec2, f32)>,
     /// Un déblocage à présenter sur l'écran de fin, et l'instant où sa cérémonie commence.
     ceremony: Option<Ceremony>,
+    /// Le Calendrier vivant de cette partie : les décors du jour (lus à l'ouverture), et le moment rare tiré
+    /// à la victoire.
+    fete: Fete,
+    rare: Option<crate::fetes::Rare>,
     /// Étoiles de la carte de fin déjà sonnées (chacune sonne quand elle apparaît).
     stars_rung: u8,
     /// Réglages : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par ligne ».
@@ -354,6 +387,8 @@ impl Play {
             trail: Vec::new(),
             ceremony: None,
             stars_rung: 0,
+            fete: Fete::of(ctx, &kind),
+            rare: None,
             speed: ctx.save.speed,
             calm: ctx.save.reduce_motion,
             quick_replay: ctx.save.quick_replay && !tutorial && !chrono,
@@ -688,9 +723,29 @@ impl Play {
                 self.ceremony = crate::collection::next_ceremony(ctx).map(|id| Ceremony { id, at, skip: 0.0, sounded: false });
             }
             ctx.save.store();
+            // Un moment rare, environ une victoire sur 40 (hors tutoriel, Chrono et Lucifer ; jamais un jour de
+            // fête). Au défi du jour, la graine est le numéro du défi : toute la famille voit le même.
+            let rare_ok = !ctx.save.calendar_off && !self.lucifer && !self.fete.at_victory() && !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..));
+            if rare_ok {
+                let roll = match self.kind {
+                    PlayKind::Daily(day) => (regions::daily::number(day) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32,
+                    _ => rand::gen_range(0u64, 1 << 32),
+                };
+                if roll % 40 == 0 {
+                    use crate::fetes::Rare;
+                    self.rare = Some(match self.uni {
+                        0 if roll % 80 == 0 => Rare::Swallow,
+                        0 => Rare::BabyHedgehog,
+                        1 => Rare::Comet,
+                        2 => Rare::Fish,
+                        _ => Rare::MapleLeaf,
+                    });
+                }
+            }
             let u = &univers::UNIVERSES[self.uni];
             let own_effect = self.victory != crate::effects::Victory::Default && !self.lucifer;
-            if own_effect || self.calm {
+            // L'événement du jour ou le moment rare remplace les feuilles et les confettis.
+            if own_effect || self.calm || self.fete.at_victory() || self.rare.is_some() {
                 // L'effet de victoire équipé remplace les feuilles et les confettis.
             } else if u.piece == univers::Piece::Hedgehog {
                 // Douze feuilles qui tourbillonnent au-dessus du plateau.
@@ -982,7 +1037,9 @@ impl Play {
         if self.speed {
             return 0.05 + self.extra_delay(won);
         }
-        self.extra_delay(won)
+        // Un événement du jour ou un moment rare : la carte attend qu'il ait été vu.
+        let fete = if won && !self.lucifer && (self.fete.at_victory() || self.rare.is_some()) && !self.calm { 0.6 } else { 0.0 };
+        fete + self.extra_delay(won)
             + match (won, self.lucifer) {
                 (true, true) => 2.8,
                 (true, false) => 1.0,
@@ -1009,6 +1066,36 @@ impl Play {
             }
         }
         (self.board.stars, self.board.crosses)
+    }
+
+    /// À la victoire, l'événement du jour (ou un moment rare) pendant ses 1,5 s, avant la carte de fin.
+    fn draw_fete_victory(&self, view: Rect) {
+        let Some(o) = self.outcome.as_ref().filter(|o| o.won) else { return };
+        if self.speed {
+            return;
+        }
+        let age = self.t - o.t;
+        let stars: Vec<usize> = cells(self.board.stars).collect();
+        if stars.is_empty() {
+            return;
+        }
+        let s = board_rect().w / self.board.n() as f32;
+        let pick = stars[self.fete.day as usize % stars.len()];
+        let c = self.cell_center(pick);
+        if self.fete.feve {
+            crate::fetes::draw_crown(c - vec2(0.0, s * 0.44), s * 0.62);
+        }
+        if self.fete.inocentada {
+            crate::fetes::draw_paper_figure(c + vec2(s * 0.1, s * 0.05), s * 0.7, if self.calm { 0.0 } else { age }, crate::fetes::Paper::Man);
+        }
+        if self.fete.nadal && !self.calm {
+            crate::fetes::draw_bells(vec2(V_W * 0.5, 130.0), 120.0, age);
+        }
+        if let Some(kind) = self.rare {
+            if !self.calm {
+                crate::fetes::draw_rare_moment(kind, view, age);
+            }
+        }
     }
 
     /// L'heure où la première étoile de la carte de fin apparaît (après le rejeu accéléré).
@@ -1111,6 +1198,9 @@ impl Play {
     pub fn draw(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         let u = &self.look;
         univers::draw_background(u, view, self.t);
+        if self.fete.nadal && !self.lucifer {
+            crate::fetes::draw_snow(view, self.t, self.calm);
+        }
         if self.lucifer {
             self.draw_night(view);
             let night = self.night_look();
@@ -1119,6 +1209,10 @@ impl Play {
             self.draw_header(ctx, u, inp);
         }
         self.draw_board(ctx, u);
+        if self.fete.nadal && !self.lucifer {
+            crate::fetes::draw_holly(board_rect(), if self.calm { 0.0 } else { self.t });
+        }
+        self.draw_fete_victory(view);
         if self.lucifer {
             self.draw_flames_halo(view);
         }
@@ -1539,6 +1633,13 @@ impl Play {
             }
             if k == 0.0 {
                 let c = r.center();
+                // Les numéros ronds du défi (#100, #365…) sont brodés sur le rideau.
+                if let PlayKind::Daily(day) = self.kind {
+                    let n = regions::daily::number(day);
+                    if !ctx.save.calendar_off && regions::calendrier::NUMEROS_BRODES.contains(&n) {
+                        crate::fetes::draw_embroidered_number(&ctx.fonts.main, vec2(c.x, c.y - 165.0), n, 54.0, rgb(248, 220, 126));
+                    }
+                }
                 draw_circle(c.x, c.y, 70.0, alpha(WHITE, 0.25 + 0.1 * (self.t * 3.0).sin()));
                 icon_play(c, 34.0, WHITE);
                 text_wrap_c(&ctx.fonts.main, tr(ctx.lang, T::CurtainHint), c.x, c.y + 110.0, 30.0, r.w - 80.0, WHITE);
