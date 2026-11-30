@@ -233,26 +233,16 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (29/11/2026, 23 h 45)
+## Où reprendre (30/11/2026, 9 h 45)
 
-- **v1.0.0 prête, commitée en local, pas poussée** (pousser `main` publie le web) : tutoriel refait, croix
-  automatiques à part, corrections de la relecture finale, version 1.0.0 dans `Cargo.toml`. Testé sur
-  l'émulateur (les 9 écrans du tutoriel en anglais, l'écran 2 en français, une victoire 🪄, la liste des
-  niveaux). Reste : la relecture du diff (lancée) et ses corrections, puis push, test de l'APK du CI par-dessus
-  la v0.4.0, tag `v1.0.0`, vérification de la Release (aapt2, apksigner) et du web, compte rendu, état.
-- **Rogue-like** : les deux propositions sont dans `docs/idees/roguelike/` (A et B, à l'aveugle) ; le juge
-  écrit `docs/idees/roguelike/verdict.md` (lancé, à relire puis commiter).
-
-- **v0.4.0 publiée et vérifiée** (tag `v0.4.0`, commit `eee75be`) : APK de la Release (versionName 0.4.0,
-  versionCode 15, signature `88:59:…:E3:01`), installée par-dessus la v0.3.0 sur l'émulateur avec la
-  progression gardée ; web à jour (service worker `0.4.0-…`) ; compte rendu envoyé.
-- **Recherche rogue-like** (demande de Guillaume du 29/11/2026, pour une version future) : brief dans
-  `docs/idees/roguelike/brief.md` ; deux chercheurs (Gemini par `agy-perso`, un agent Claude), puis un juge à
-  l'aveugle qui tranche en un plan (`docs/idees/roguelike/verdict.md`).
-- **v1.0** : repasser la liste « zéro fuite », une relecture finale de tout le diff depuis la v0.1.1, le tag
-  `v1.0.0`, la Release, le web, l'état de la session.
-- **Œufs de Pâques** (demande de Guillaume du 29/11/2026) : la recherche est faite, les propositions sont dans
-  `docs/idees/oeufs_de_paques.md`. Lot 1, une v1.1 « Calendrier vivant » à sortir avant le 20/12/2026 (le
-  24/12 est le défi #25) : `calendrier.rs`, le réglage, les moments rares, le logo qui ne se touche pas, Nadal,
-  Inocentada, les douze raisins, la fève et la Befana, les numéros brodés. Cinq questions attendent Guillaume
-  (§5 du document), dont les dates personnelles : aucune dans le code public.
+- **v1.0.0 publiée et vérifiée** (tag `v1.0.0`) : APK de la Release (versionName 1.0.0, versionCode 18,
+  signature `88:59:…:E3:01`), installée par-dessus la v0.4.0 sur l'émulateur avec la progression gardée ; web
+  à jour (service worker `1.0.0-…`). La mission de la v1 est finie.
+- **v1.1 « Calendrier vivant »** (avant le 20/12/2026 : le 24/12 est le défi #25) : le socle
+  `src/calendrier.rs` a été écrit par Gemini dans sa copie (`~/.agy-perso/espace/notoca-calendrier/`), compilé
+  et testé ici dans une copie à part (8 tests) ; ses pleines lunes 2027, Pâques et saisons 2027-2028 concordent
+  avec la recherche. Reste : l'intégrer, puis le lot 1 (`docs/idees/oeufs_de_paques.md` §4), et les réponses de
+  Guillaume au §5.
+- **Rogue-like** : verdict dans `docs/idees/roguelike/verdict.md` (« La Traversée ») ; étape 0, l'essai au
+  générateur : Gemini écrit `examples/traversee_trial.rs` dans sa copie (`notoca-traversee`) ; à compiler et
+  lancer ici (son bac à sable ne lance pas cargo).
