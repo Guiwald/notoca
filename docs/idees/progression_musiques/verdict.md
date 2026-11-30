@@ -450,3 +450,20 @@ le 198e jour dans le mien.
 4. **La version du soir** : à l'heure (de 21 h à 7 h), ou au choix dans le tiroir ?
 5. **La saison 4 à 750 grilles** : quatre palettes de plus pour couper le dernier désert, ou laisser les
    fêtes et les moments rares le remplir ?
+
+---
+
+## 10. Réponses du propriétaire (30/11/2026)
+
+- **L'écoute (étape 0)** : il aime l'ambiance du Pré. Les deux variantes lui semblent les mêmes : même graine,
+  même ocarina, mêmes oiseaux, mêmes poses simulées ; seuls le bourdon (grave et discret) et la forme des
+  phrases changent. Retenue : **« vagues »**, aucun son bouclé (rien ne continue dans un onglet caché).
+- **Où** : seulement en partie (jamais au Chrono ni en Lucifer). **Ajout** : chaque ambiance doit
+  correspondre à son univers. Celle du Pré va avec les hérissons ; pour Flotte (les fusées), quelque chose de
+  plus science-fiction.
+- **Un seul interrupteur** « Ambiance » : il joue l'ambiance de l'univers où l'on joue, si on l'a gagnée.
+- **La version du soir** : à l'heure, **de 21 h à 9 h**. **Ajout** : avec un thème sombre, « la nuit dans
+  le pré » (une palette de nuit pour l'univers, avec la version du soir).
+- **Les sons de pose** sur le Sentier : oui, un son équipé vaut pour tous les univers.
+- **La saison 4** : pas encore répondu (étape 7, rien ne presse).
+
