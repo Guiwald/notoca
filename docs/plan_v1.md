@@ -269,7 +269,8 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
 - **v1.3** : le rythme des déblocages et les musiques d'ambiance à gagner
   (`docs/idees/progression_musiques/verdict.md` : A retenue, aucun seuil existant ne bouge ; le Sentier passe
   à 27 bornes, la patine à 14 paliers ; une ambiance par univers, éteinte par défaut, gagnée à 10 grilles).
-  Étape 0 d'abord : une ambiance du Pré rendue en WAV, que le propriétaire écoute hors du jeu ; rien de
-  musical n'entre dans la courbe avant. Puis allumer la Gamme et Sans croix (et le Papier) selon les réponses
+  Étape 0 faite (`ece49fe`) : `src/ambiance.rs` et `examples/audition.rs` rendent l'ambiance du Pré en deux
+  variantes (« boucle », « vagues ») dans `audition/` ; envoyées au propriétaire le 30/11. On attend son
+  écoute et ses réponses au §9 du verdict ; rien de musical n'entre dans la courbe avant. Puis allumer la Gamme et Sans croix (et le Papier) selon les réponses
   du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
