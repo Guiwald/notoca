@@ -797,30 +797,47 @@ fn draw_gem(u: &Universe, c: Vec2, s: f32, t: f32) {
 /// Une croix dans une case de côté `s`. `faint` pour les croix automatiques, `wrong` pour une pièce refusée.
 pub fn draw_cross(u: &Universe, c: Vec2, s: f32, faint: bool, wrong: bool) {
     let base = if wrong { rgb(214, 48, 49) } else { u.cross };
-    let a = if wrong { 1.0 } else if faint { 0.32 } else { 0.75 };
+    // v1.3 : plus opaques, plus épaisses, avec un halo clair dessous (elles se voyaient mal sur les couleurs
+    // moyennes du Pré ; retours de joueuses). Les croix automatiques restent pâles.
+    let a = if wrong { 1.0 } else if faint { 0.4 } else { 0.92 };
     let col = alpha(base, a);
+    let halo = alpha(WHITE, if faint { 0.15 } else { 0.38 });
+    // Les segments (début, fin, épaisseur, bouts ronds) : les halos d'abord, puis les traits par-dessus.
+    let mut segs: Vec<(Vec2, Vec2, f32, bool)> = Vec::with_capacity(3);
     match u.cross_style {
         CrossStyle::Plain => {
-            let d = s * 0.16;
-            let th = (s * 0.07).max(2.5);
-            draw_line(c.x - d, c.y - d, c.x + d, c.y + d, th, col);
-            draw_line(c.x - d, c.y + d, c.x + d, c.y - d, th, col);
+            let d = s * 0.19;
+            let th = (s * 0.09).max(3.0);
+            segs.push((vec2(c.x - d, c.y - d), vec2(c.x + d, c.y + d), th, false));
+            segs.push((vec2(c.x - d, c.y + d), vec2(c.x + d, c.y - d), th, false));
         }
         CrossStyle::Twigs => {
-            // Deux brindilles de 0,5 case, bouts arrondis, avec une petite fourche.
-            let half = s * 0.25 * std::f32::consts::FRAC_1_SQRT_2;
-            let th = (s * 0.065).max(2.5);
+            // Deux brindilles de 0,56 case, bouts arrondis, avec une petite fourche.
+            let half = s * 0.28 * std::f32::consts::FRAC_1_SQRT_2;
+            let th = (s * 0.085).max(3.0);
             for (sx, tilt) in [(1.0f32, 0.0f32), (-1.0, 0.08)] {
                 let p0 = vec2(c.x - half * sx, c.y - half + tilt * s);
                 let p1 = vec2(c.x + half * sx, c.y + half - tilt * s * 0.5);
-                draw_line(p0.x, p0.y, p1.x, p1.y, th, col);
-                draw_circle(p0.x, p0.y, th * 0.5, col);
-                draw_circle(p1.x, p1.y, th * 0.5, col);
+                segs.push((p0, p1, th, true));
             }
             // Fourche sur la première brindille.
             let f0 = vec2(c.x + half * 0.35, c.y + half * 0.35);
             let f1 = vec2(f0.x + s * 0.11, f0.y - s * 0.02);
-            draw_line(f0.x, f0.y, f1.x, f1.y, th * 0.6, col);
+            segs.push((f0, f1, th * 0.6, false));
+        }
+    }
+    for &(p0, p1, th, round) in &segs {
+        draw_line(p0.x, p0.y, p1.x, p1.y, th + 3.0, halo);
+        if round {
+            draw_circle(p0.x, p0.y, (th + 3.0) * 0.5, halo);
+            draw_circle(p1.x, p1.y, (th + 3.0) * 0.5, halo);
+        }
+    }
+    for &(p0, p1, th, round) in &segs {
+        draw_line(p0.x, p0.y, p1.x, p1.y, th, col);
+        if round {
+            draw_circle(p0.x, p0.y, th * 0.5, col);
+            draw_circle(p1.x, p1.y, th * 0.5, col);
         }
     }
 }

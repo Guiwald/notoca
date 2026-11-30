@@ -1840,12 +1840,13 @@ impl Play {
                 draw_triangle(pts[0], pts[k], pts[k + 1], u.border);
             }
         }
-        // Fines lignes de grille.
+        // Fines lignes de grille : bien visibles entre les cases d'une même région (retours de joueuses,
+        // v1.3), toujours plus discrètes que les frontières des régions.
         for k in 1..n {
             let o = k as f32 * s;
-            let gt = (s * 0.015).max(1.0);
-            draw_line(r.x + o, r.y, r.x + o, r.bottom(), gt, alpha(u.border, 0.18));
-            draw_line(r.x, r.y + o, r.right(), r.y + o, gt, alpha(u.border, 0.18));
+            let gt = (s * 0.022).max(1.5);
+            draw_line(r.x + o, r.y, r.x + o, r.bottom(), gt, alpha(u.border, 0.4));
+            draw_line(r.x, r.y + o, r.right(), r.y + o, gt, alpha(u.border, 0.4));
         }
         // Frontières des régions.
         let th = (s * 0.055).max(3.0);
