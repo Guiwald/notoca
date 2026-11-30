@@ -598,6 +598,12 @@ impl Play {
             }
             Tap::Wrong => {
                 self.trace.other();
+                // On a touché une croix pour l'enlever, et c'est une pièce qui a été tentée : une fois, dire comment
+                // on efface une croix.
+                if !matches!(self.kind, PlayKind::Tutorial(_)) && !ctx.save.tip_seen("long_erase") {
+                    ctx.save.mark_tip("long_erase");
+                    ctx.toast = Some((tr(ctx.lang, T::LongPressErase).to_string(), 0.0));
+                }
                 if matches!(self.kind, PlayKind::Tutorial(_)) {
                     // Le tutoriel ne compte pas d'erreur, et la case n'est pas barrée.
                     self.board.errors = 0;
@@ -1233,12 +1239,23 @@ impl Play {
         if inp.down {
             let here = self.cell_at(inp.pos);
             let mut sound = None;
+            let mut erased = false;
             if let Some(d) = &mut self.drag {
                 if self.loupe && here != Some(d.start) {
                     // La loupe se ferme dès que le doigt quitte sa case : le geste devient un glissé.
                     self.loupe = false;
                 }
-                if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.3 {
+                let on_cross = self.board.is_cross(d.start);
+                if !d.moved && !d.cancelled && here == Some(d.start) && on_cross && !self.draft && self.t - d.t0 > 0.45 {
+                    // Un appui long sur une croix l'efface : le geste qu'on essaie d'abord (toucher la croix
+                    // une deuxième fois tente une pièce). Retour d'une joueuse, 30/11/2026.
+                    if self.board.paint(d.start, true) {
+                        self.board.end_drag();
+                        erased = true;
+                    }
+                    d.cancelled = true;
+                    self.loupe = false;
+                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && !on_cross && self.t - d.t0 > 0.3 {
                     self.loupe = true;
                 } else if let Some(i) = here {
                     if i != d.last && !d.cancelled {
@@ -1259,6 +1276,11 @@ impl Play {
             }
             if let Some(step) = sound {
                 ctx.audio.tick(step - 1);
+                self.trace.other();
+                self.hint = None;
+            }
+            if erased {
+                ctx.audio.play(Sfx::Erase);
                 self.trace.other();
                 self.hint = None;
             }

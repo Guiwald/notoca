@@ -129,6 +129,7 @@ table! {
     NewSparkles => ["Nouvel effet de pose", "New placement effect", "Nuovo effetto di posa", "Nuevo efecto al colocar", "Nou efecte en posar", "Drithlí nua"],
     NewFrame => ["Nouveau cadre", "New frame", "Nuova cornice", "Nuevo marco", "Nou marc", "Fráma nua"],
     NewChronoReward => ["Récompense du Chrono", "Time attack reward", "Premio contro il tempo", "Premio de contrarreloj", "Premi de contrarellotge", "Duais na trialach ama"],
+    LongPressErase => ["Un appui long sur une croix l'efface.", "Press and hold a cross to erase it.", "Tieni premuto su una croce per cancellarla.", "Mantén pulsada una cruz para borrarla.", "Mantín premuda una creu per a esborrar-la.", "Coinnigh do mhéar ar chros chun í a scriosadh."],
     VitrineFree => ["Tout se gagne en jouant. Rien ne s'achète.", "Everything is earned by playing. Nothing is for sale.", "Tutto si vince giocando. Niente si compra.", "Todo se gana jugando. Nada se compra.", "Tot es guanya jugant. Res no es compra.", "Buaitear gach rud ag imirt. Níl aon rud ar díol."],
     HowSentier => ["{} étoiles sur le Sentier", "{} stars on the Trail", "{} stelle sul Sentiero", "{} estrellas en el Sendero", "{} estreles a la Sendera", "{} réalta ar an gCosán"],
     HowPatina => ["Gagne {} grilles dans cet univers", "Win {} grids in this world", "Vinci {} griglie in questo mondo", "Gana {} tableros en este mundo", "Guanya {} graelles en aquest món", "Buaigh {} greille sa domhan seo"],
