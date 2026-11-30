@@ -473,6 +473,26 @@ impl SaveData {
         if self.campaign_ver[Skill::Expert.index()] < 2 && self.campaign_ver[Skill::Lucifer.index()] < 2 && self.done_count(Skill::Expert) >= 20 && self.give(OWN_GATE) {
             changed = true;
         }
+        // Expert, de la version 2 à la 3 : seules deux grilles ont changé, on n'efface qu'elles.
+        let ex = Skill::Expert.index();
+        if self.campaign_ver[ex] == 2 && CAMPAIGN_VERSION[ex] == 3 {
+            for &i in &regions::campaign::EXPERT_V3_CHANGED {
+                if let Some(x) = self.stars[ex].get_mut(i) {
+                    *x = 0;
+                }
+                for v in [&mut self.best[ex], &mut self.auto_best[ex]] {
+                    if let Some(x) = v.get_mut(i) {
+                        *x = 0;
+                    }
+                }
+                self.flawless.retain(|&k| k != ex as u32 * 10_000 + i as u32);
+                if self.current.as_ref().map_or(false, |r| r.mode == 0 && r.skill as usize == ex && r.level as usize == i) {
+                    self.current = None;
+                }
+            }
+            self.campaign_ver[ex] = 3;
+            changed = true;
+        }
         for sk in 0..SKILLS {
             if self.campaign_ver[sk] != CAMPAIGN_VERSION[sk] {
                 // Les niveaux ont changé : leurs étoiles ne valent plus, mais le total gagné reste.
@@ -858,6 +878,22 @@ mod tests {
         assert_eq!(s.sk(), Skill::Expert);
         // La campagne Expert a changé : ses étoiles repartent de zéro, mais l'accès reste.
         assert!(s.stars[Skill::Expert.index()].is_empty());
+    }
+
+    /// Expert, de la version 2 à la 3 : seules les grilles 11 et 14 perdent leurs étoiles.
+    #[test]
+    fn expert_v3_keeps_other_stars() {
+        let mut s = SaveData::default();
+        s.campaign_ver = vec![2, 2, 2, 2, 2];
+        s.stars.resize(SKILLS, Vec::new());
+        s.best.resize(SKILLS, Vec::new());
+        s.stars[Skill::Expert.index()] = vec![3; 20];
+        s.best[Skill::Expert.index()] = vec![100; 20];
+        s.upgrade();
+        let st = &s.stars[Skill::Expert.index()];
+        assert_eq!((st[9], st[10], st[12], st[13], st[14]), (3, 0, 3, 0, 3));
+        assert_eq!(s.best[Skill::Expert.index()][10], 0);
+        assert_eq!(s.campaign_ver[Skill::Expert.index()], 3);
     }
 
     /// Un joueur de la v0.1.1 qui avait ouvert Lucifer (20 grilles Expert quelconques) le garde.

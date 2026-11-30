@@ -63,7 +63,9 @@ pub fn spec(index: usize) -> DaySpec {
         3 => d(8, Pair, 45, 90),
         4 => d(9, Triple, 70, 120),
         5 => d(10, Triple, 100, 150),
-        _ if week % 2 == 0 => DaySpec { n: 8, k: 2, knight: false, max_tech: Pair, score_lo: 0, score_hi: 60 },
+        // « Deux par ligne » en 9×9 : en 8×8, il n'existe que deux placements sans contact (symétriques l'un de
+        // l'autre), et la grille se reconnaît sans se déduire. Changé en v1.1, avant le premier dimanche (#7).
+        _ if week % 2 == 0 => DaySpec { n: 9, k: 2, knight: false, max_tech: Pair, score_lo: 0, score_hi: 80 },
         _ => DaySpec { n: 9, k: 1, knight: true, max_tech: Pair, score_lo: 0, score_hi: 70 },
     }
 }
@@ -498,6 +500,8 @@ mod tests {
         fnv(text.as_bytes())
     }
 
-    /// Empreinte des 1 470 premières grilles (voir `embedded_list_is_frozen`).
-    const PINNED: u64 = 2675546400814007145;
+    /// Empreinte des 1 470 premières grilles (voir `embedded_list_is_frozen`). v1.1 (30/11/2026) : les 105 dimanches « Deux par ligne » passent de 8×8
+    /// à 9×9 (en 8×8, deux placements seulement : la grille se reconnaissait sans se déduire) ; les 1 365
+    /// autres grilles n'ont pas bougé. Avant : 2675546400814007145.
+    const PINNED: u64 = 16496771699508104993;
 }

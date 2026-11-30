@@ -272,10 +272,11 @@ fn expert_spec(i: usize) -> Spec {
         (11, 1, false, Triple, Quad, (100, 150), (0, 0)),
     ];
     let e2: [Row; 10] = [
-        (8, 2, false, LastCells, Pair, (20, 60), (0, 0)),
+        // v1.1 : 9×9 au lieu de 8×8 (en 8×8, « Deux par ligne » n'a que deux placements sans contact).
+        (9, 2, false, LastCells, Pair, (20, 70), (0, 0)),
         (10, 2, false, LastCells, Squeeze, (40, 120), (0, 0)),
         (10, 2, false, Squeeze, Pair, (60, 150), (0, 0)),
-        (8, 2, false, LastCells, Pair, (40, 80), (0, 0)),
+        (9, 2, false, LastCells, Pair, (40, 90), (0, 0)),
         (10, 2, false, Pair, Triple, (120, 220), (0, 0)),
         (10, 2, false, Pair, Triple, (140, 240), (0, 0)),
         (10, 2, false, Triple, Quad, (160, 280), (0, 0)),
@@ -325,7 +326,11 @@ fn expert_spec(i: usize) -> Spec {
 
 /// Version des niveaux de chaque campagne : à augmenter quand on régénère une campagne (la progression
 /// enregistrée de cette campagne repart alors de zéro).
-pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [2, 2, 2, 2, 2];
+pub const CAMPAIGN_VERSION: [u32; Skill::COUNT] = [2, 2, 2, 3, 2];
+
+/// Expert, version 3 (v1.1) : seules les grilles 11 et 14 ont changé (« Deux par ligne » de 8×8 à 9×9) ; une
+/// sauvegarde de la version 2 garde ses étoiles partout ailleurs.
+pub const EXPERT_V3_CHANGED: [usize; 2] = [10, 13];
 
 /// Les niveaux d'une campagne, embarqués dans le jeu.
 pub fn load(skill: Skill) -> Vec<Level> {
@@ -461,7 +466,10 @@ mod tests {
         }
         assert!(l[10..20].iter().all(|lv| lv.p.k == 2));
         assert!(l[30..40].iter().all(|lv| lv.p.knight));
-        assert_eq!(l[10].p.n, 8);
+        // La leçon de « Deux par ligne » commence en 9×9 (v1.1 : en 8×8, il n'y a que deux placements, et
+        // plus aucune grille « Deux par ligne » 8×8 n'est publiée).
+        assert_eq!(l[10].p.n, 9);
+        assert!(l.iter().all(|lv| !(lv.p.k == 2 && lv.p.n == 8)));
     }
     use crate::human;
 
@@ -492,7 +500,7 @@ mod tests {
             (Skill::Easy, 2, 0xf0954a1d9b6c66fe),
             (Skill::Medium, 2, 0xeea592efe9b1cd2b),
             (Skill::Hard, 2, 0xff2b50f302340581),
-            (Skill::Expert, 2, 0x9cebf0e2ef4e4bf6),
+            (Skill::Expert, 3, 0xbe3321532985dedd),
             (Skill::Lucifer, 2, 0x87d88ae9b3e585af),
         ];
         for (skill, ver, hash) in pinned {

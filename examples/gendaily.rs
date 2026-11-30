@@ -33,6 +33,24 @@ fn make(i: usize) -> Level {
 }
 
 fn main() {
+    // `--deux-par-ligne` : ne refait que les grilles « Deux par ligne » de la liste publiée (v1.1 : de 8×8 à
+    // 9×9), en gardant toutes les autres à l'octet près.
+    if std::env::args().any(|a| a == "--deux-par-ligne") {
+        use nanoserde::DeJson;
+        let mut list = Vec::<Level>::deserialize_json(&std::fs::read_to_string("assets/daily.json").unwrap()).unwrap();
+        let idx: Vec<usize> = (0..list.len()).filter(|&i| daily::spec(i).k == 2).collect();
+        let done: Vec<(usize, Level)> = std::thread::scope(|sc| {
+            let chunks: Vec<Vec<usize>> = (0..10).map(|t| idx.iter().copied().filter(|i| i % 10 == t).collect()).collect();
+            let hs: Vec<_> = chunks.into_iter().map(|c| sc.spawn(move || c.into_iter().map(|i| (i, make(i))).collect::<Vec<_>>())).collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        for (i, l) in done {
+            list[i] = l;
+        }
+        std::fs::write("assets/daily.json", list.serialize_json()).unwrap();
+        println!("défi du jour : {} grilles « Deux par ligne » refaites en 9×9", idx.len());
+        return;
+    }
     let count: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(daily::LIST_LEN);
     let t0 = Instant::now();
     let out: Arc<Mutex<Vec<Option<Level>>>> = Arc::new(Mutex::new(vec![None; count]));
