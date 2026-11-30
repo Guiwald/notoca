@@ -505,6 +505,11 @@ impl SaveData {
     /// Remet d'aplomb une sauvegarde lue. Renvoie vrai si quelque chose a changé.
     fn upgrade(&mut self) -> bool {
         let mut changed = false;
+        // Les vies : jamais plus de trois ampoules en réserve (un code de secours trafiqué non plus).
+        if self.bulbs > crate::vies::BULBS_MAX {
+            self.bulbs = crate::vies::BULBS_MAX;
+            changed = true;
+        }
         // Des dates à fêter lisibles (une sauvegarde trafiquée ne doit pas faire tomber l'éditeur).
         let days_in = [31u8, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
         let before = self.dates.len();
@@ -1064,6 +1069,10 @@ mod tests {
         let r = back.current.as_ref().unwrap();
         assert!(r.lives);
         assert_eq!(r.bulb_hints, 1);
+        // Un code trafiqué ne donne pas plus de trois ampoules.
+        let mut forged = SaveData::parse(&s.to_json().replace(r#""bulbs":2"#, r#""bulbs":200"#)).unwrap();
+        forged.upgrade();
+        assert_eq!(forged.bulbs, crate::vies::BULBS_MAX);
     }
 
     /// Ce qu'on écrit se relit à l'identique.

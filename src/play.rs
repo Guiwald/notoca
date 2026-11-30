@@ -260,6 +260,9 @@ pub struct Play {
     hearts: bool,
     bulb_hints: u32,
     bulb_won: bool,
+    /// Les vies : la grille (pièces, croix, cases refusées) au moment où le dernier indice a été payé. Tant
+    /// qu'elle n'a pas changé, ce même indice se revoit sans être payé une deuxième fois.
+    paid_hint: Option<[regions::puzzle::Bits; 3]>,
     /// Couleur de chaque région (indice dans les couleurs de l'univers).
     colors: Vec<usize>,
     hints_free: bool,
@@ -407,6 +410,7 @@ impl Play {
             hearts: !lucifer && ctx.save.lives && crate::vies::applies(kind),
             bulb_hints: 0,
             bulb_won: false,
+            paid_hint: None,
             hints_free: skill == Skill::Easy && campaign,
             hints_allowed: !lucifer && !tutorial && !trial && !chrono,
             sudden_death: trial,
@@ -587,7 +591,18 @@ impl Play {
     /// rien ; sinon, l'indice est gratuit (Facile), payé par une ampoule, ou payé par un cœur qui n'est pas le
     /// dernier.
     fn hint_ok(&self, ctx: &Ctx) -> bool {
-        !self.hearts || self.hint.is_some() || crate::vies::hint_ok(self.lives.unwrap_or(0), ctx.save.bulbs, self.hints_free)
+        !self.hearts || self.hint.is_some() || self.hint_again() || crate::vies::hint_ok(self.lives.unwrap_or(0), ctx.save.bulbs, self.hints_free)
+    }
+
+    /// Les vies : la grille telle que l'indice la voit (pièces, croix, cases refusées).
+    fn board_state(&self) -> [regions::puzzle::Bits; 3] {
+        [self.board.stars, self.board.crosses, self.board.wrong]
+    }
+
+    /// Les vies : l'indice déjà payé a été refermé (un toucher sans effet, Annuler puis Refaire), mais la
+    /// grille n'a pas changé : le redemander le rouvre sans le payer encore.
+    fn hint_again(&self) -> bool {
+        self.hearts && self.hint.is_none() && self.paid_hint == Some(self.board_state())
     }
 
     /// Les vies : paie l'indice qu'on vient de prendre (rien en Facile ; une ampoule s'il en reste ; sinon un
@@ -602,6 +617,7 @@ impl Play {
         } else {
             self.lose_heart(ctx);
         }
+        self.paid_hint = Some(self.board_state());
         // La réserve d'ampoules est dans la sauvegarde : l'écrire tout de suite (une carte postale n'a pas de
         // grille en cours).
         if self.kind.resume_key().is_some() {
@@ -1092,6 +1108,12 @@ impl Play {
                 // Le même indice, une étape plus loin : il ne coûte rien de plus. À la 3e étape, rien de plus
                 // à montrer tant que la grille n'a pas changé.
                 self.hint_stage = (self.hint_stage + 1).min(3);
+            } else if self.hint_again() {
+                // Les vies : le même indice, sur la même grille, ne se paie pas deux fois.
+                if let Some(h) = self.board.hint() {
+                    self.hint = Some((h, self.t));
+                    self.hint_stage = 1;
+                }
             } else if let Some(h) = self.board.take_hint() {
                 if let Hint::Step(st) = &h {
                     crate::collection::on_hint(ctx, st.tech);
@@ -2020,7 +2042,9 @@ impl Play {
             let label = tr(ctx.lang, labels[k]);
             text_c(f, label, r.center().x, r.y + 68.0 + dy, fit_size(f, label, 28.0, r.w - 16.0), ink);
             if k == 3 && self.hints_allowed {
-                let sub = tr(ctx.lang, if self.hints_free { T::HintFree } else if self.hearts { if ctx.save.bulbs > 0 { T::HintBulb } else { T::HintHeart } } else { T::HintCost });
+                // Les vies : un indice déjà payé (l'étape suivante, ou rouvert sur la même grille) est gratuit.
+                let paid = self.hearts && (self.hint.is_some() || self.hint_again());
+                let sub = tr(ctx.lang, if self.hints_free || paid { T::HintFree } else if self.hearts { if ctx.save.bulbs > 0 { T::HintBulb } else { T::HintHeart } } else { T::HintCost });
                 text_c(f, sub, r.center().x, r.bottom() + 22.0, fit_size(f, sub, 20.0, r.w + 30.0), alpha(u.ink, 0.55));
                 // Les vies : les ampoules en réserve, ou un petit cœur (l'indice coûtera un cœur).
                 if self.hearts && !self.hints_free {
