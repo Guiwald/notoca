@@ -1,0 +1,2 @@
+# Ajouts Java à l'activité Android de miniquad (cargo-quad-apk) : les touches de volume rendues au système.
+main_activity_inject = "android/main_activity_inject.java"
