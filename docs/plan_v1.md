@@ -165,6 +165,11 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
     recommencement les efface ; le pas de temps n'est jamais négatif (heure reculée) ; un code fabriqué avec un
     crochet ouvert ne gèle plus le jeu ; deux textes qui débordaient (irlandais sur la carte de fin, compteur
     d'erreurs des grilles « Deux par ligne ») ; le service worker ne met plus en cache une page d'erreur.
+  - Relue par deux relecteurs indépendants (un agent Claude et Gemini, par `agy-perso`), qui ont trouvé les
+    mêmes défauts (tutoriel bloqué si l'on pose toutes les pièces avant de barrer, phrase sur la carte de fin,
+    indice automatique sous la phrase, baguette allumée avant que les croix automatiques aient servi, record
+    comparé au mauvais tableau, JSON trafiqué) ; tous corrigés. Un balayage qui barre aussi la case d'un
+    hérisson ne valide plus un écran du tutoriel : cette case s'allume.
 - **À faire plus tard** : le chemin de sauvegarde Android est écrit en dur (`/data/data/…`), sans doute faux
   pour un second utilisateur ou un profil professionnel ; sur iPhone (web sans écran d'accueil), Safari efface
   le stockage après 7 jours sans visite (`navigator.storage.persist()`, rappeler le code de secours).

@@ -282,7 +282,8 @@ impl Play {
         let variant = variant_of(&level.p);
         // Le tutoriel se joue toujours dans le Pré, avec ses hérissons (ses phrases en parlent).
         let uk = if tutorial { 0 } else { ctx.universe };
-        let mut look = crate::current_look_of(ctx, uk);
+        // Au tutoriel, le Pré d'origine (sans variante de pièce équipée : ses phrases parlent de hérissons).
+        let mut look = if tutorial { univers::UNIVERSES[0] } else { crate::current_look_of(ctx, uk) };
         if level.p.knight && look.piece == univers::Piece::Hedgehog {
             look.piece = univers::Piece::Porcupine;
         }

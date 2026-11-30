@@ -167,6 +167,7 @@ impl Tuto {
             self.idle = 0.0;
             self.play.pulse = self.base_pulse;
             self.play.glow = self.base_glow;
+            self.play.glow_place = matches!(self.goal, Goal::Placed(_));
         } else {
             self.idle += dt;
         }
@@ -179,8 +180,17 @@ impl Tuto {
             let done = match &self.goal {
                 Goal::Won => self.play.tutorial_won,
                 // Une grille finie d'un coup (toutes les pièces posées avant les croix) vaut aussi le but : on ne
-                // peut plus rien barrer sur une grille gagnée.
-                Goal::Crossed(m) => self.play.board.crosses & m == *m || self.play.tutorial_won,
+                // peut plus rien barrer sur une grille gagnée. Mais un balayage qui barre aussi la case d'un
+                // hérisson ne compte pas : cette case s'allume, et le joueur y pose la pièce.
+                Goal::Crossed(m) => {
+                    let sol = self.play.board.solution;
+                    let wrong = self.play.board.crosses & sol;
+                    if self.play.board.crosses & m == *m && wrong != 0 {
+                        self.play.glow = wrong;
+                        self.play.glow_place = true;
+                    }
+                    (self.play.board.crosses & m == *m && wrong == 0) || self.play.tutorial_won
+                }
                 Goal::Placed(i) => self.play.board.stars & bit(*i) != 0,
             };
             if done && self.step < STEPS - 1 {

@@ -16,8 +16,10 @@ self.addEventListener("fetch", (e) => {
     if (e.request.method !== "GET") return;
     e.respondWith(
         fetch(e.request).then((r) => {
-            // On ne garde que les vraies réponses du site (pas un 404, ni la page d'un portail Wi-Fi).
-            if (r.ok && r.type === "basic") {
+            // Une erreur du site (404, 5xx pendant un déploiement) : la copie en cache si on l'a.
+            if (!r.ok) return caches.match(e.request, { ignoreSearch: true }).then((c) => c || r);
+            // On ne garde que les vraies réponses du site (pas la page d'un portail Wi-Fi redirigé).
+            if (r.type === "basic" && !r.redirected) {
                 const copy = r.clone();
                 caches.open(CACHE).then((c) => c.put(e.request, copy));
             }
