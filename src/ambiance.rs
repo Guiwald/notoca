@@ -1,15 +1,17 @@
-//! Ambiances musicales génératives : synthèse de la banque et séquenceur pur.
+//! Ambiances musicales génératives : synthèse de banque et séquenceur pur.
 //!
 //! Module indépendant du rendu et de l'horloge système.
 //! Il ne connaît ni le plateau, ni la solution, ni la justesse des coups.
-//! Le hasard est entièrement déterministe en `u32`, identique sur le web et Android.
+//! Le hasard est entièrement déterministe en `u32`, identique sur le web et sur mobile.
+//! Chaque univers possède sa propre banque (en vagues, sans son bouclé) et son phrasé.
 
 use std::f32::consts::{PI, TAU};
+use std::f64::consts::TAU as TAU64;
 
 /// Fréquence d'échantillonnage commune avec `sfx.rs` (22 050 Hz, mono).
 pub const FREQ_ECH: u32 = 22_050;
 
-/// Note de base (Hz) des univers existants, identique à `Timbre.base`.
+/// Note de base (Hz) de chaque univers, identique à `Timbre.base`.
 pub const BASE_PRE: f32 = 220.0;
 pub const BASE_ATELIER: f32 = 523.25;
 pub const BASE_FLOTTE: f32 = 523.25;
@@ -18,11 +20,18 @@ pub const BASE_JARDIN: f32 = 225.0;
 /// Plafond de durée totale d'une banque d'ambiance (secondes).
 pub const PLAFOND_BANQUE_SECS: f32 = 30.0;
 
-/// Gain général appliqué à l'ambiance (5 à 10 dB sous les poses).
+/// Gain général appliqué à l'ambiance (au moins 6 dB sous les poses).
 pub const GAIN_AMBIANCE: f32 = 0.40;
 
 /// Crête de référence d'une pose dans `sfx.rs` (`0.45 * 0.7`).
 pub const CRETE_POSE_REF: f32 = 0.315;
+
+/// Plafond de crête d'une ambiance (−6 dB sous la pose de référence).
+pub const SEUIL_CRETE_AMBIANCE: f32 = CRETE_POSE_REF * 0.5;
+
+/// Plage horaire de la version du soir : de 21 h à 9 h.
+pub const HEURE_SOIR_DEBUT: u8 = 21;
+pub const HEURE_SOIR_FIN: u8 = 9;
 
 /// Gamme pentatonique majeure des poses (demi-tons sur une octave).
 pub const PENTATONIQUE: [i32; 5] = [0, 2, 4, 7, 9];
@@ -30,7 +39,7 @@ pub const PENTATONIQUE: [i32; 5] = [0, 2, 4, 7, 9];
 /// Les 15 degrés des poses sur trois octaves, identiques à `sfx.rs`.
 pub const DEGRES_POSES: [i32; 15] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
 
-/// Indices fixes dans la banque du Pré (et des futures ambiances à une voix).
+/// Indices fixes dans toute banque d'ambiance à une voix (13 sons au total).
 pub const INDICE_BOURDON_I: usize = 0;
 pub const INDICE_BOURDON_VI: usize = 1;
 pub const INDICE_VOIX1_DEBUT: usize = 2;
@@ -38,7 +47,7 @@ pub const NB_NOTES_VOIX1: usize = 8;
 pub const INDICE_TEXTURE_DEBUT: usize = INDICE_VOIX1_DEBUT + NB_NOTES_VOIX1;
 pub const NB_TEXTURES: usize = 3;
 
-/// Tessiture de la 1re voix du Pré (degrés pentatoniques 2 à 9 : Do♯4 à Fa♯5).
+/// Tessiture de la 1re voix du Pré de jour (degrés pentatoniques 2 à 9 : Do♯4 à Fa♯5).
 pub const DEGRE_VOIX1_MIN: i32 = 2;
 pub const DEGRE_VOIX1_MAX: i32 = DEGRE_VOIX1_MIN + NB_NOTES_VOIX1 as i32 - 1;
 
@@ -64,7 +73,7 @@ const DUREE_BAISSE_INDICE_SECS: f32 = 2.0;
 // Hasard déterministe en u32
 // ---------------------------------------------------------------------------------------------------
 
-/// Générateur pseudo-aléatoire en `u32`, identique sur le web et Android.
+/// Générateur pseudo-aléatoire en `u32`, identique sur toutes les plateformes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hasard {
     etat: u32,
@@ -108,7 +117,7 @@ impl Hasard {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Gamme et accordage
+// Gamme, accordage et univers
 // ---------------------------------------------------------------------------------------------------
 
 /// Nombre d'échantillons correspondant à `secs` secondes.
@@ -142,28 +151,115 @@ pub fn est_dans_gamme(base: f32, hz: f32, tolerance_cents: f32) -> bool {
     false
 }
 
-/// Ramène un degré quelconque dans sa classe de hauteur au sein de la 1re voix (`5..=9`).
-fn plier_dans_tessiture(degre: i32) -> i32 {
-    5 + degre.rem_euclid(5)
+/// Ramène un degré dans la moitié haute de la tessiture (`deg_min + 3..=deg_min + 7`), même classe.
+fn plier_dans_tessiture(degre: i32, deg_min: i32) -> i32 {
+    let base_oct = deg_min + 3;
+    let classe = degre.rem_euclid(5);
+    let decal = (classe - base_oct.rem_euclid(5)).rem_euclid(5);
+    base_oct + decal
+}
+
+/// Univers musicaux disponibles, dans le même ordre que `univers::UNIVERSES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Univers {
+    /// Le Pré : prairie et hérissons (La 220 Hz).
+    Pre = 0,
+    /// L'Atelier : gemmes et géométrie (Do 523,25 Hz).
+    Atelier = 1,
+    /// Flotte : fusées et espace (Do 523,25 Hz).
+    Flotte = 2,
+    /// Jardin : galets et jardin zen (225 Hz).
+    Jardin = 3,
+}
+
+impl Univers {
+    /// Les quatre univers dans leur ordre d'accès.
+    pub const TOUS: [Univers; 4] = [
+        Univers::Pre,
+        Univers::Atelier,
+        Univers::Flotte,
+        Univers::Jardin,
+    ];
+
+    /// Identifiant court utilisé dans le jeu et la sauvegarde (`pre`, `geo`, `flotte`, `jardin`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Pre => "pre",
+            Self::Atelier => "geo",
+            Self::Flotte => "flotte",
+            Self::Jardin => "jardin",
+        }
+    }
+
+    /// Libellé lisible de l'univers.
+    pub fn nom(self) -> &'static str {
+        match self {
+            Self::Pre => "Le Pré",
+            Self::Atelier => "Atelier",
+            Self::Flotte => "Flotte",
+            Self::Jardin => "Jardin",
+        }
+    }
+
+    /// Nom simple pour les fichiers audio.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Pre => "pre",
+            Self::Atelier => "atelier",
+            Self::Flotte => "flotte",
+            Self::Jardin => "jardin",
+        }
+    }
+
+    /// Retrouve un univers depuis son identifiant texte.
+    pub fn depuis_id(id: &str) -> Option<Self> {
+        match id {
+            "pre" => Some(Self::Pre),
+            "geo" | "atelier" => Some(Self::Atelier),
+            "flotte" => Some(Self::Flotte),
+            "jardin" => Some(Self::Jardin),
+            _ => None,
+        }
+    }
+
+    /// Note de base (Hz) de la gamme pentatonique des poses de l'univers.
+    pub fn base_hz(self) -> f32 {
+        match self {
+            Self::Pre => BASE_PRE,
+            Self::Atelier => BASE_ATELIER,
+            Self::Flotte => BASE_FLOTTE,
+            Self::Jardin => BASE_JARDIN,
+        }
+    }
+
+    /// Indique si cet univers possède déjà une ambiance nocturne propre.
+    pub fn a_version_soir(self) -> bool {
+        matches!(self, Self::Pre)
+    }
+
+    /// Indique si l'heure locale `heure` (0 à 23) relève de la version du soir (21 h à 9 h).
+    pub fn est_heure_soir(heure: u8) -> bool {
+        heure >= HEURE_SOIR_DEBUT || heure < HEURE_SOIR_FIN
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Types publics : variante, voix, banque, événements
 // ---------------------------------------------------------------------------------------------------
 
-/// Les deux variantes comparées à l'étape 0.
+/// Les deux variantes de bourdon. Toute ambiance d'univers utilise `Vagues` (sans boucle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variante {
-    /// Bourdon bouclé (4 s) et phrases libres de la 1re voix.
+    /// Bourdon bouclé (4 s), conservé pour compatibilité.
     Boucle,
-    /// Bourdon en vagues (7 à 8 s, sans boucle) et phrases qui montent puis redescendent.
+    /// Bourdon en vagues finies (sans aucun son bouclé).
     Vagues,
 }
 
 /// Voix mélodiques d'une ambiance (débloquées par la patine).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Voix {
-    /// 1re voix (palier 10) : seule active à l'étape 0.
+    /// 1re voix (palier 10).
     Premiere = 0,
     /// 2e voix (palier 40) : prévue plus tard.
     Deuxieme = 1,
@@ -177,17 +273,25 @@ pub struct VoixActives {
     pub premiere: bool,
     pub deuxieme: bool,
     pub troisieme: bool,
-    /// Version du soir (palier 320, prévue plus tard).
+    /// Version du soir active (palier 320, de 21 h à 9 h).
     pub nocturne: bool,
 }
 
 impl VoixActives {
-    /// Configuration de l'étape 0 : 1re voix seulement.
+    /// Configuration de base : 1re voix seulement, version de jour.
     pub const PREMIERE: Self = Self {
         premiere: true,
         deuxieme: false,
         troisieme: false,
         nocturne: false,
+    };
+
+    /// Configuration de base pour la version du soir.
+    pub const PREMIERE_SOIR: Self = Self {
+        premiere: true,
+        deuxieme: false,
+        troisieme: false,
+        nocturne: true,
     };
 
     /// Nombre de voix mélodiques actives.
@@ -199,11 +303,11 @@ impl VoixActives {
 /// Rôle d'un échantillon dans la banque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// Bourdon harmonique (bouclé ou en vague).
+    /// Bourdon harmonique (vague finie, ou boucle pour l'ancienne variante).
     Bourdon,
     /// Note d'une voix mélodique.
     Voix(Voix),
-    /// Texture ponctuelle (oiseaux rares).
+    /// Texture ponctuelle propre à l'univers.
     Texture,
 }
 
@@ -211,7 +315,7 @@ pub enum Role {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InfoSon {
     pub role: Role,
-    /// Vrai pour un bourdon lu en boucle continue.
+    /// Vrai uniquement pour un bourdon lu en boucle continue.
     pub boucle: bool,
     /// Degré principal dans la gamme pentatonique.
     pub degre: i32,
@@ -224,24 +328,43 @@ pub struct InfoSon {
 /// Banque de sons synthétisés pour une ambiance (au plus 30 s au total).
 #[derive(Clone, Debug)]
 pub struct Banque {
+    pub univers: Univers,
+    /// Vrai si la version du soir est effectivement active pour cet univers.
+    pub soir: bool,
     pub base_hz: f32,
     pub variante: Variante,
+    /// Degré minimal de la 1re voix dans la pentatonique de l'univers.
+    pub degre_voix1_min: i32,
     pub echantillons: Vec<Vec<f32>>,
     pub infos: Vec<InfoSon>,
 }
 
 impl Banque {
-    /// Banque de l'univers « Le Pré » (La 220 Hz).
+    /// Synthétise la banque en vagues de `univers`, en version jour ou soir.
+    ///
+    /// Les univers sans version nocturne dédiée renvoient leur version de jour.
+    pub fn pour(univers: Univers, soir: bool) -> Self {
+        let soir_eff = soir && univers.a_version_soir();
+        match (univers, soir_eff) {
+            (Univers::Pre, false) => Self::construire(BASE_PRE, Variante::Vagues),
+            (Univers::Pre, true) => construire_banque_pre_soir(BASE_PRE),
+            (Univers::Atelier, _) => construire_banque_atelier(BASE_ATELIER),
+            (Univers::Flotte, _) => construire_banque_flotte(BASE_FLOTTE),
+            (Univers::Jardin, _) => construire_banque_jardin(BASE_JARDIN),
+        }
+    }
+
+    /// Banque du Pré de jour (La 220 Hz) dans la variante demandée.
     pub fn pre(variante: Variante) -> Self {
         Self::construire(BASE_PRE, variante)
     }
 
-    /// Synthétise la banque d'une ambiance accordée sur `base_hz`.
+    /// Synthétise la banque de type Pré accordée sur `base_hz`.
     pub fn construire(base_hz: f32, variante: Variante) -> Self {
         let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
         let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
 
-        // Accords du bourdon : I (degré -5 : La2 + Mi3) et vi (degré -6 : Fa♯2 + Do♯3).
+        // Accords du bourdon : I (degré -5) et vi (degré -6).
         let fond_i = degre_hz(base_hz, -5);
         let fond_vi = degre_hz(base_hz, -6);
         let quinte_i = fond_i * 1.5;
@@ -251,46 +374,42 @@ impl Banque {
             Variante::Boucle => {
                 let (b0, f0) = synthetiser_bourdon_boucle(fond_i, quinte_i, 4.0, 101);
                 let (b1, f1) = synthetiser_bourdon_boucle(fond_vi, quinte_vi, 4.0, 202);
-                let d0 = b0.len() as f32 / FREQ_ECH as f32;
-                let d1 = b1.len() as f32 / FREQ_ECH as f32;
-                echantillons.push(b0);
-                infos.push(InfoSon { role: Role::Bourdon, boucle: true, degre: -5, freq_hz: f0, duree: d0 });
-                echantillons.push(b1);
-                infos.push(InfoSon { role: Role::Bourdon, boucle: true, degre: -6, freq_hz: f1, duree: d1 });
+                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, true, -5, f0);
+                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, true, -6, f1);
             }
             Variante::Vagues => {
                 let b0 = synthetiser_bourdon_vague(fond_i, quinte_i, 7.2, 2.0, 3.0, 101);
                 let b1 = synthetiser_bourdon_vague(fond_vi, quinte_vi, 7.8, 2.1, 3.1, 202);
-                let d0 = b0.len() as f32 / FREQ_ECH as f32;
-                let d1 = b1.len() as f32 / FREQ_ECH as f32;
-                echantillons.push(b0);
-                infos.push(InfoSon { role: Role::Bourdon, boucle: false, degre: -5, freq_hz: fond_i, duree: d0 });
-                echantillons.push(b1);
-                infos.push(InfoSon { role: Role::Bourdon, boucle: false, degre: -6, freq_hz: fond_vi, duree: d1 });
+                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
             }
         }
 
-        // 1re voix : ocarina, 8 notes pentatoniques (degrés 2 à 9, attaque lente de 90 ms).
+        // 1re voix du Pré : ocarina doux, 8 notes pentatoniques (degrés 2 à 9).
         for d in DEGRE_VOIX1_MIN..=DEGRE_VOIX1_MAX {
             let hz = degre_hz(base_hz, d);
             let ech = synthetiser_ocarina(hz, 1.40, 300 + (d - DEGRE_VOIX1_MIN) as u32);
-            let dur = ech.len() as f32 / FREQ_ECH as f32;
-            echantillons.push(ech);
-            infos.push(InfoSon { role: Role::Voix(Voix::Premiere), boucle: false, degre: d, freq_hz: hz, duree: dur });
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
         }
 
-        // Texture : trois oiseaux rares, accordés sur des degrés aigus de la pentatonique.
+        // Texture : trois oiseaux lointains, accordés sur des degrés aigus.
         let motifs_oiseaux = [(16, 18), (17, 19), (19, 17)];
         for (k, &(d0, d1)) in motifs_oiseaux.iter().enumerate() {
             let f0 = limiter_aigu(degre_hz(base_hz, d0));
             let f1 = limiter_aigu(degre_hz(base_hz, d1));
             let ech = synthetiser_oiseau(f0, f1, 700 + k as u32);
-            let dur = ech.len() as f32 / FREQ_ECH as f32;
-            echantillons.push(ech);
-            infos.push(InfoSon { role: Role::Texture, boucle: false, degre: d0, freq_hz: f0, duree: dur });
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d0, f0);
         }
 
-        Self { base_hz, variante, echantillons, infos }
+        Self {
+            univers: Univers::Pre,
+            soir: false,
+            base_hz,
+            variante,
+            degre_voix1_min: DEGRE_VOIX1_MIN,
+            echantillons,
+            infos,
+        }
     }
 
     /// Durée cumulée de tous les sons de la banque (secondes).
@@ -298,14 +417,44 @@ impl Banque {
         self.echantillons.iter().map(|e| e.len() as f32 / FREQ_ECH as f32).sum()
     }
 
+    /// Mémoire estimée en natif (44,1 kHz stéréo f32, en octets).
+    pub fn memoire_natif_octets(&self) -> usize {
+        (self.duree_totale() as f64 * 44_100.0 * 2.0 * 4.0).round() as usize
+    }
+
+    /// Mémoire estimée sur le web (48 kHz mono f32, en octets).
+    pub fn memoire_web_octets(&self) -> usize {
+        (self.duree_totale() as f64 * 48_000.0 * 4.0).round() as usize
+    }
+
+    /// Degré maximal de la 1re voix de cette banque.
+    pub fn degre_voix1_max(&self) -> i32 {
+        self.degre_voix1_min + NB_NOTES_VOIX1 as i32 - 1
+    }
+
     /// Indice dans la banque d'une note de la 1re voix.
     pub fn indice_voix1(&self, degre: i32) -> usize {
-        let d = degre.clamp(DEGRE_VOIX1_MIN, DEGRE_VOIX1_MAX);
-        INDICE_VOIX1_DEBUT + (d - DEGRE_VOIX1_MIN) as usize
+        let d = degre.clamp(self.degre_voix1_min, self.degre_voix1_max());
+        INDICE_VOIX1_DEBUT + (d - self.degre_voix1_min) as usize
     }
 }
 
-/// Descend par octaves si une fréquence aiguë approche la moitié de la fréquence d'échantillonnage.
+/// Ajoute un échantillon et ses métadonnées dans les vecteurs d'une banque.
+fn pousser_son(
+    echantillons: &mut Vec<Vec<f32>>,
+    infos: &mut Vec<InfoSon>,
+    ech: Vec<f32>,
+    role: Role,
+    boucle: bool,
+    degre: i32,
+    freq_hz: f32,
+) {
+    let duree = ech.len() as f32 / FREQ_ECH as f32;
+    echantillons.push(ech);
+    infos.push(InfoSon { role, boucle, degre, freq_hz, duree });
+}
+
+/// Descend par octaves si une fréquence aiguë dépasse 4 200 Hz.
 fn limiter_aigu(mut hz: f32) -> f32 {
     while hz > 4200.0 {
         hz *= 0.5;
@@ -314,7 +463,203 @@ fn limiter_aigu(mut hz: f32) -> f32 {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Synthèse des sons (22 050 Hz, mono, f32)
+// Construction des banques d'univers (toutes en vagues, <= 30 s)
+// ---------------------------------------------------------------------------------------------------
+
+/// Le Pré — version du soir (« la nuit dans le pré ») : plus grave, grillons et chouette.
+fn construire_banque_pre_soir(base_hz: f32) -> Banque {
+    let deg_min = -2;
+    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+    // Bourdons nocturnes plus feutrés : I (110 Hz) et vi (92,5 Hz).
+    let fond_i = degre_hz(base_hz, -5);
+    let fond_vi = degre_hz(base_hz, -6);
+    let b0 = synthetiser_bourdon_nuit_pre(fond_i, fond_i * 1.5, 7.2, 2.2, 3.2, 111);
+    let b1 = synthetiser_bourdon_nuit_pre(fond_vi, fond_vi * 1.5, 7.6, 2.3, 3.3, 212);
+    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+
+    // 1re voix nocturne : flûte basse douce (Mi3 à La4, plus grave que le jour).
+    for d in deg_min..=deg_max {
+        let hz = degre_hz(base_hz, d);
+        let ech = synthetiser_flute_nuit(hz, 1.40, 320 + (d - deg_min) as u32);
+        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+    }
+
+    // Textures nocturnes : deux grillons doux et une chouette lointaine.
+    let f_grillon_a = limiter_aigu(degre_hz(base_hz, 20)); // La7 = 3 520 Hz
+    let f_grillon_b = limiter_aigu(degre_hz(base_hz, 21)); // Si7 = 3 951 Hz
+    let g0 = synthetiser_grillons(f_grillon_a, 29.0, 3, 0.52, 0.028, 710);
+    let g1 = synthetiser_grillons(f_grillon_b, 25.0, 2, 0.48, 0.024, 711);
+    pousser_son(&mut echantillons, &mut infos, g0, Role::Texture, false, 20, f_grillon_a);
+    pousser_son(&mut echantillons, &mut infos, g1, Role::Texture, false, 21, f_grillon_b);
+
+    let f_ch0 = degre_hz(base_hz, 5); // La4 = 440 Hz
+    let f_ch1 = degre_hz(base_hz, 4); // Fa♯4 = 370 Hz
+    let ch = synthetiser_chouette(f_ch0, f_ch1, 712);
+    pousser_son(&mut echantillons, &mut infos, ch, Role::Texture, false, 5, f_ch0);
+
+    Banque {
+        univers: Univers::Pre,
+        soir: true,
+        base_hz,
+        variante: Variante::Vagues,
+        degre_voix1_min: deg_min,
+        echantillons,
+        infos,
+    }
+}
+
+/// L'Atelier : orgue de bois et de verre, cristallin, sous les poses marimba.
+fn construire_banque_atelier(base_hz: f32) -> Banque {
+    let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), sous Do5 (523,25 Hz)
+    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+    // Bourdons d'orgue de verre : I (Do3 + Sol3) et vi (La2 + Mi3).
+    let fond_i = degre_hz(base_hz, -10);
+    let fond_vi = degre_hz(base_hz, -11);
+    let b0 = synthetiser_bourdon_atelier(fond_i, fond_i * 1.5, 7.0, 2.0, 3.0);
+    let b1 = synthetiser_bourdon_atelier(fond_vi, fond_vi * 1.5, 7.4, 2.1, 3.1);
+    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -10, fond_i);
+    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -11, fond_vi);
+
+    // 1re voix : orgue doux boisé et cristallin, sans vibrato.
+    for d in deg_min..=deg_max {
+        let hz = degre_hz(base_hz, d);
+        let ech = synthetiser_voix_atelier(hz, 1.35, 400 + (d - deg_min) as u32);
+        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+    }
+
+    // Textures : deux halos cristallins de verre et un trait de crayon discret.
+    let f_c0a = limiter_aigu(degre_hz(base_hz, 5)); // Do6
+    let f_c0b = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
+    let c0 = synthetiser_cristal_atelier(f_c0a, f_c0b, 0.72);
+    pousser_son(&mut echantillons, &mut infos, c0, Role::Texture, false, 5, f_c0a);
+
+    let f_c1a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
+    let f_c1b = limiter_aigu(degre_hz(base_hz, 9)); // La6
+    let c1 = synthetiser_cristal_atelier(f_c1a, f_c1b, 0.76);
+    pousser_son(&mut echantillons, &mut infos, c1, Role::Texture, false, 7, f_c1a);
+
+    let f_cr = limiter_aigu(degre_hz(base_hz, 3)); // Sol5
+    let cr = synthetiser_crayon_atelier(f_cr, 722);
+    pousser_son(&mut echantillons, &mut infos, cr, Role::Texture, false, 3, f_cr);
+
+    Banque {
+        univers: Univers::Atelier,
+        soir: false,
+        base_hz,
+        variante: Variante::Vagues,
+        degre_voix1_min: deg_min,
+        echantillons,
+        infos,
+    }
+}
+
+/// Flotte : science-fiction douce, nappes FM lentes, synthé planant, échos et bips lointains.
+fn construire_banque_flotte(base_hz: f32) -> Banque {
+    let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), couleur mineure de La
+    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+    // Nappes FM lentes : La mineur cosmique (La2 + Mi3 + Do4) et Sol suspendu (Sol2 + Ré3 + La3).
+    let fond_am = degre_hz(base_hz, -11); // La2 = 110 Hz
+    let coul_am = degre_hz(base_hz, -5);  // Do4 = 261,6 Hz
+    let fond_g = degre_hz(base_hz, -12);  // Sol2 = 98 Hz
+    let coul_g = degre_hz(base_hz, -6);   // La3 = 220 Hz
+
+    let b0 = synthetiser_nappe_fm(fond_am, fond_am * 1.5, coul_am, 7.6, 2.3, 3.3);
+    let b1 = synthetiser_nappe_fm(fond_g, fond_g * 1.5, coul_g, 8.0, 2.4, 3.4);
+    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -11, fond_am);
+    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -12, fond_g);
+
+    // 1re voix : synthé FM spatial avec échos intégrés.
+    for d in deg_min..=deg_max {
+        let hz = degre_hz(base_hz, d);
+        let ech = synthetiser_voix_flotte(hz, 1.42);
+        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+    }
+
+    // Textures : trois bips et balises FM lointains avec échos spatiaux doux.
+    let f_t0a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
+    let f_t0b = limiter_aigu(degre_hz(base_hz, 9)); // La6
+    let t0 = synthetiser_bip_spatial(f_t0a, f_t0b, 0);
+    pousser_son(&mut echantillons, &mut infos, t0, Role::Texture, false, 7, f_t0a);
+
+    let f_t1 = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
+    let t1 = synthetiser_bip_spatial(f_t1, f_t1, 1);
+    pousser_son(&mut echantillons, &mut infos, t1, Role::Texture, false, 8, f_t1);
+
+    let f_t2a = limiter_aigu(degre_hz(base_hz, 10)); // Do7
+    let f_t2b = limiter_aigu(degre_hz(base_hz, 8));  // Sol6
+    let t2 = synthetiser_bip_spatial(f_t2a, f_t2b, 2);
+    pousser_son(&mut echantillons, &mut infos, t2, Role::Texture, false, 10, f_t2a);
+
+    Banque {
+        univers: Univers::Flotte,
+        soir: false,
+        base_hz,
+        variante: Variante::Vagues,
+        degre_voix1_min: deg_min,
+        echantillons,
+        infos,
+    }
+}
+
+/// Jardin : jardin zen très aéré en 225 Hz — eau, bols chantants et flûte de bambou.
+fn construire_banque_jardin(base_hz: f32) -> Banque {
+    let deg_min = -2; // 168,75 Hz à 450 Hz
+    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+    // Bourdons d'eau courante et résonance grave : I (112,5 Hz) et vi (94,6 Hz).
+    let fond_i = degre_hz(base_hz, -5);
+    let fond_vi = degre_hz(base_hz, -6);
+    let b0 = synthetiser_bourdon_jardin(fond_i, fond_i * 1.5, 7.4, 2.2, 3.2, 131);
+    let b1 = synthetiser_bourdon_jardin(fond_vi, fond_vi * 1.5, 7.8, 2.3, 3.3, 232);
+    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+
+    // 1re voix : bols chantants résonants à attaque lente.
+    for d in deg_min..=deg_max {
+        let hz = degre_hz(base_hz, d);
+        let ech = synthetiser_bol_zen(hz, 1.40);
+        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+    }
+
+    // Textures : gouttes d'eau et deux souffles de flûte de bambou.
+    let f_g0 = limiter_aigu(degre_hz(base_hz, 10)); // 900 Hz
+    let f_g1 = limiter_aigu(degre_hz(base_hz, 12)); // 1 134 Hz
+    let g = synthetiser_gouttes_eau(f_g0, f_g1);
+    pousser_son(&mut echantillons, &mut infos, g, Role::Texture, false, 10, f_g0);
+
+    let f_b0 = degre_hz(base_hz, 8); // 674,2 Hz (quinte)
+    let bam0 = synthetiser_bambou(f_b0, 0.72, 731);
+    pousser_son(&mut echantillons, &mut infos, bam0, Role::Texture, false, 8, f_b0);
+
+    let f_b1 = degre_hz(base_hz, 5); // 450 Hz (tonique)
+    let bam1 = synthetiser_bambou(f_b1, 0.68, 732);
+    pousser_son(&mut echantillons, &mut infos, bam1, Role::Texture, false, 5, f_b1);
+
+    Banque {
+        univers: Univers::Jardin,
+        soir: false,
+        base_hz,
+        variante: Variante::Vagues,
+        degre_voix1_min: deg_min,
+        echantillons,
+        infos,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Outils de synthèse (22 050 Hz, mono, f32)
 // ---------------------------------------------------------------------------------------------------
 
 /// Enveloppe de vague : attaque et extinction en cosinus doux, dérivée nulle aux bords.
@@ -332,11 +677,11 @@ fn env_vague(t: f32, attaque: f32, extinction: f32, duree: f32) -> f32 {
     }
 }
 
-/// Bruit filtré doux entre 130 Hz et 480 Hz (souffle de brise sans composante continue).
-fn bruit_brise(len: usize, graine: u32) -> Vec<f32> {
+/// Bruit filtré en passe-bande doux entre `bas_hz` et `haut_hz`.
+fn bruit_passe_bande(len: usize, bas_hz: f32, haut_hz: f32, graine: u32) -> Vec<f32> {
     let mut r = Hasard::new(graine);
-    let a_hi = 1.0 - (-TAU * 480.0 / FREQ_ECH as f32).exp();
-    let a_lo = 1.0 - (-TAU * 130.0 / FREQ_ECH as f32).exp();
+    let a_hi = 1.0 - (-TAU * haut_hz / FREQ_ECH as f32).exp();
+    let a_lo = 1.0 - (-TAU * bas_hz / FREQ_ECH as f32).exp();
     let (mut lp1, mut lp2, mut lp_lo) = (0.0f32, 0.0f32, 0.0f32);
     // Chauffe le filtre pour éviter un transitoire initial.
     for _ in 0..n_ech(0.25) {
@@ -356,7 +701,35 @@ fn bruit_brise(len: usize, graine: u32) -> Vec<f32> {
     out
 }
 
-/// Supprime la composante continue sans déplacer les bords nuls (pondération par l'enveloppe).
+/// Souffle de brise du Pré (130 à 480 Hz).
+fn bruit_brise(len: usize, graine: u32) -> Vec<f32> {
+    bruit_passe_bande(len, 130.0, 480.0, graine)
+}
+
+/// Filtre passe-bande résonant (second ordre, gain unitaire à `fc`).
+fn filtrer_passe_bande_q(entree: &[f32], fc: f32, q: f32) -> Vec<f32> {
+    let fc_cl = fc.clamp(40.0, FREQ_ECH as f32 * 0.42);
+    let w0 = TAU * fc_cl / FREQ_ECH as f32;
+    let al = w0.sin() / (2.0 * q.max(0.5));
+    let a0 = 1.0 + al;
+    let b0 = al / a0;
+    let b2 = -al / a0;
+    let a1 = (-2.0 * w0.cos()) / a0;
+    let a2 = (1.0 - al) / a0;
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let mut out = Vec::with_capacity(entree.len());
+    for &x in entree {
+        let y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
+        out.push(y);
+    }
+    out
+}
+
+/// Supprime la composante continue sans déplacer les bords nuls.
 fn centrer_avec_enveloppe(ech: &mut [f32], env: &[f32]) {
     let somme: f64 = ech.iter().map(|&v| v as f64).sum();
     let somme_env: f64 = env.iter().map(|&e| e as f64).sum();
@@ -368,7 +741,21 @@ fn centrer_avec_enveloppe(ech: &mut [f32], env: &[f32]) {
     }
 }
 
-/// Bourdon bouclable : quinte grave aux partiels arrondis à un nombre entier de cycles, plus souffle.
+/// Fondu en cosinus doux sur les dernières `fondu_secs` secondes.
+fn fondu_fin_cosinus(t: f32, duree: f32, fondu_secs: f32) -> f32 {
+    if t > duree - fondu_secs {
+        let u = ((duree - t) / fondu_secs).clamp(0.0, 1.0);
+        0.5 - 0.5 * (PI * u).cos()
+    } else {
+        1.0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Synthèse : Le Pré (jour et soir)
+// ---------------------------------------------------------------------------------------------------
+
+/// Bourdon bouclable (conservé pour l'ancienne variante `Boucle`).
 fn synthetiser_bourdon_boucle(fond: f32, quinte: f32, secs: f32, graine: u32) -> (Vec<f32>, f32) {
     let len = n_ech(secs);
     let duree_reelle = len as f32 / FREQ_ECH as f32;
@@ -383,7 +770,6 @@ fn synthetiser_bourdon_boucle(fond: f32, quinte: f32, secs: f32, graine: u32) ->
     ];
     let lfo = 1.0f64 / duree_reelle as f64;
 
-    // Souffle bouclé par fondu enchaîné en cosinus sur 0,5 s.
     let xf = n_ech(0.5).min(len / 2);
     let brut = bruit_brise(len + xf, graine);
     let mut souffle = brut[..len].to_vec();
@@ -398,14 +784,13 @@ fn synthetiser_bourdon_boucle(fond: f32, quinte: f32, secs: f32, graine: u32) ->
         let t = i as f64 / FREQ_ECH as f64;
         let mut s = 0.0f32;
         for (k, &(f, amp)) in partiels.iter().enumerate() {
-            let ph = std::f64::consts::TAU * f as f64 * t;
-            let resp = 0.78 + 0.22 * (std::f64::consts::TAU * lfo * t + k as f64 * 1.7).sin() as f32;
+            let ph = TAU64 * f as f64 * t;
+            let resp = 0.78 + 0.22 * (TAU64 * lfo * t + k as f64 * 1.7).sin() as f32;
             s += (ph.sin() as f32) * amp * resp;
         }
         out.push(s * 0.15 + souffle[i] * 0.28);
     }
 
-    // Supprime toute composante continue résiduelle sans altérer le raccord.
     let moy = (out.iter().map(|&v| v as f64).sum::<f64>() / out.len() as f64) as f32;
     for v in &mut out {
         *v -= moy;
@@ -413,7 +798,7 @@ fn synthetiser_bourdon_boucle(fond: f32, quinte: f32, secs: f32, graine: u32) ->
     (out, f_fond)
 }
 
-/// Bourdon en vague : montée lente (≥ 2 s) et extinction douce (≥ 3 s), meurt seul à l'arrêt.
+/// Bourdon en vague du Pré de jour : quinte grave chaleureuse et souffle de brise.
 fn synthetiser_bourdon_vague(
     fond: f32,
     quinte: f32,
@@ -434,15 +819,12 @@ fn synthetiser_bourdon_vague(
         let env = env_vague(t, attaque, extinction, duree_reelle);
         env_buf.push(env);
 
-        let tau = std::f64::consts::TAU;
-        let p0 = (tau * fond as f64 * t_f64).sin() as f32;
-        // Léger battement chaud (0,14 Hz) sur la fondamentale.
-        let p0b = (tau * (fond as f64 + 0.14) * t_f64).sin() as f32;
-        let p5 = (tau * quinte as f64 * t_f64).sin() as f32;
-        let p8 = (tau * (fond as f64 * 2.0) * t_f64).sin() as f32;
-        let p12 = (tau * (quinte as f64 * 2.0) * t_f64).sin() as f32;
+        let p0 = (TAU64 * fond as f64 * t_f64).sin() as f32;
+        let p0b = (TAU64 * (fond as f64 + 0.14) * t_f64).sin() as f32;
+        let p5 = (TAU64 * quinte as f64 * t_f64).sin() as f32;
+        let p8 = (TAU64 * (fond as f64 * 2.0) * t_f64).sin() as f32;
+        let p12 = (TAU64 * (quinte as f64 * 2.0) * t_f64).sin() as f32;
 
-        // Les harmoniques supérieures s'ouvrent doucement au sommet de la vague.
         let s = p0 * 0.48 + p0b * 0.06 + p5 * 0.33 + p8 * 0.14 * env.sqrt() + p12 * 0.05 * env;
         out.push((s * 0.15 + souffle[i] * 0.26) * env);
     }
@@ -451,7 +833,7 @@ fn synthetiser_bourdon_vague(
     out
 }
 
-/// 1re voix du Pré : ocarina doux, attaque de 90 ms (jamais confondu avec une pose), vibrato tardif.
+/// 1re voix du Pré de jour : ocarina doux, attaque 90 ms, vibrato tardif.
 fn synthetiser_ocarina(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
     let len = n_ech(duree);
     let duree_reelle = len as f32 / FREQ_ECH as f32;
@@ -462,28 +844,20 @@ fn synthetiser_ocarina(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
 
     for i in 0..len {
         let t = i as f32 / FREQ_ECH as f32;
-        // Attaque lente de 90 ms en cosinus doux.
         let att = if t < 0.09 { 0.5 - 0.5 * (PI * t / 0.09).cos() } else { 1.0 };
         let rel = (-(t - 0.09).max(0.0) * 2.15).exp();
-        let fin = if t > duree_reelle - 0.08 {
-            let u = ((duree_reelle - t) / 0.08).clamp(0.0, 1.0);
-            0.5 - 0.5 * (PI * u).cos()
-        } else {
-            1.0
-        };
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.08);
         let env = att * rel * fin;
         env_buf.push(env);
 
-        // Vibrato discret qui éclot après 280 ms.
         let prof_vib = ((t - 0.28) / 0.38).clamp(0.0, 1.0);
         let vib = 1.0 + 0.0035 * (TAU * 4.7 * t).sin() * prof_vib;
         ph += (hz as f64 * vib as f64) / FREQ_ECH as f64;
 
-        let ang = std::f64::consts::TAU * ph;
+        let ang = TAU64 * ph;
         let ton = (ang.sin() as f32)
             + 0.14 * ((2.0 * ang).sin() as f32) * rel.sqrt()
             + 0.04 * ((3.0 * ang).sin() as f32) * rel;
-        // Souffle discret à l'embouchure pendant le début de la note.
         let air = souffle[i] * 0.03 * (-t * 7.0).exp();
         out.push((ton * 0.20 + air) * env);
     }
@@ -492,7 +866,7 @@ fn synthetiser_ocarina(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
     out
 }
 
-/// Texture du Pré : deux petites notes d'oiseau lointain, accordées sur la pentatonique.
+/// Texture du Pré de jour : deux petites notes d'oiseau lointain, dans la gamme.
 fn synthetiser_oiseau(f0: f32, f1: f32, graine: u32) -> Vec<f32> {
     let mut r = Hasard::new(graine);
     let duree = 0.24f32;
@@ -516,19 +890,980 @@ fn synthetiser_oiseau(f0: f32, f1: f32, graine: u32) -> Vec<f32> {
             env_buf.push(0.0);
             continue;
         }
-        // Petit glissé montant qui arrive sur la note juste de la gamme.
         let f = f_cible * (deplace + (1.0 - deplace) * u.sqrt());
         ph += f as f64 / FREQ_ECH as f64;
         let att = (u / 0.18).min(1.0);
         let env = (0.5 - 0.5 * (PI * att).cos()) * (1.0 - u).powf(1.8);
         env_buf.push(env);
-        let ang = std::f64::consts::TAU * ph;
+        let ang = TAU64 * ph;
         let s = (ang + 0.30 * (2.0 * ang).sin()).sin() as f32;
         out.push(s * env * 0.055);
     }
 
     centrer_avec_enveloppe(&mut out, &env_buf);
     out
+}
+
+/// Bourdon nocturne du Pré : timbre plus sombre et brise de nuit feutrée.
+fn synthetiser_bourdon_nuit_pre(
+    fond: f32,
+    quinte: f32,
+    secs: f32,
+    attaque: f32,
+    extinction: f32,
+    graine: u32,
+) -> Vec<f32> {
+    let len = n_ech(secs);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let brise = bruit_passe_bande(len, 85.0, 290.0, graine);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let env = env_vague(t, attaque, extinction, duree_reelle);
+        env_buf.push(env);
+
+        let p0 = (TAU64 * fond as f64 * t_f64).sin() as f32;
+        let p0b = (TAU64 * (fond as f64 + 0.09) * t_f64).sin() as f32;
+        let p5 = (TAU64 * quinte as f64 * t_f64).sin() as f32;
+        let p8 = (TAU64 * (fond as f64 * 2.0) * t_f64).sin() as f32;
+
+        let s = p0 * 0.56 + p0b * 0.08 + p5 * 0.28 + p8 * 0.07 * env.sqrt();
+        out.push((s * 0.135 + brise[i] * 0.18) * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// 1re voix du Pré de soir : flûte basse veloutée, attaque lente de 130 ms.
+fn synthetiser_flute_nuit(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let souffle = bruit_passe_bande(len, 85.0, 290.0, graine);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let att = if t < 0.13 { 0.5 - 0.5 * (PI * t / 0.13).cos() } else { 1.0 };
+        let rel = (-(t - 0.13).max(0.0) * 1.85).exp();
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.11);
+        let env = att * rel * fin;
+        env_buf.push(env);
+
+        let prof_vib = ((t - 0.36) / 0.42).clamp(0.0, 1.0);
+        let vib = 1.0 + 0.0028 * (TAU * 3.7 * t).sin() * prof_vib;
+        ph += (hz as f64 * vib as f64) / FREQ_ECH as f64;
+
+        let ang = TAU64 * ph;
+        let ton = (ang.sin() as f32)
+            + 0.06 * ((2.0 * ang).sin() as f32) * rel.sqrt()
+            + 0.015 * ((3.0 * ang).sin() as f32) * rel;
+        let air = souffle[i] * 0.022 * (-t * 6.0).exp();
+        out.push((ton * 0.185 + air) * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture nocturne du Pré : stridulation douce de grillons, accordée dans la gamme.
+fn synthetiser_grillons(
+    hz: f32,
+    freq_puls: f32,
+    nb_trilles: usize,
+    duree: f32,
+    amp: f32,
+    graine: u32,
+) -> Vec<f32> {
+    let mut r = Hasard::new(graine);
+    let len = n_ech(duree);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+    let pas_trille = (duree - 0.02) / nb_trilles.max(1) as f32;
+    let dur_trille = (pas_trille * 0.68).min(0.14);
+    let dec_phase = r.entre(0.0, TAU);
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let k = ((t - 0.01).max(0.0) / pas_trille).floor() as usize;
+        let t_loc = t - 0.01 - k as f32 * pas_trille;
+        if k >= nb_trilles || t_loc < 0.0 || t_loc >= dur_trille {
+            out.push(0.0);
+            env_buf.push(0.0);
+            continue;
+        }
+        let u = t_loc / dur_trille;
+        let fen = (PI * u).sin().powf(1.2);
+        let puls = (0.5 - 0.5 * (TAU * freq_puls * t_loc + dec_phase).cos()).powf(1.4);
+        let env = fen * puls;
+        env_buf.push(env);
+
+        let f = hz * (1.0 - 0.003 * (1.0 - u));
+        ph += f as f64 / FREQ_ECH as f64;
+        let ang = TAU64 * ph;
+        let s = (ang.sin() as f32) + 0.10 * ((2.0 * ang).sin() as f32);
+        out.push(s * env * amp);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture nocturne du Pré : hululement lointain de chouette sur deux degrés justes.
+fn synthetiser_chouette(f0: f32, f1: f32, graine: u32) -> Vec<f32> {
+    let duree = 1.15f32;
+    let len = n_ech(duree);
+    let souffle = bruit_passe_bande(len, 220.0, 700.0, graine);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let (f, env) = if t < 0.28 {
+            let u = t / 0.28;
+            let att = if u < 0.25 { 0.5 - 0.5 * (PI * u / 0.25).cos() } else { 1.0 };
+            let ext = if u > 0.72 { 0.5 - 0.5 * (PI * (1.0 - u) / 0.28).cos() } else { 1.0 };
+            (f0 * (0.96 + 0.04 * u.sqrt()), att * ext * (1.0 - 0.25 * u))
+        } else if t >= 0.46 && t < 1.12 {
+            let u = (t - 0.46) / 0.66;
+            let att = if u < 0.16 { 0.5 - 0.5 * (PI * u / 0.16).cos() } else { 1.0 };
+            let ext = if u > 0.68 { 0.5 - 0.5 * (PI * (1.0 - u) / 0.32).cos() } else { 1.0 };
+            let trem = 0.88 + 0.12 * (TAU * 5.8 * t).sin();
+            let vib = 1.0 + 0.004 * (TAU * 5.5 * t).sin();
+            (f1 * vib, att * ext * (1.0 - 0.35 * u) * trem)
+        } else {
+            (f0, 0.0)
+        };
+
+        env_buf.push(env);
+        if env <= 0.0 {
+            out.push(0.0);
+            continue;
+        }
+        ph += f as f64 / FREQ_ECH as f64;
+        let ang = TAU64 * ph;
+        let ton = (ang.sin() as f32) + 0.04 * ((2.0 * ang).sin() as f32);
+        let air = souffle[i] * 0.014;
+        out.push((ton * 0.068 + air) * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Synthèse : L'Atelier (boisé et cristallin)
+// ---------------------------------------------------------------------------------------------------
+
+/// Bourdon en vague de l'Atelier : orgue de bois et de verre, sans souffle de vent.
+fn synthetiser_bourdon_atelier(
+    fond: f32,
+    quinte: f32,
+    secs: f32,
+    attaque: f32,
+    extinction: f32,
+) -> Vec<f32> {
+    let len = n_ech(secs);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let env = env_vague(t, attaque, extinction, duree_reelle);
+        env_buf.push(env);
+
+        let p1 = (TAU64 * fond as f64 * t_f64).sin() as f32;
+        let p5 = (TAU64 * quinte as f64 * t_f64).sin() as f32;
+        let p8a = (TAU64 * (fond as f64 * 2.0) * t_f64).sin() as f32;
+        let p8b = (TAU64 * (fond as f64 * 2.0 + 0.26) * t_f64).sin() as f32;
+        let p12 = (TAU64 * (quinte as f64 * 2.0) * t_f64).sin() as f32;
+        let p15 = (TAU64 * (fond as f64 * 4.0 + 0.42) * t_f64).sin() as f32;
+
+        let s = p1 * 0.44
+            + p5 * 0.30
+            + p8a * 0.15 * env.powf(0.7)
+            + p8b * 0.06 * env
+            + p12 * 0.09 * env.powf(1.3)
+            + p15 * 0.035 * env * env;
+        out.push(s * 0.145 * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// 1re voix de l'Atelier : tuyau boisé doux au halo cristallin, sans vibrato.
+fn synthetiser_voix_atelier(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut r = Hasard::new(graine);
+    let brut: Vec<f32> = (0..len).map(|_| r.signe()).collect();
+    let bois_chiff = filtrer_passe_bande_q(&brut, hz * 2.0, 5.0);
+
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let att = if t < 0.068 { 0.5 - 0.5 * (PI * t / 0.068).cos() } else { 1.0 };
+        let rel = (-(t - 0.068).max(0.0) * 2.10).exp();
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.09);
+        let env = att * rel * fin;
+        env_buf.push(env);
+
+        let ang = TAU64 * hz as f64 * t_f64;
+        let halo_env = (0.5 - 0.5 * (PI * (t / 0.14).min(1.0)).cos())
+            * (-t * 2.3).exp()
+            * (0.85 + 0.15 * (TAU * 2.1 * t).sin());
+        let ton = (ang.sin() as f32)
+            + 0.24 * ((2.0 * ang).sin() as f32) * (-t * 1.4).exp()
+            + 0.12 * ((3.0 * ang + 0.4).sin() as f32) * halo_env
+            + 0.05 * ((4.0 * ang).sin() as f32) * (-t * 4.2).exp();
+        let chiff = bois_chiff[i] * 0.015 * (-t * 18.0).exp();
+        out.push((ton * 0.180 + chiff) * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture cristalline de l'Atelier : deux éclats de verre doux à attaque lente.
+fn synthetiser_cristal_atelier(f0: f32, f1: f32, duree: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let dep2 = 0.18f32;
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let mut s = 0.0f32;
+        let mut env_max = 0.0f32;
+
+        // Premier éclat de verre (0 à 0,52 s).
+        if t < 0.52 {
+            let att = if t < 0.08 { 0.5 - 0.5 * (PI * t / 0.08).cos() } else { 1.0 };
+            let rel = (-(t - 0.08).max(0.0) * 5.2).exp();
+            let fin = fondu_fin_cosinus(t, 0.52, 0.06);
+            let e = att * rel * fin;
+            let a = TAU64 * f0 as f64 * t_f64;
+            let b = TAU64 * (f0 as f64 + 1.4) * t_f64;
+            s += (0.72 * a.sin() as f32 + 0.28 * b.sin() as f32 + 0.08 * (2.0 * a).sin() as f32) * e;
+            env_max = env_max.max(e);
+        }
+
+        // Second éclat qui s'emboîte (à partir de 0,18 s).
+        if t >= dep2 && t < duree {
+            let t2 = t - dep2;
+            let d2 = duree - dep2;
+            let att = if t2 < 0.085 { 0.5 - 0.5 * (PI * t2 / 0.085).cos() } else { 1.0 };
+            let rel = (-(t2 - 0.085).max(0.0) * 4.8).exp();
+            let fin = fondu_fin_cosinus(t2, d2, 0.07);
+            let e = att * rel * fin * 0.85;
+            let a = TAU64 * f1 as f64 * t2 as f64;
+            let b = TAU64 * (f1 as f64 + 1.7) * t2 as f64;
+            s += (0.74 * a.sin() as f32 + 0.26 * b.sin() as f32) * e;
+            env_max = env_max.max(e);
+        }
+
+        env_buf.push(env_max);
+        out.push(s * 0.050);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture discrète de l'Atelier : deux petits traits de crayon filtrés sur la gamme.
+fn synthetiser_crayon_atelier(hz: f32, graine: u32) -> Vec<f32> {
+    let duree = 0.40f32;
+    let len = n_ech(duree);
+    let mut r = Hasard::new(graine);
+    let brut: Vec<f32> = (0..len).map(|_| r.signe()).collect();
+    let b1 = filtrer_passe_bande_q(&brut, hz, 6.0);
+    let b2 = filtrer_passe_bande_q(&brut, hz * 2.0, 5.0);
+
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let env = if t < 0.17 {
+            let u = t / 0.17;
+            (PI * u).sin().powf(1.4)
+        } else if t >= 0.21 && t < 0.39 {
+            let u = (t - 0.21) / 0.18;
+            (PI * u).sin().powf(1.4) * 0.78
+        } else {
+            0.0
+        };
+        env_buf.push(env);
+        out.push((b1[i] * 0.7 + b2[i] * 0.5) * 0.14 * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Synthèse : Flotte (science-fiction douce, FM et échos spatiaux)
+// ---------------------------------------------------------------------------------------------------
+
+/// Nappe synthétique FM lente de Flotte : couleur spatiale évolutive et non agressive.
+fn synthetiser_nappe_fm(
+    fond: f32,
+    quinte: f32,
+    couleur: f32,
+    secs: f32,
+    attaque: f32,
+    extinction: f32,
+) -> Vec<f32> {
+    let len = n_ech(secs);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let env = env_vague(t, attaque, extinction, duree_reelle);
+        env_buf.push(env);
+
+        // Indice FM lent : ouvre une brillance synthétique au sommet puis s'adoucit.
+        let lfo1 = 0.72 + 0.28 * (TAU64 * 0.21 * t_f64).sin() as f32;
+        let idx1 = (0.10 + 0.58 * env.powf(1.5) * lfo1) as f64;
+        let v1 = (TAU64 * fond as f64 * t_f64 + idx1 * (TAU64 * fond as f64 * 2.0 * t_f64).sin())
+            .sin() as f32;
+
+        // Quinte spatiale avec léger dédoublement cosmique.
+        let idx2 = (0.08 + 0.36 * env.powf(1.3)) as f64;
+        let v2a = (TAU64 * (quinte as f64 + 0.18) * t_f64
+            + idx2 * (TAU64 * quinte as f64 * t_f64).sin())
+        .sin() as f32;
+        let v2b = (TAU64 * (quinte as f64 - 0.16) * t_f64).sin() as f32;
+
+        // Couche stellaire mineure / suspendue.
+        let lfo3 = 0.5 + 0.5 * (TAU64 * 0.33 * t_f64).sin() as f32;
+        let idx3 = (0.14 * env * lfo3) as f64;
+        let v3 = (TAU64 * couleur as f64 * t_f64
+            + idx3 * (TAU64 * couleur as f64 * 2.0 * t_f64).sin())
+        .sin() as f32;
+
+        let s = v1 * 0.44 + v2a * 0.24 + v2b * 0.14 + v3 * 0.16 * env.powf(0.8);
+        out.push(s * 0.155 * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// 1re voix de Flotte : onde FM planante avec léger glissé et deux échos spatiaux intégrés.
+fn synthetiser_voix_flotte(hz: f32, duree: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut coeur = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let att = if t < 0.115 { 0.5 - 0.5 * (PI * t / 0.115).cos() } else { 1.0 };
+        let rel = (-(t - 0.115).max(0.0) * 3.10).exp();
+        let env = att * rel * fondu_fin_cosinus(t, duree_reelle, 0.10);
+
+        // Doux glissé d'entrée et vibrato cosmique lent.
+        let glisse = 0.985 + 0.015 * (t / 0.09).min(1.0).sqrt();
+        let prof_vib = ((t - 0.25) / 0.30).clamp(0.0, 1.0);
+        let vib = 1.0 + 0.0040 * (TAU * 3.4 * t).sin() * prof_vib;
+        ph += (hz as f64 * glisse as f64 * vib as f64) / FREQ_ECH as f64;
+
+        let ang = TAU64 * ph;
+        let idx = (0.62
+            * (0.5 - 0.5 * (PI * (t / 0.22).min(1.0)).cos())
+            * (-t * 2.2).exp()) as f64;
+        let ton = (ang + idx * (2.0 * ang).sin()).sin() as f32
+            + 0.16 * (0.5 * ang).sin() as f32;
+        coeur.push(ton * env * 0.175);
+    }
+
+    // Ajoute deux répétitions spatiales adoucies dans la queue du son.
+    let d1 = n_ech(0.42);
+    let d2 = n_ech(0.82);
+    let mut out = Vec::with_capacity(len);
+    let mut lp1 = 0.0f32;
+    let mut lp2 = 0.0f32;
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let c1 = if i >= d1 { coeur[i - d1] } else { 0.0 };
+        let c2 = if i >= d2 { coeur[i - d2] } else { 0.0 };
+        lp1 += (c1 - lp1) * 0.22;
+        lp2 += (c2 - lp2) * 0.14;
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.10);
+        let env_glob = (if t < 0.04 { t / 0.04 } else { 1.0 }) * fin;
+        env_buf.push(env_glob);
+        out.push((coeur[i] + lp1 * 0.34 + lp2 * 0.16) * fin);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Ajoute une impulsion FM douce à l'instant `deb` dans `out` et met à jour `env_buf`.
+fn melanger_impulsion_fm(
+    out: &mut [f32],
+    env_buf: &mut [f32],
+    deb: f32,
+    dur: f32,
+    freq: f32,
+    idx_fm: f32,
+    gain: f32,
+) {
+    let i0 = n_ech(deb);
+    let n = n_ech(dur);
+    let len = out.len();
+    for j in 0..n {
+        let idx = i0 + j;
+        if idx >= len {
+            break;
+        }
+        let t = j as f32 / FREQ_ECH as f32;
+        let u = t / dur;
+        let att = if t < 0.020 { 0.5 - 0.5 * (PI * t / 0.020).cos() } else { 1.0 };
+        let ext = (1.0 - u).max(0.0).powf(1.6) * fondu_fin_cosinus(t, dur, 0.025);
+        let e = att * ext;
+        let ang = TAU64 * freq as f64 * t as f64;
+        let fm = (idx_fm * (1.0 - 0.6 * u)) as f64;
+        let s = (ang + fm * (2.0 * ang).sin()).sin() as f32;
+        out[idx] += s * e * gain;
+        if e > env_buf[idx] {
+            env_buf[idx] = e;
+        }
+    }
+}
+
+/// Textures spatiales de Flotte : bips et balises FM lointains, jamais agressifs.
+fn synthetiser_bip_spatial(f0: f32, f1: f32, mode: u8) -> Vec<f32> {
+    let duree = if mode == 1 { 0.46f32 } else { 0.42f32 };
+    let len = n_ech(duree);
+    let mut out = vec![0.0f32; len];
+    let mut env_buf = vec![0.0f32; len];
+
+    match mode {
+        0 => {
+            // Double bip télémétrique ascendant et écho lointain.
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.00, 0.095, f0, 0.35, 0.048);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.10, 0.110, f1, 0.32, 0.052);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.24, 0.140, f1, 0.14, 0.018);
+        }
+        1 => {
+            // Balise en triple écho décroissant.
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.00, 0.110, f0, 0.45, 0.048);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.15, 0.120, f0, 0.25, 0.024);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.30, 0.140, f0, 0.10, 0.011);
+        }
+        _ => {
+            // Signal orbital descendant et écho spatial.
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.00, 0.105, f0, 0.30, 0.045);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.11, 0.115, f1, 0.28, 0.042);
+            melanger_impulsion_fm(&mut out, &mut env_buf, 0.25, 0.145, f1, 0.12, 0.015);
+        }
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Synthèse : Jardin (eau, bols chantants et bambou, en 225 Hz)
+// ---------------------------------------------------------------------------------------------------
+
+/// Bourdon en vague du Jardin : ruisseau calme et résonance grave de bol zen.
+fn synthetiser_bourdon_jardin(
+    fond: f32,
+    quinte: f32,
+    secs: f32,
+    attaque: f32,
+    extinction: f32,
+    graine: u32,
+) -> Vec<f32> {
+    let len = n_ech(secs);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let eau = bruit_passe_bande(len, 520.0, 2100.0, graine);
+    let mut r = Hasard::new(graine ^ 0x55AA);
+    let p1 = r.entre(0.0, TAU);
+    let p2 = r.entre(0.0, TAU);
+
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let env = env_vague(t, attaque, extinction, duree_reelle);
+        env_buf.push(env);
+
+        // Remous doux du courant sur des galets.
+        let remous = 0.58
+            + 0.22 * (TAU * 0.41 * t + p1).sin()
+            + 0.14 * (TAU * 0.77 * t + p2).sin()
+            + 0.06 * (TAU * 1.31 * t).sin();
+
+        let p0 = (TAU64 * fond as f64 * t_f64).sin() as f32 * 0.44
+            + (TAU64 * (fond as f64 + 0.30) * t_f64).sin() as f32 * 0.12;
+        let p5 = (TAU64 * quinte as f64 * t_f64).sin() as f32 * 0.32;
+        let p8 = (TAU64 * (fond as f64 * 2.0) * t_f64).sin() as f32 * 0.10 * env;
+
+        let s = p0 + p5 + p8;
+        out.push((s * 0.125 + eau[i] * remous * 0.19) * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// 1re voix du Jardin : bol chantant résonant, attaque lente 95 ms et battement doux.
+fn synthetiser_bol_zen(hz: f32, duree: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+
+    for i in 0..len {
+        let t_f64 = i as f64 / FREQ_ECH as f64;
+        let t = t_f64 as f32;
+        let att = if t < 0.095 { 0.5 - 0.5 * (PI * t / 0.095).cos() } else { 1.0 };
+        let rel = (-(t - 0.095).max(0.0) * 1.55).exp();
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.12);
+        let env = att * rel * fin;
+        env_buf.push(env);
+
+        let b1 = 0.62 * (TAU64 * hz as f64 * t_f64).sin() as f32
+            + 0.38 * (TAU64 * (hz as f64 + 0.92) * t_f64).sin() as f32;
+        let b2 = (0.15 * (TAU64 * (hz as f64 * 2.0) * t_f64).sin() as f32
+            + 0.09 * (TAU64 * (hz as f64 * 2.0 + 1.80) * t_f64).sin() as f32)
+            * (-t * 1.2).exp();
+        let b3 = 0.085 * (TAU64 * (hz as f64 * 3.0) * t_f64).sin() as f32 * (-t * 2.5).exp();
+        let b4 = 0.030 * (TAU64 * (hz as f64 * 4.0) * t_f64).sin() as f32 * (-t * 6.0).exp();
+
+        out.push((b1 + b2 + b3 + b4) * 0.180 * env);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture du Jardin : deux gouttes d'eau limpides, accordées dans la gamme 225 Hz.
+fn synthetiser_gouttes_eau(f0: f32, f1: f32) -> Vec<f32> {
+    let duree = 0.44f32;
+    let len = n_ech(duree);
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let (f_cible, u, gain, actif) = if t < 0.095 {
+            (f0, t / 0.095, 0.072f32, true)
+        } else if t >= 0.21 && t < 0.32 {
+            (f1, (t - 0.21) / 0.11, 0.056f32, true)
+        } else {
+            (f0, 0.0, 0.0, false)
+        };
+        if !actif {
+            out.push(0.0);
+            env_buf.push(0.0);
+            continue;
+        }
+        // Remontée rapide de hauteur propre à une goutte qui touche l'eau.
+        let f = f_cible * (0.76 + 0.24 * u.powf(0.45));
+        ph += f as f64 / FREQ_ECH as f64;
+        let att = (u / 0.14).min(1.0);
+        let env = (0.5 - 0.5 * (PI * att).cos()) * (1.0 - u).powf(2.4);
+        env_buf.push(env);
+        out.push((TAU64 * ph).sin() as f32 * env * gain);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+/// Texture du Jardin : souffle aérien de flûte de bambou.
+fn synthetiser_bambou(hz: f32, duree: f32, graine: u32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut r = Hasard::new(graine);
+    let brut: Vec<f32> = (0..len).map(|_| r.signe()).collect();
+    let air1 = filtrer_passe_bande_q(&brut, hz, 7.0);
+    let air2 = filtrer_passe_bande_q(&brut, hz * 2.0, 5.0);
+
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let mut ph = 0.0f64;
+
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let fin = fondu_fin_cosinus(t, duree_reelle, 0.11);
+        let att_ton = if t < 0.135 { 0.5 - 0.5 * (PI * t / 0.135).cos() } else { 1.0 };
+        let rel_ton = (-(t - 0.135).max(0.0) * 2.3).exp();
+        let env_ton = att_ton * rel_ton * fin;
+
+        let att_air = if t < 0.065 { 0.5 - 0.5 * (PI * t / 0.065).cos() } else { 1.0 };
+        let env_air = att_air * (-t * 2.8).exp() * fin;
+        env_buf.push(env_ton.max(env_air));
+
+        let glisse = 0.975 + 0.025 * (t / 0.12).min(1.0).sqrt();
+        let prof_vib = ((t - 0.25) / 0.25).clamp(0.0, 1.0);
+        let vib = 1.0 + 0.0032 * (TAU * 4.2 * t).sin() * prof_vib;
+        ph += (hz as f64 * glisse as f64 * vib as f64) / FREQ_ECH as f64;
+
+        let ang = TAU64 * ph;
+        let ton = (ang.sin() as f32)
+            + 0.13 * ((2.0 * ang).sin() as f32) * rel_ton
+            + 0.05 * ((3.0 * ang).sin() as f32) * rel_ton * rel_ton;
+        let souffle = (air1[i] + 0.5 * air2[i]) * 0.16 * env_air;
+        out.push(ton * 0.095 * env_ton + souffle);
+    }
+
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Profils de phrasé par univers
+// ---------------------------------------------------------------------------------------------------
+
+/// Style de construction mélodique de la 1re voix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StylePhrase {
+    /// Arches montantes puis descendantes (Le Pré, jour et soir).
+    Arche,
+    /// Motifs géométriques en deux cellules qui s'emboîtent (Atelier).
+    Emboite,
+    /// Dérive spatiale à intervalles amples et couleur mineure (Flotte).
+    Derive,
+    /// Gestes brefs et espacés de bols chantants (Jardin).
+    Zen,
+}
+
+/// Paramètres musicaux du séquenceur pour un univers et un moment.
+#[derive(Clone, Copy, Debug)]
+struct ProfilSeq {
+    degre_min: i32,
+    accord_initial: usize,
+    accord_min: f32,
+    accord_max: f32,
+    premier_silence: f32,
+    premiere_vague: f32,
+    vague_min: f32,
+    vague_max: f32,
+    vague_vol_min: f32,
+    vague_vol_max: f32,
+    phrase_min: usize,
+    phrase_max: usize,
+    note_esp_min: f32,
+    note_esp_max: f32,
+    note_vol_min: f32,
+    note_vol_max: f32,
+    echo_retard: f32,
+    echo_gain: f32,
+    silence_min: f32,
+    silence_max: f32,
+    gp_min: f32,
+    gp_max: f32,
+    gp_proba: f32,
+    gp_max_phrases: u32,
+    tex_premier_min: f32,
+    tex_premier_max: f32,
+    tex_base: f32,
+    tex_vol_min: f32,
+    tex_vol_max: f32,
+    tex_double_proba: f32,
+    tex_double_retard: f32,
+    style: StylePhrase,
+    cibles_accord0: [i32; 4],
+    cibles_accord1: [i32; 4],
+    proba_fin_stable: f32,
+}
+
+/// Renvoie le profil musical calibré pour `(univers, soir)`.
+fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
+    let soir_eff = soir && univers.a_version_soir();
+    match (univers, soir_eff) {
+        (Univers::Pre, false) => ProfilSeq {
+            degre_min: DEGRE_VOIX1_MIN,
+            accord_initial: 0,
+            accord_min: 45.0,
+            accord_max: 110.0,
+            premier_silence: 2.6,
+            premiere_vague: 0.4,
+            vague_min: 8.6,
+            vague_max: 12.8,
+            vague_vol_min: 0.75,
+            vague_vol_max: 0.90,
+            phrase_min: 3,
+            phrase_max: 7,
+            note_esp_min: 1.10,
+            note_esp_max: 1.90,
+            note_vol_min: 0.55,
+            note_vol_max: 0.78,
+            echo_retard: 0.90,
+            echo_gain: 0.28,
+            silence_min: 6.8,
+            silence_max: 16.8,
+            gp_min: 17.0,
+            gp_max: 33.0,
+            gp_proba: 0.30,
+            gp_max_phrases: 6,
+            tex_premier_min: 10.0,
+            tex_premier_max: 18.0,
+            tex_base: 23.9,
+            tex_vol_min: 0.65,
+            tex_vol_max: 0.85,
+            tex_double_proba: 0.35,
+            tex_double_retard: 0.38,
+            style: StylePhrase::Arche,
+            cibles_accord0: [2, 3, 5, 8],
+            cibles_accord1: [4, 5, 7, 9],
+            proba_fin_stable: 0.55,
+        },
+        (Univers::Pre, true) => ProfilSeq {
+            degre_min: -2,
+            accord_initial: 1, // Couleur nocturne sur vi dès l'ouverture.
+            accord_min: 55.0,
+            accord_max: 110.0,
+            premier_silence: 3.0,
+            premiere_vague: 0.5,
+            vague_min: 11.4,
+            vague_max: 16.6,
+            vague_vol_min: 0.68,
+            vague_vol_max: 0.84,
+            phrase_min: 3,
+            phrase_max: 5,
+            note_esp_min: 1.45,
+            note_esp_max: 2.45,
+            note_vol_min: 0.52,
+            note_vol_max: 0.72,
+            echo_retard: 1.10,
+            echo_gain: 0.26,
+            silence_min: 10.0,
+            silence_max: 20.0,
+            gp_min: 19.0,
+            gp_max: 35.0,
+            gp_proba: 0.36,
+            gp_max_phrases: 4,
+            tex_premier_min: 4.0,
+            tex_premier_max: 7.5,
+            tex_base: 13.0,
+            tex_vol_min: 0.68,
+            tex_vol_max: 0.88,
+            tex_double_proba: 0.40,
+            tex_double_retard: 0.58,
+            style: StylePhrase::Arche,
+            cibles_accord0: [-2, 0, 3, 5],
+            cibles_accord1: [-1, 0, 2, 4],
+            proba_fin_stable: 0.60,
+        },
+        (Univers::Atelier, _) => ProfilSeq {
+            degre_min: -8,
+            accord_initial: 0,
+            accord_min: 48.0,
+            accord_max: 100.0,
+            premier_silence: 2.4,
+            premiere_vague: 0.3,
+            vague_min: 8.4,
+            vague_max: 12.4,
+            vague_vol_min: 0.72,
+            vague_vol_max: 0.88,
+            phrase_min: 4,
+            phrase_max: 6,
+            note_esp_min: 0.82,
+            note_esp_max: 1.18,
+            note_vol_min: 0.54,
+            note_vol_max: 0.75,
+            echo_retard: 0.75,
+            echo_gain: 0.26,
+            silence_min: 6.5,
+            silence_max: 14.5,
+            gp_min: 15.0,
+            gp_max: 27.0,
+            gp_proba: 0.28,
+            gp_max_phrases: 5,
+            tex_premier_min: 5.0,
+            tex_premier_max: 9.0,
+            tex_base: 19.0,
+            tex_vol_min: 0.65,
+            tex_vol_max: 0.85,
+            tex_double_proba: 0.20,
+            tex_double_retard: 0.55,
+            style: StylePhrase::Emboite,
+            cibles_accord0: [-7, -5, -3, -2],
+            cibles_accord1: [-8, -6, -3, -1],
+            proba_fin_stable: 0.60,
+        },
+        (Univers::Flotte, _) => ProfilSeq {
+            degre_min: -8,
+            accord_initial: 0,
+            accord_min: 50.0,
+            accord_max: 105.0,
+            premier_silence: 2.8,
+            premiere_vague: 0.3,
+            vague_min: 8.8,
+            vague_max: 13.2,
+            vague_vol_min: 0.74,
+            vague_vol_max: 0.90,
+            phrase_min: 3,
+            phrase_max: 5,
+            note_esp_min: 1.35,
+            note_esp_max: 2.25,
+            note_vol_min: 0.54,
+            note_vol_max: 0.74,
+            echo_retard: 1.15,
+            echo_gain: 0.30,
+            silence_min: 7.0,
+            silence_max: 15.5,
+            gp_min: 16.0,
+            gp_max: 29.0,
+            gp_proba: 0.28,
+            gp_max_phrases: 5,
+            tex_premier_min: 4.5,
+            tex_premier_max: 8.5,
+            tex_base: 16.5,
+            tex_vol_min: 0.65,
+            tex_vol_max: 0.85,
+            tex_double_proba: 0.30,
+            tex_double_retard: 0.72,
+            style: StylePhrase::Derive,
+            cibles_accord0: [-8, -6, -3, -1],
+            cibles_accord1: [-7, -6, -4, -2],
+            proba_fin_stable: 0.60,
+        },
+        (Univers::Jardin, _) => ProfilSeq {
+            degre_min: -2,
+            accord_initial: 0,
+            accord_min: 55.0,
+            accord_max: 110.0,
+            premier_silence: 2.4,
+            premiere_vague: 0.3,
+            vague_min: 8.6,
+            vague_max: 12.6,
+            vague_vol_min: 0.70,
+            vague_vol_max: 0.85,
+            phrase_min: 2,
+            phrase_max: 4,
+            note_esp_min: 1.65,
+            note_esp_max: 2.65,
+            note_vol_min: 0.54,
+            note_vol_max: 0.74,
+            echo_retard: 1.25,
+            echo_gain: 0.22,
+            silence_min: 7.0,
+            silence_max: 15.0,
+            gp_min: 13.0,
+            gp_max: 22.0,
+            gp_proba: 0.26,
+            gp_max_phrases: 5,
+            tex_premier_min: 4.0,
+            tex_premier_max: 7.5,
+            tex_base: 14.5,
+            tex_vol_min: 0.65,
+            tex_vol_max: 0.85,
+            tex_double_proba: 0.18,
+            tex_double_retard: 0.85,
+            style: StylePhrase::Zen,
+            cibles_accord0: [-2, 0, 3, 5],
+            cibles_accord1: [-1, 0, 2, 4],
+            proba_fin_stable: 0.70,
+        },
+    }
+}
+
+/// Génère une phrase d'Atelier composée de deux cellules géométriques qui s'emboîtent.
+fn generer_phrase_emboitee(
+    hasard: &mut Hasard,
+    deg_min: i32,
+    deg_max: i32,
+    cibles: [i32; 4],
+    proba_fin_stable: f32,
+) -> Vec<i32> {
+    let taille_cell = if hasard.unite() < 0.45 { 2 } else { 3 };
+    let mut cell_a = Vec::with_capacity(taille_cell);
+    let dep = deg_min + hasard.indice((deg_max - deg_min + 1) as usize) as i32;
+    cell_a.push(dep);
+
+    let pas_cell = [-2i32, -1, 1, 2, 3];
+    let mut cur = dep;
+    let mut pas_faits = Vec::with_capacity(taille_cell - 1);
+    for _ in 1..taille_cell {
+        let p = pas_cell[hasard.indice(pas_cell.len())];
+        let cand = (cur + p).clamp(deg_min, deg_max);
+        let suiv = if cand == cur {
+            (cur - p.signum()).clamp(deg_min, deg_max)
+        } else {
+            cand
+        };
+        pas_faits.push(suiv - cur);
+        cur = suiv;
+        cell_a.push(cur);
+    }
+
+    let mut cell_b = Vec::with_capacity(taille_cell);
+    match hasard.indice(3) {
+        0 => {
+            // Translation complémentaire juste au-dessus ou au-dessous.
+            let decs = [-2i32, -1, 1, 2];
+            let mut d = decs[hasard.indice(decs.len())];
+            let min_a = *cell_a.iter().min().unwrap_or(&deg_min);
+            let max_a = *cell_a.iter().max().unwrap_or(&deg_max);
+            if min_a + d < deg_min || max_a + d > deg_max {
+                d = -d;
+            }
+            for &n in &cell_a {
+                cell_b.push((n + d).clamp(deg_min, deg_max));
+            }
+        }
+        1 => {
+            // Miroir renversé légèrement décalé.
+            let d = if cur > (deg_min + deg_max) / 2 { -1 } else { 1 };
+            for &n in cell_a.iter().rev() {
+                cell_b.push((n + d).clamp(deg_min, deg_max));
+            }
+        }
+        _ => {
+            // Inversion des intervalles en réponse à la première cellule.
+            let saut = if cur > (deg_min + deg_max) / 2 { -1 } else { 1 };
+            let mut x = (cur + saut).clamp(deg_min, deg_max);
+            cell_b.push(x);
+            for &p in &pas_faits {
+                let cand = (x - p).clamp(deg_min, deg_max);
+                x = if cand == x {
+                    (x + p.signum()).clamp(deg_min, deg_max)
+                } else {
+                    cand
+                };
+                cell_b.push(x);
+            }
+        }
+    }
+
+    if hasard.unite() < proba_fin_stable {
+        if let Some(dern) = cell_b.last_mut() {
+            *dern = cibles[hasard.indice(cibles.len())].clamp(deg_min, deg_max);
+        }
+    }
+
+    let mut phrase = Vec::with_capacity(taille_cell * 2);
+    phrase.extend(cell_a);
+    phrase.extend(cell_b);
+    phrase
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -540,7 +1875,7 @@ fn synthetiser_oiseau(f0: f32, f1: f32, graine: u32) -> Vec<f32> {
 pub struct NoteJouee {
     /// Indice dans `Banque::echantillons`.
     pub indice: usize,
-    /// Volume relatif dans `[0.0, 1.0]` (à multiplier par `GAIN_AMBIANCE` et le volume utilisateur).
+    /// Volume relatif dans `[0.0, 1.0]` (à multiplier par `GAIN_AMBIANCE` et le volume choisi).
     pub volume: f32,
     /// Rôle sonore.
     pub role: Role,
@@ -565,24 +1900,26 @@ struct EtatVoix {
     prochaine_note: f32,
     degre: i32,
     silence_jusqua: f32,
-    citation: Vec<i32>,
-    index_citation: usize,
+    notes_prevues: Vec<i32>,
+    index_prevue: usize,
+    en_citation: bool,
     phrases_sans_pause: u32,
     apres_grande_pause: bool,
 }
 
 impl EtatVoix {
-    fn new(premier_silence: f32) -> Self {
+    fn new(premier_silence: f32, degre_init: i32) -> Self {
         Self {
             restantes: 0,
             longueur_phrase: 0,
             sommet: 1,
             arche: true,
             prochaine_note: 0.0,
-            degre: 5,
+            degre: degre_init,
             silence_jusqua: premier_silence,
-            citation: Vec::new(),
-            index_citation: 0,
+            notes_prevues: Vec::new(),
+            index_prevue: 0,
+            en_citation: false,
             phrases_sans_pause: 0,
             // Évite une grande pause dès la toute première phrase.
             apres_grande_pause: true,
@@ -595,7 +1932,10 @@ impl EtatVoix {
 /// Appelé à chaque image via [`Sequenceur::avancer`]. Ne reçoit ni plateau ni solution.
 #[derive(Clone, Debug)]
 pub struct Sequenceur {
+    univers: Univers,
+    soir: bool,
     variante: Variante,
+    profil: ProfilSeq,
     hasard: Hasard,
     voix: VoixActives,
     temps: f32,
@@ -606,7 +1946,8 @@ pub struct Sequenceur {
     prochaine_vague: f32,
     grande_pause: bool,
     voix1: EtatVoix,
-    prochain_oiseau: f32,
+    prochaine_texture: f32,
+    derniere_texture: Option<usize>,
     differees: Vec<(f32, NoteJouee)>,
     derniere_reponse: f32,
     courtoisie_jusqua: f32,
@@ -622,33 +1963,66 @@ pub struct Sequenceur {
 }
 
 impl Sequenceur {
-    /// Crée un séquenceur avec la 1re voix seule (étape 0).
+    /// Crée un séquenceur en vagues adapté à `univers` et au mode `soir` (1re voix).
+    pub fn pour(univers: Univers, soir: bool, graine: u32) -> Self {
+        let soir_eff = soir && univers.a_version_soir();
+        let voix = if soir_eff { VoixActives::PREMIERE_SOIR } else { VoixActives::PREMIERE };
+        Self::pour_avec_voix(univers, soir_eff, graine, voix)
+    }
+
+    /// Crée un séquenceur en vagues adapté à `univers` et au mode `soir`, avec voix explicites.
+    pub fn pour_avec_voix(univers: Univers, soir: bool, graine: u32, voix: VoixActives) -> Self {
+        let soir_eff = soir && univers.a_version_soir();
+        let profil = profil_pour(univers, soir_eff);
+        Self::initialiser(univers, soir_eff, Variante::Vagues, profil, graine, voix)
+    }
+
+    /// Crée un séquenceur du Pré de jour dans la variante demandée (compatibilité).
     pub fn new(variante: Variante, graine: u32) -> Self {
         Self::avec_voix(variante, graine, VoixActives::PREMIERE)
     }
 
-    /// Crée un séquenceur avec un ensemble explicite de voix actives.
+    /// Crée un séquenceur du Pré de jour avec un ensemble explicite de voix actives.
     pub fn avec_voix(variante: Variante, graine: u32, voix: VoixActives) -> Self {
+        let soir_eff = variante == Variante::Vagues && voix.nocturne;
+        let profil = profil_pour(Univers::Pre, soir_eff);
+        Self::initialiser(Univers::Pre, soir_eff, variante, profil, graine, voix)
+    }
+
+    /// Construction interne commune à tous les constructeurs.
+    fn initialiser(
+        univers: Univers,
+        soir: bool,
+        variante: Variante,
+        profil: ProfilSeq,
+        graine: u32,
+        voix: VoixActives,
+    ) -> Self {
         let mut hasard = Hasard::new(graine);
-        let prochain_accord = hasard.entre(45.0, 95.0);
-        let prochain_oiseau = hasard.entre(10.0, 18.0);
+        let prochain_accord = hasard.entre(profil.accord_min, profil.accord_max.min(95.0));
+        let prochaine_texture = hasard.entre(profil.tex_premier_min, profil.tex_premier_max);
         let (cible_bourdon, premier_silence, prochaine_vague) = match variante {
             Variante::Boucle => ([1.0, 0.0], 2.8, 0.0),
-            Variante::Vagues => ([0.0, 0.0], 2.6, 0.4),
+            Variante::Vagues => ([0.0, 0.0], profil.premier_silence, profil.premiere_vague),
         };
+        let degre_init = profil.degre_min + 3;
         Self {
+            univers,
+            soir,
             variante,
+            profil,
             hasard,
             voix,
             temps: 0.0,
             vol_bourdon: [0.0, 0.0],
             cible_bourdon,
-            accord: 0,
+            accord: profil.accord_initial,
             prochain_accord,
             prochaine_vague,
             grande_pause: false,
-            voix1: EtatVoix::new(premier_silence),
-            prochain_oiseau,
+            voix1: EtatVoix::new(premier_silence, degre_init),
+            prochaine_texture,
+            derniere_texture: None,
             differees: Vec::new(),
             derniere_reponse: -100.0,
             courtoisie_jusqua: 0.0,
@@ -662,6 +2036,16 @@ impl Sequenceur {
             citer_prochain: false,
             phrases_jouees: 0,
         }
+    }
+
+    /// Univers actif du séquenceur.
+    pub fn univers(&self) -> Univers {
+        self.univers
+    }
+
+    /// Vrai si le mode nocturne est effectivement actif.
+    pub fn est_soir(&self) -> bool {
+        self.soir
     }
 
     /// Variante en cours (`Boucle` ou `Vagues`).
@@ -773,8 +2157,7 @@ impl Sequenceur {
 
     /// Signale une pose sur la ligne `degre` (jamais la justesse).
     ///
-    /// Applique la courtoisie (repousse la note suivante de 2 s) et l'écho rare
-    /// (3 poses sur 10, jamais deux fois en 6 s, retour 1,5 s plus tard).
+    /// Applique la courtoisie (2 s) et l'écho rare (3 poses sur 10, délai 6 s, retour à +1,5 s).
     pub fn on_pose(&mut self, degre: usize) {
         if self.en_pause || self.en_victoire {
             return;
@@ -797,8 +2180,8 @@ impl Sequenceur {
             && self.hasard.unite() < PROBA_ECHO_POSE
         {
             self.derniere_reponse = self.temps;
-            let d = plier_dans_tessiture(degre as i32);
-            let indice = INDICE_VOIX1_DEBUT + (d - DEGRE_VOIX1_MIN) as usize;
+            let d = plier_dans_tessiture(degre as i32, self.profil.degre_min);
+            let indice = INDICE_VOIX1_DEBUT + (d - self.profil.degre_min) as usize;
             self.differees.push((
                 self.temps + RETARD_ECHO_POSE_SECS,
                 NoteJouee {
@@ -839,7 +2222,7 @@ impl Sequenceur {
         let gain_global = self.gain_courant();
         let mut out = Vec::new();
 
-        // 1. Notes différées (écho final de phrase, réponse à une pose, second chant d'oiseau).
+        // 1. Notes différées (écho final de phrase, réponse à une pose, seconde texture).
         let mut restantes_diff = Vec::new();
         for (t, mut ev) in self.differees.drain(..) {
             if t <= now {
@@ -851,13 +2234,13 @@ impl Sequenceur {
         }
         self.differees = restantes_diff;
 
-        // 2. Harmonie et bourdon : accord nouveau toutes les 45 à 110 s.
+        // 2. Harmonie et bourdon : nouvel accord toutes les 45 à 110 s.
         if now >= self.prochain_accord && !self.grande_pause {
             self.accord = 1 - self.accord;
             if self.variante == Variante::Boucle {
                 self.cible_bourdon = if self.accord == 0 { [1.0, 0.0] } else { [0.0, 1.0] };
             }
-            self.prochain_accord = now + self.hasard.entre(45.0, 110.0);
+            self.prochain_accord = now + self.hasard.entre(self.profil.accord_min, self.profil.accord_max);
         }
 
         match self.variante {
@@ -871,19 +2254,19 @@ impl Sequenceur {
             Variante::Vagues => {
                 self.vol_bourdon = [0.0, 0.0];
                 if !self.grande_pause && now >= self.prochaine_vague {
-                    let vol = self.hasard.entre(0.75, 0.90) * gain_global;
+                    let vol = self.hasard.entre(self.profil.vague_vol_min, self.profil.vague_vol_max)
+                        * gain_global;
                     out.push(NoteJouee {
                         indice: self.accord,
                         volume: vol,
                         role: Role::Bourdon,
                     });
-                    // Horloge sans commune mesure avec les phrases (8,8 à 13,2 s).
-                    self.prochaine_vague = now + self.hasard.entre(8.8, 13.2);
+                    self.prochaine_vague = now + self.hasard.entre(self.profil.vague_min, self.profil.vague_max);
                 }
             }
         }
 
-        // 3. 1re voix (ocarina) : phrases espacées sans battue, entrecoupées de silences.
+        // 3. 1re voix : phrases espacées sans battue, entrecoupées de silences.
         if self.voix.premiere {
             if self.voix1.restantes == 0 {
                 if now >= self.voix1.silence_jusqua && now >= self.courtoisie_jusqua {
@@ -894,32 +2277,54 @@ impl Sequenceur {
             }
         }
 
-        // 4. Texture : oiseaux rares sur une horloge indépendante, hors phrase et hors pose.
-        if now >= self.prochain_oiseau {
+        // 4. Textures ponctuelles sur horloge indépendante, hors phrase et hors pose.
+        if now >= self.prochaine_texture {
             if !self.grande_pause && self.voix1.restantes == 0 && now >= self.courtoisie_jusqua {
-                let k = self.hasard.indice(NB_TEXTURES);
-                let vol = self.hasard.entre(0.65, 0.85) * gain_global;
-                out.push(NoteJouee {
-                    indice: INDICE_TEXTURE_DEBUT + k,
-                    volume: vol,
-                    role: Role::Texture,
-                });
-                if self.hasard.unite() < 0.35 {
-                    let k2 = (k + 1) % NB_TEXTURES;
-                    self.differees.push((
-                        now + 0.38,
-                        NoteJouee {
-                            indice: INDICE_TEXTURE_DEBUT + k2,
-                            volume: 0.55,
-                            role: Role::Texture,
-                        },
-                    ));
-                }
+                self.jouer_texture(now, gain_global, &mut out);
+                self.prochaine_texture = now + self.profil.tex_base * self.hasard.entre(0.7, 1.3);
+            } else if !self.grande_pause && !(self.univers == Univers::Pre && !self.soir) {
+                // Reporte légèrement pour entrer dans l'espace calme juste après la phrase.
+                self.prochaine_texture = now + self.hasard.entre(2.5, 4.5);
+            } else {
+                self.prochaine_texture = now + self.profil.tex_base * self.hasard.entre(0.7, 1.3);
             }
-            self.prochain_oiseau = now + 23.9 * self.hasard.entre(0.7, 1.3);
         }
 
         out
+    }
+
+    /// Déclenche une texture propre à l'univers et éventuellement une réponse différée.
+    fn jouer_texture(&mut self, now: f32, gain_global: f32, out: &mut Vec<NoteJouee>) {
+        let mut k = self.hasard.indice(NB_TEXTURES);
+        if !(self.univers == Univers::Pre && !self.soir) && Some(k) == self.derniere_texture {
+            k = (k + 1) % NB_TEXTURES;
+        }
+        self.derniere_texture = Some(k);
+
+        let vol = self.hasard.entre(self.profil.tex_vol_min, self.profil.tex_vol_max) * gain_global;
+        out.push(NoteJouee {
+            indice: INDICE_TEXTURE_DEBUT + k,
+            volume: vol,
+            role: Role::Texture,
+        });
+
+        // Seconde texture en réponse : pour le Pré de soir, deux grillons se répondent (jamais deux chouettes).
+        let autoriser_double = !(self.univers == Univers::Pre && self.soir && k == 2);
+        if autoriser_double && self.hasard.unite() < self.profil.tex_double_proba {
+            let k2 = if self.univers == Univers::Pre && self.soir {
+                1 - k
+            } else {
+                (k + 1) % NB_TEXTURES
+            };
+            self.differees.push((
+                now + self.profil.tex_double_retard,
+                NoteJouee {
+                    indice: INDICE_TEXTURE_DEBUT + k2,
+                    volume: 0.55,
+                    role: Role::Texture,
+                },
+            ));
+        }
     }
 
     /// Lance une nouvelle phrase de la 1re voix (générée ou citant un air déjà gagné).
@@ -935,6 +2340,9 @@ impl Sequenceur {
                 }
             }
         }
+
+        let deg_min = self.profil.degre_min;
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
 
         // Une phrase sur trois (ou la première après une victoire) cite un air déjà gagné.
         let doit_citer = !self.airs_gagnes.is_empty()
@@ -952,11 +2360,12 @@ impl Sequenceur {
             let max_dep = degres_air.len().saturating_sub(len_cit);
             let dep = if max_dep > 0 { self.hasard.indice(max_dep + 1) } else { 0 };
 
-            self.voix1.citation.clear();
+            self.voix1.notes_prevues.clear();
             for &d in &degres_air[dep..dep + len_cit] {
-                self.voix1.citation.push(plier_dans_tessiture(d as i32));
+                self.voix1.notes_prevues.push(plier_dans_tessiture(d as i32, deg_min));
             }
-            self.voix1.index_citation = 0;
+            self.voix1.index_prevue = 0;
+            self.voix1.en_citation = true;
             self.voix1.longueur_phrase = len_cit;
             self.voix1.restantes = len_cit;
             self.voix1.sommet = len_cit / 2;
@@ -966,18 +2375,52 @@ impl Sequenceur {
             return;
         }
 
-        let len = 3 + self.hasard.indice(5); // 3 à 7 notes
-        self.voix1.citation.clear();
-        self.voix1.index_citation = 0;
+        self.voix1.notes_prevues.clear();
+        self.voix1.index_prevue = 0;
+        self.voix1.en_citation = false;
+
+        if self.variante == Variante::Vagues && self.profil.style == StylePhrase::Emboite {
+            let cibles = if self.accord == 0 {
+                self.profil.cibles_accord0
+            } else {
+                self.profil.cibles_accord1
+            };
+            let motif = generer_phrase_emboitee(
+                &mut self.hasard,
+                deg_min,
+                deg_max,
+                cibles,
+                self.profil.proba_fin_stable,
+            );
+            let len = motif.len();
+            self.voix1.notes_prevues = motif;
+            self.voix1.longueur_phrase = len;
+            self.voix1.restantes = len;
+            self.voix1.sommet = len / 2;
+            self.voix1.arche = true;
+            self.voix1.prochaine_note = now;
+            self.phrases_jouees += 1;
+            return;
+        }
+
+        let span = self.profil.phrase_max - self.profil.phrase_min + 1;
+        let len = self.profil.phrase_min + self.hasard.indice(span);
         self.voix1.longueur_phrase = len;
         self.voix1.restantes = len;
         if self.variante == Variante::Vagues {
             self.voix1.arche = self.hasard.unite() < 0.75;
             self.voix1.sommet = if len <= 3 { 1 } else { 1 + self.hasard.indice(len - 2) };
-            self.voix1.degre = if self.voix1.arche {
-                DEGRE_VOIX1_MIN + self.hasard.indice(6) as i32
-            } else {
-                5 + self.hasard.indice(5) as i32
+            self.voix1.degre = match self.profil.style {
+                StylePhrase::Arche => {
+                    if self.voix1.arche {
+                        deg_min + self.hasard.indice(6) as i32
+                    } else {
+                        (deg_min + 3 + self.hasard.indice(5) as i32).min(deg_max)
+                    }
+                }
+                StylePhrase::Derive | StylePhrase::Zen | StylePhrase::Emboite => {
+                    deg_min + self.hasard.indice(NB_NOTES_VOIX1) as i32
+                }
             };
         }
         self.voix1.prochaine_note = now;
@@ -988,27 +2431,26 @@ impl Sequenceur {
     fn jouer_note_voix1(&mut self, now: f32, gain_global: f32, out: &mut Vec<NoteJouee>) {
         let idx_note = self.voix1.longueur_phrase - self.voix1.restantes;
         let est_derniere = self.voix1.restantes == 1;
-        let en_citation = self.voix1.index_citation < self.voix1.citation.len();
+        let a_prevue = self.voix1.index_prevue < self.voix1.notes_prevues.len();
 
-        if en_citation {
-            self.voix1.degre = self.voix1.citation[self.voix1.index_citation];
-            self.voix1.index_citation += 1;
+        if a_prevue {
+            self.voix1.degre = self.voix1.notes_prevues[self.voix1.index_prevue];
+            self.voix1.index_prevue += 1;
         } else {
             self.choisir_degre_voix1(idx_note, est_derniere);
         }
 
-        let vol_base = self.hasard.entre(0.55, 0.78);
+        let vol_base = self.hasard.entre(self.profil.note_vol_min, self.profil.note_vol_max);
         let vol = match self.variante {
             Variante::Boucle => vol_base,
             Variante::Vagues => {
-                // Courbe en vague : plus présent près du sommet, plus doux aux bords.
                 let denom = self.voix1.longueur_phrase.max(2) as f32;
                 let dist = (idx_note as f32 - self.voix1.sommet as f32).abs() / denom;
-                vol_base * (1.0 - 0.30 * dist.clamp(0.0, 1.0))
+                vol_base * (1.0 - 0.25 * dist.clamp(0.0, 1.0))
             }
         };
 
-        let indice = INDICE_VOIX1_DEBUT + (self.voix1.degre - DEGRE_VOIX1_MIN) as usize;
+        let indice = INDICE_VOIX1_DEBUT + (self.voix1.degre - self.profil.degre_min) as usize;
         out.push(NoteJouee {
             indice,
             volume: vol * gain_global,
@@ -1017,25 +2459,38 @@ impl Sequenceur {
 
         self.voix1.restantes -= 1;
         if self.voix1.restantes == 0 {
-            // Un seul écho discret en fin de phrase pour qu'elle se fonde dans le silence.
-            self.differees.push((
-                now + 0.90,
-                NoteJouee {
-                    indice,
-                    volume: vol * 0.28,
-                    role: Role::Voix(Voix::Premiere),
-                },
-            ));
+            if self.profil.echo_gain > 0.0 {
+                self.differees.push((
+                    now + self.profil.echo_retard,
+                    NoteJouee {
+                        indice,
+                        volume: vol * self.profil.echo_gain,
+                        role: Role::Voix(Voix::Premiere),
+                    },
+                ));
+            }
             self.planifier_silence(now);
         } else {
-            let delai = if en_citation {
-                self.hasard.entre(1.10, 1.85)
+            let delai = if self.voix1.en_citation {
+                self.hasard.entre(
+                    self.profil.note_esp_min.max(1.10),
+                    self.profil.note_esp_max.max(1.85),
+                )
             } else {
                 match self.variante {
                     Variante::Boucle => self.hasard.entre(1.00, 1.75),
                     Variante::Vagues => {
-                        let base = self.hasard.entre(1.10, 1.90);
-                        if idx_note == self.voix1.sommet { base + 0.18 } else { base }
+                        if self.profil.style == StylePhrase::Emboite
+                            && idx_note + 1 == self.voix1.longueur_phrase / 2
+                        {
+                            // Courte respiration entre la première cellule et sa réponse.
+                            self.hasard.entre(1.38, 1.82)
+                        } else {
+                            let base = self
+                                .hasard
+                                .entre(self.profil.note_esp_min, self.profil.note_esp_max);
+                            if idx_note == self.voix1.sommet { base + 0.18 } else { base }
+                        }
                     }
                 }
             };
@@ -1043,47 +2498,65 @@ impl Sequenceur {
         }
     }
 
-    /// Choisit le prochain degré de la 1re voix, toujours dans `DEGRE_VOIX1_MIN..=DEGRE_VOIX1_MAX`.
+    /// Choisit le prochain degré de la 1re voix, dans la tessiture de l'univers.
     fn choisir_degre_voix1(&mut self, idx_note: usize, est_derniere: bool) {
+        let deg_min = self.profil.degre_min;
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
         match self.variante {
             Variante::Boucle => {
                 let pas_possibles = [-3, -2, -1, -1, 1, 1, 2, 3];
                 let pas = pas_possibles[self.hasard.indice(pas_possibles.len())];
-                let cand = (self.voix1.degre + pas).clamp(DEGRE_VOIX1_MIN, DEGRE_VOIX1_MAX);
+                let cand = (self.voix1.degre + pas).clamp(deg_min, deg_max);
                 self.voix1.degre = if cand == self.voix1.degre {
-                    // Rebond doux aux bords de la tessiture.
-                    (self.voix1.degre - pas).clamp(DEGRE_VOIX1_MIN, DEGRE_VOIX1_MAX)
+                    (self.voix1.degre - pas).clamp(deg_min, deg_max)
                 } else {
                     cand
                 };
                 if est_derniere && self.hasard.unite() < 0.65 {
-                    // Fin stable sur tonique (La4 = 5) ou quinte (Mi4 = 3, Mi5 = 8), ou Fa♯4 (4) sur vi.
                     let cibles = if self.accord == 0 { [5, 8, 3] } else { [4, 5, 8] };
                     self.voix1.degre = cibles[self.hasard.indice(cibles.len())];
                 }
             }
             Variante::Vagues => {
                 if idx_note > 0 {
-                    let pas_possibles = if self.voix1.arche {
-                        if idx_note <= self.voix1.sommet {
-                            [1, 2, 3, -1]
-                        } else {
-                            [-1, -2, -3, 1]
+                    let pas = match self.profil.style {
+                        StylePhrase::Arche | StylePhrase::Emboite => {
+                            let liste = if self.voix1.arche {
+                                if idx_note <= self.voix1.sommet {
+                                    [1, 2, 3, -1]
+                                } else {
+                                    [-1, -2, -3, 1]
+                                }
+                            } else {
+                                [-1, -2, -3, 1]
+                            };
+                            liste[self.hasard.indice(liste.len())]
                         }
-                    } else {
-                        [-1, -2, -3, 1]
+                        StylePhrase::Derive => {
+                            // Grands intervalles spatiaux.
+                            let liste = [-4, -3, -2, -1, 1, 2, 3, 4];
+                            liste[self.hasard.indice(liste.len())]
+                        }
+                        StylePhrase::Zen => {
+                            // Quintes, octaves et pas sobres de bol chantant.
+                            let liste = [-5, -3, -2, -1, 2, 3, 5, 1];
+                            liste[self.hasard.indice(liste.len())]
+                        }
                     };
-                    let pas = pas_possibles[self.hasard.indice(pas_possibles.len())];
-                    let cand = (self.voix1.degre + pas).clamp(DEGRE_VOIX1_MIN, DEGRE_VOIX1_MAX);
+                    let cand = (self.voix1.degre + pas).clamp(deg_min, deg_max);
                     self.voix1.degre = if cand == self.voix1.degre {
-                        (self.voix1.degre - pas.signum()).clamp(DEGRE_VOIX1_MIN, DEGRE_VOIX1_MAX)
+                        (self.voix1.degre - pas.signum()).clamp(deg_min, deg_max)
                     } else {
                         cand
                     };
                 }
-                if est_derniere && self.hasard.unite() < 0.55 {
-                    let cibles = if self.accord == 0 { [2, 3, 5, 8] } else { [4, 5, 7, 9] };
-                    self.voix1.degre = cibles[self.hasard.indice(cibles.len())];
+                if est_derniere && self.hasard.unite() < self.profil.proba_fin_stable {
+                    let cibles = if self.accord == 0 {
+                        self.profil.cibles_accord0
+                    } else {
+                        self.profil.cibles_accord1
+                    };
+                    self.voix1.degre = cibles[self.hasard.indice(cibles.len())].clamp(deg_min, deg_max);
                 }
             }
         }
@@ -1099,7 +2572,8 @@ impl Sequenceur {
             }
             Variante::Vagues => {
                 !self.voix1.apres_grande_pause
-                    && (self.voix1.phrases_sans_pause >= 6 || self.hasard.unite() < 0.30)
+                    && (self.voix1.phrases_sans_pause >= self.profil.gp_max_phrases
+                        || self.hasard.unite() < self.profil.gp_proba)
             }
         };
 
@@ -1113,7 +2587,8 @@ impl Sequenceur {
                     self.voix1.silence_jusqua = now + self.hasard.entre(32.0, 66.0);
                 }
                 Variante::Vagues => {
-                    self.voix1.silence_jusqua = now + self.hasard.entre(20.0, 40.0);
+                    self.voix1.silence_jusqua =
+                        now + self.hasard.entre(self.profil.gp_min, self.profil.gp_max);
                 }
             }
         } else {
@@ -1123,7 +2598,8 @@ impl Sequenceur {
                     self.voix1.silence_jusqua = now + self.hasard.entre(6.0, 20.0);
                 }
                 Variante::Vagues => {
-                    self.voix1.silence_jusqua = now + self.hasard.entre(7.0, 18.0);
+                    self.voix1.silence_jusqua =
+                        now + self.hasard.entre(self.profil.silence_min, self.profil.silence_max);
                 }
             }
         }
@@ -1216,7 +2692,11 @@ pub fn raccord_boucle(ech: &[f32]) -> (f32, f32) {
 pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) -> Vec<f32> {
     let len = n_ech(secs);
     let mut mix = vec![0.0f32; len];
-    let mut seq = Sequenceur::new(banque.variante, graine);
+    let mut seq = if banque.variante == Variante::Boucle {
+        Sequenceur::new(Variante::Boucle, graine)
+    } else {
+        Sequenceur::pour(banque.univers, banque.soir, graine)
+    };
     let mut actives: Vec<(usize, usize, f32)> = Vec::new();
     let mut pos_bourdon = [0usize; 2];
     let mut i0 = 0usize;
@@ -1270,54 +2750,204 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    /// Simule `secs` secondes de séquenceur et mesure la part de silence sur des tranches de 0,25 s.
+    /// Les cinq ambiances distinctes implémentées : quatre de jour et le soir du Pré.
+    const CINQ_AMBIANCES: [(Univers, bool); 5] = [
+        (Univers::Pre, false),
+        (Univers::Pre, true),
+        (Univers::Atelier, false),
+        (Univers::Flotte, false),
+        (Univers::Jardin, false),
+    ];
+
+    /// Simule `secs` secondes de séquenceur et mesure la part de silence sous −50 dBFS (tranches 0,25 s).
     fn simuler_part_silence(banque: &Banque, secs: f32, graine: u32) -> f32 {
-        let pas_grille = 0.25f32;
-        let nb_cases = (secs / pas_grille).ceil() as usize;
-        let mut audible = vec![false; nb_cases];
-        let mut seq = Sequenceur::new(banque.variante, graine);
+        let pas = 0.25f32;
+        let ech_par_tranche = n_ech(pas).max(1);
+        let nb_cases = (secs / pas).ceil() as usize;
+        let mut energie = vec![0.0f32; nb_cases];
+
+        // Précalcule le RMS de chaque échantillon par tranche de 0,25 s.
+        let rms_tranches: Vec<Vec<f32>> = banque
+            .echantillons
+            .iter()
+            .map(|e| {
+                e.chunks(ech_par_tranche)
+                    .map(|ch| {
+                        let sc: f64 = ch.iter().map(|&v| (v as f64) * (v as f64)).sum();
+                        (sc / ch.len().max(1) as f64).sqrt() as f32
+                    })
+                    .collect()
+            })
+            .collect();
+        let rms_bourdon: [f32; 2] = [
+            (banque.echantillons[0].iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>()
+                / banque.echantillons[0].len().max(1) as f64)
+                .sqrt() as f32,
+            (banque.echantillons[1].iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>()
+                / banque.echantillons[1].len().max(1) as f64)
+                .sqrt() as f32,
+        ];
+
+        let mut seq = if banque.variante == Variante::Boucle {
+            Sequenceur::new(Variante::Boucle, graine)
+        } else {
+            Sequenceur::pour(banque.univers, banque.soir, graine)
+        };
         let dt = 1.0 / 60.0;
         let trames = (secs * 60.0) as usize;
+        let mut derniere_case_b = usize::MAX;
 
         for _ in 0..trames {
             let t0 = seq.temps();
             let notes = seq.avancer(dt);
-            let vols = seq.volumes_bourdon();
-            // Le bourdon bouclé franchit −50 dBFS au-delà de ~0,15 de volume.
-            if vols[0] > 0.15 || vols[1] > 0.15 {
-                let c = (t0 / pas_grille) as usize;
-                if c < nb_cases {
-                    audible[c] = true;
+            let c0 = (t0 / pas).floor().max(0.0) as usize;
+            if banque.variante == Variante::Boucle && c0 < nb_cases && c0 != derniere_case_b {
+                derniere_case_b = c0;
+                let vols = seq.volumes_bourdon();
+                for k in 0..2 {
+                    let r = vols[k] * 0.9 * GAIN_AMBIANCE * rms_bourdon[k];
+                    energie[c0] += r * r;
                 }
             }
             for ev in notes {
-                if ev.volume < 0.08 {
+                if ev.indice >= rms_tranches.len() {
                     continue;
                 }
-                let dur = banque.infos[ev.indice].duree;
-                let (deb, fin) = match ev.role {
-                    Role::Bourdon => (t0 + 0.50, t0 + (dur - 0.75).max(0.50)),
-                    Role::Voix(_) => (t0 + 0.05, t0 + (dur - 0.15).max(0.05)),
-                    Role::Texture => (t0, t0 + dur),
-                };
-                let c0 = (deb / pas_grille).floor().max(0.0) as usize;
-                let c1 = (fin / pas_grille).ceil().max(0.0) as usize;
-                for c in c0..c1.min(nb_cases) {
-                    audible[c] = true;
+                let gain = ev.volume * GAIN_AMBIANCE;
+                for (j, &r_seg) in rms_tranches[ev.indice].iter().enumerate() {
+                    let c = c0 + j;
+                    if c < nb_cases {
+                        let r = r_seg * gain;
+                        energie[c] += r * r;
+                    }
                 }
             }
         }
-        let sil = audible.iter().filter(|&&a| !a).count();
+
+        let seuil_carre = 10.0f32.powf(-50.0 / 10.0);
+        let sil = energie.iter().filter(|&&e| e < seuil_carre).count();
         sil as f32 / nb_cases as f32
     }
 
+    /// Transformée spectrale rapide en place sur `N` puissance de 2 (parties réelle et imaginaire).
+    fn fft_en_place(re: &mut [f64], im: &mut [f64]) {
+        let n = re.len();
+        let mut j = 0usize;
+        for i in 1..n {
+            let mut bit = n >> 1;
+            while j & bit != 0 {
+                j ^= bit;
+                bit >>= 1;
+            }
+            j ^= bit;
+            if i < j {
+                re.swap(i, j);
+                im.swap(i, j);
+            }
+        }
+        let mut taille = 2usize;
+        while taille <= n {
+            let ang = -TAU64 / taille as f64;
+            let (w_re, w_im) = (ang.cos(), ang.sin());
+            let demi = taille / 2;
+            let mut debut = 0usize;
+            while debut < n {
+                let (mut cur_re, mut cur_im) = (1.0f64, 0.0f64);
+                for k in 0..demi {
+                    let u = debut + k;
+                    let v = u + demi;
+                    let t_re = cur_re * re[v] - cur_im * im[v];
+                    let t_im = cur_re * im[v] + cur_im * re[v];
+                    re[v] = re[u] - t_re;
+                    im[v] = im[u] - t_im;
+                    re[u] += t_re;
+                    im[u] += t_im;
+                    let nr = cur_re * w_re - cur_im * w_im;
+                    let ni = cur_re * w_im + cur_im * w_re;
+                    cur_re = nr;
+                    cur_im = ni;
+                }
+                debut += taille;
+            }
+            taille <<= 1;
+        }
+    }
+
+    /// Profil spectral normalisé sur 7 bandes d'octave (60 Hz à 7 680 Hz).
+    fn spectre_bandes(ech: &[f32], debut: usize) -> [f64; 7] {
+        const N: usize = 2048;
+        let mut re = [0.0f64; N];
+        let mut im = [0.0f64; N];
+        let dep = debut.min(ech.len().saturating_sub(N));
+        let dispo = ech.len().saturating_sub(dep).min(N);
+        for i in 0..dispo {
+            // Fenêtre en cosinus doux.
+            let w = 0.5 - 0.5 * (TAU64 * i as f64 / N as f64).cos();
+            re[i] = ech[dep + i] as f64 * w;
+        }
+        fft_en_place(&mut re, &mut im);
+
+        let bornes = [60.0f64, 120.0, 240.0, 480.0, 960.0, 1920.0, 3840.0, 7680.0];
+        let mut bandes = [0.0f64; 7];
+        for k in 1..(N / 2) {
+            let hz = k as f64 * FREQ_ECH as f64 / N as f64;
+            if hz < bornes[0] || hz >= bornes[7] {
+                continue;
+            }
+            let p = re[k] * re[k] + im[k] * im[k];
+            for b in 0..7 {
+                if hz >= bornes[b] && hz < bornes[b + 1] {
+                    bandes[b] += p;
+                    break;
+                }
+            }
+        }
+        let total: f64 = bandes.iter().sum();
+        if total > 1e-18 {
+            for v in &mut bandes {
+                *v /= total;
+            }
+        }
+        bandes
+    }
+
+    /// Profil spectral cumulé des trois textures d'une banque (centré sur le pic de chacune).
+    fn spectre_textures(banque: &Banque) -> [f64; 7] {
+        let mut acc = [0.0f64; 7];
+        for k in 0..NB_TEXTURES {
+            let e = &banque.echantillons[INDICE_TEXTURE_DEBUT + k];
+            let (idx_pic, _) = e
+                .iter()
+                .enumerate()
+                .fold((0usize, 0.0f32), |best, (i, &v)| {
+                    if v.abs() > best.1 { (i, v.abs()) } else { best }
+                });
+            let dep = idx_pic.saturating_sub(1024);
+            let s = spectre_bandes(e, dep);
+            for b in 0..7 {
+                acc[b] += s[b] / NB_TEXTURES as f64;
+            }
+        }
+        acc
+    }
+
+    /// Distance L1 entre deux profils spectraux normalisés.
+    fn dist_l1(a: &[f64; 7], b: &[f64; 7]) -> f64 {
+        a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).sum()
+    }
+
     #[test]
-    fn determinisme_meme_graine_meme_suite() {
-        for variante in [Variante::Boucle, Variante::Vagues] {
-            for graine in [0u32, 42, 1337] {
-                let mut a = Sequenceur::new(variante, graine);
-                let mut b = Sequenceur::new(variante, graine);
-                let mut c = Sequenceur::new(variante, graine.wrapping_add(1));
+    fn determinisme_tous_univers_et_soir() {
+        for (univers, soir) in CINQ_AMBIANCES {
+            // La synthèse de la banque est déterministe.
+            let b1 = Banque::pour(univers, soir);
+            let b2 = Banque::pour(univers, soir);
+            assert_eq!(b1.echantillons, b2.echantillons, "banque non déterministe : {univers:?}");
+
+            for graine in [0u32, 42] {
+                let mut a = Sequenceur::pour(univers, soir, graine);
+                let mut b = Sequenceur::pour(univers, soir, graine);
+                let mut c = Sequenceur::pour(univers, soir, graine.wrapping_add(1));
                 let dt = 1.0 / 60.0;
                 let mut diff_autre_graine = false;
 
@@ -1331,114 +2961,168 @@ mod tests {
                     let ea = a.avancer(dt);
                     let eb = b.avancer(dt);
                     let ec = c.avancer(dt);
-                    assert_eq!(ea, eb, "divergence pour {variante:?}, graine {graine}, trame {k}");
-                    assert_eq!(a.volumes_bourdon(), b.volumes_bourdon());
+                    assert_eq!(ea, eb, "divergence pour {univers:?} (soir={soir}), trame {k}");
                     if ea != ec {
                         diff_autre_graine = true;
                     }
                 }
-                assert!(diff_autre_graine, "deux graines distinctes doivent diverger");
+                assert!(diff_autre_graine, "deux graines distinctes doivent diverger ({univers:?})");
             }
         }
+
+        // Vérifie aussi l'ancienne variante Boucle.
+        let mut a = Sequenceur::new(Variante::Boucle, 1337);
+        let mut b = Sequenceur::new(Variante::Boucle, 1337);
+        for _ in 0..6_000 {
+            assert_eq!(a.avancer(1.0 / 60.0), b.avancer(1.0 / 60.0));
+            assert_eq!(a.volumes_bourdon(), b.volumes_bourdon());
+        }
+
+        // Vérifie la plage horaire du soir (21 h à 9 h) et le repli jour des autres univers.
+        for h in [21u8, 22, 23, 0, 4, 8] {
+            assert!(Univers::est_heure_soir(h), "{h} h devrait être le soir");
+        }
+        for h in [9u8, 10, 14, 18, 20] {
+            assert!(!Univers::est_heure_soir(h), "{h} h devrait être le jour");
+        }
+        for u in [Univers::Atelier, Univers::Flotte, Univers::Jardin] {
+            let jour = Banque::pour(u, false);
+            let soir = Banque::pour(u, true);
+            assert!(!soir.soir);
+            assert_eq!(jour.echantillons, soir.echantillons);
+        }
+        assert!(Banque::pour(Univers::Pre, true).soir);
     }
 
     #[test]
-    fn proportion_de_silence() {
-        for variante in [Variante::Boucle, Variante::Vagues] {
-            let banque = Banque::pre(variante);
-            for graine in [1u32, 2, 3, 7] {
+    fn proportion_de_silence_tous_univers_et_soir() {
+        let mut sil_pre_jour_moy = 0.0f32;
+        let mut sil_pre_soir_moy = 0.0f32;
+        let graines = [1u32, 3, 7];
+
+        for univers in Univers::TOUS {
+            let banque = Banque::pour(univers, false);
+            for &graine in &graines {
                 let part = simuler_part_silence(&banque, 1800.0, graine);
                 assert!(
-                    (0.30..=0.60).contains(&part),
-                    "silence hors [30%, 60%] pour {variante:?} (graine {graine}) : {:.1}%",
+                    (0.30..=0.50).contains(&part),
+                    "silence hors [30%, 50%] pour {univers:?} (graine {graine}) : {:.1}%",
                     part * 100.0
                 );
+                if univers == Univers::Pre {
+                    sil_pre_jour_moy += part / graines.len() as f32;
+                }
             }
         }
-    }
 
-    #[test]
-    fn aucune_note_hors_de_la_gamme() {
-        for base in [BASE_PRE, BASE_JARDIN, BASE_ATELIER] {
-            for variante in [Variante::Boucle, Variante::Vagues] {
-                let banque = Banque::construire(base, variante);
-                assert_eq!(banque.echantillons.len(), banque.infos.len());
-                for (idx, info) in banque.infos.iter().enumerate() {
-                    assert!(
-                        est_dans_gamme(base, info.freq_hz, 5.0),
-                        "échantillon {idx} ({:?}, {:.2} Hz) hors gamme de {base} Hz",
-                        info.role,
-                        info.freq_hz
-                    );
-                }
-
-                // Vérifie toutes les notes émises sur 30 min, avec poses et airs gagnés.
-                let mut seq = Sequenceur::new(variante, 99);
-                let airs = [AirGagne { id: 1, degres: vec![0, 3, 6, 1, 4, 7, 2, 5] }];
-                seq.charger_airs(&airs, Some(2));
-                let dt = 1.0 / 60.0;
-                let mut total_emises = 0usize;
-                for k in 0..108_000 {
-                    if k % 420 == 200 {
-                        seq.on_pose((k / 420) % 11);
-                    }
-                    for ev in seq.avancer(dt) {
-                        assert!(ev.indice < banque.infos.len());
-                        let hz = banque.infos[ev.indice].freq_hz;
-                        assert!(
-                            est_dans_gamme(base, hz, 5.0),
-                            "note émise {:.2} Hz hors gamme de {base} Hz",
-                            hz
-                        );
-                        total_emises += 1;
-                    }
-                }
-                assert!(total_emises > 50, "trop peu de notes émises");
-            }
-        }
-    }
-
-    #[test]
-    fn volume_crete_sous_pose() {
-        for variante in [Variante::Boucle, Variante::Vagues] {
-            let banque = Banque::pre(variante);
+        let banque_soir = Banque::pour(Univers::Pre, true);
+        for &graine in &graines {
+            let part = simuler_part_silence(&banque_soir, 1800.0, graine);
             assert!(
-                banque.duree_totale() <= PLAFOND_BANQUE_SECS,
-                "banque {variante:?} trop longue : {:.2} s",
-                banque.duree_totale()
+                (0.42..=0.62).contains(&part),
+                "silence hors [42%, 62%] pour Le Pré soir (graine {graine}) : {:.1}%",
+                part * 100.0
             );
+            sil_pre_soir_moy += part / graines.len() as f32;
+        }
+        assert!(
+            sil_pre_soir_moy > sil_pre_jour_moy + 0.05,
+            "le soir du Pré ({:.1}%) doit avoir plus de silence que le jour ({:.1}%)",
+            sil_pre_soir_moy * 100.0,
+            sil_pre_jour_moy * 100.0
+        );
+
+        // Maintient le contrôle de la variante Boucle.
+        let b_boucle = Banque::pre(Variante::Boucle);
+        let p_boucle = simuler_part_silence(&b_boucle, 1800.0, 7);
+        assert!((0.30..=0.60).contains(&p_boucle), "silence Boucle : {:.1}%", p_boucle * 100.0);
+    }
+
+    #[test]
+    fn aucune_note_hors_de_la_gamme_tous_univers_et_soir() {
+        for (univers, soir) in CINQ_AMBIANCES {
+            let banque = Banque::pour(univers, soir);
+            let base = univers.base_hz();
+            assert_eq!(banque.base_hz, base);
+            assert_eq!(banque.variante, Variante::Vagues);
+            assert_eq!(banque.echantillons.len(), banque.infos.len());
+
+            for (idx, info) in banque.infos.iter().enumerate() {
+                assert!(!info.boucle, "aucun son ne doit boucler ({univers:?}, idx {idx})");
+                assert!(
+                    est_dans_gamme(base, info.freq_hz, 5.0),
+                    "{univers:?} (soir={soir}) éch. {idx} ({:?}, {:.2} Hz) hors gamme de {base} Hz",
+                    info.role,
+                    info.freq_hz
+                );
+            }
+
+            // Vérifie toutes les notes émises sur 30 min avec poses et airs gagnés.
+            let mut seq = Sequenceur::pour(univers, soir, 99);
+            let airs = [AirGagne { id: 1, degres: vec![0, 3, 6, 1, 4, 7, 2, 5] }];
+            seq.charger_airs(&airs, Some(2));
+            let dt = 1.0 / 60.0;
+            let mut total_emises = 0usize;
+            for k in 0..108_000 {
+                if k % 420 == 200 {
+                    seq.on_pose((k / 420) % 11);
+                }
+                for ev in seq.avancer(dt) {
+                    assert!(ev.indice < banque.infos.len());
+                    let hz = banque.infos[ev.indice].freq_hz;
+                    assert!(
+                        est_dans_gamme(base, hz, 5.0),
+                        "{univers:?} note émise {:.2} Hz hors gamme de {base} Hz",
+                        hz
+                    );
+                    total_emises += 1;
+                }
+            }
+            assert!(total_emises > 50, "trop peu de notes émises pour {univers:?}");
+        }
+    }
+
+    #[test]
+    fn volume_crete_sous_pose_et_budget_30s() {
+        for (univers, soir) in CINQ_AMBIANCES {
+            let banque = Banque::pour(univers, soir);
+            let dur = banque.duree_totale();
+            assert!(
+                dur <= PLAFOND_BANQUE_SECS,
+                "banque {univers:?} (soir={soir}) dépasse 30 s : {dur:.2} s"
+            );
+
             let mix = rendre_ambiance_seule(&banque, 180.0, 60.0, 7);
             let m = mesurer_audio(&mix);
-            assert!(!m.a_nan, "NaN ou Inf détecté pour {variante:?}");
+            assert!(!m.a_nan, "NaN ou Inf détecté pour {univers:?} (soir={soir})");
             assert!(
-                m.crete < CRETE_POSE_REF,
-                "crête {:?} ({:.3}) >= pose ({:.3})",
-                variante,
+                m.crete <= SEUIL_CRETE_AMBIANCE,
+                "crête {univers:?} (soir={soir}) trop forte ({:.3} > {:.3}, −6 dB sous pose)",
                 m.crete,
-                CRETE_POSE_REF
+                SEUIL_CRETE_AMBIANCE
             );
             assert!(
-                m.crete < 0.25,
-                "crête {variante:?} ({:.3}) >= 0,25",
-                m.crete
-            );
-            assert!(
-                m.crete > 0.03,
-                "signal {variante:?} quasi muet ({:.4})",
+                m.crete > 0.025,
+                "signal {univers:?} (soir={soir}) quasi muet ({:.4})",
                 m.crete
             );
             assert!(
                 m.composante_continue.abs() < 1e-3,
-                "composante continue trop forte pour {variante:?} : {:.6}",
+                "composante continue trop forte pour {univers:?} : {:.6}",
                 m.composante_continue
             );
         }
+
+        // Vérifie aussi Boucle.
+        let b_boucle = Banque::pre(Variante::Boucle);
+        assert!(b_boucle.duree_totale() <= 20.0);
+        let m_boucle = mesurer_audio(&rendre_ambiance_seule(&b_boucle, 120.0, 60.0, 7));
+        assert!(!m_boucle.a_nan && m_boucle.crete <= SEUIL_CRETE_AMBIANCE);
     }
 
     #[test]
     fn raccords_et_enveloppes() {
         let b_boucle = Banque::pre(Variante::Boucle);
-        assert!(b_boucle.duree_totale() <= 20.0);
         for k in [INDICE_BOURDON_I, INDICE_BOURDON_VI] {
             assert!(b_boucle.infos[k].boucle);
             let (saut, max_pas) = raccord_boucle(&b_boucle.echantillons[k]);
@@ -1446,35 +3130,131 @@ mod tests {
                 saut <= max_pas * 1.1,
                 "raccord brusque sur bourdon {k} : saut {saut:.5} > pas max {max_pas:.5}"
             );
-            let m = mesurer_audio(&b_boucle.echantillons[k]);
-            assert!(!m.a_nan && m.composante_continue.abs() < 1e-3);
         }
 
-        let b_vagues = Banque::pre(Variante::Vagues);
-        assert!(b_vagues.duree_totale() <= PLAFOND_BANQUE_SECS);
-        for k in [INDICE_BOURDON_I, INDICE_BOURDON_VI] {
-            assert!(!b_vagues.infos[k].boucle);
-            let dur = b_vagues.infos[k].duree;
-            assert!((7.0..=11.0).contains(&dur), "vague {k} hors [7, 11] s : {dur:.2}");
-            let ech = &b_vagues.echantillons[k];
-            assert!(ech[0].abs() < 1e-4, "début de vague non nul");
-            assert!(ech[ech.len() - 1].abs() < 1e-4, "fin de vague non nulle");
-            let m = mesurer_audio(ech);
-            assert!(!m.a_nan && m.composante_continue.abs() < 1e-3);
+        for (univers, soir) in CINQ_AMBIANCES {
+            let banque = Banque::pour(univers, soir);
+            assert!(banque.duree_totale() <= PLAFOND_BANQUE_SECS);
+            for k in [INDICE_BOURDON_I, INDICE_BOURDON_VI] {
+                assert!(!banque.infos[k].boucle);
+                let dur = banque.infos[k].duree;
+                assert!(
+                    (6.5..=11.0).contains(&dur),
+                    "{univers:?} vague {k} hors [6,5, 11] s : {dur:.2}"
+                );
+                let ech = &banque.echantillons[k];
+                assert!(ech[0].abs() < 1e-4, "{univers:?} début de vague non nul");
+                assert!(ech[ech.len() - 1].abs() < 1e-4, "{univers:?} fin de vague non nulle");
+            }
+            for (idx, ech) in banque.echantillons.iter().enumerate() {
+                assert!(!ech.is_empty());
+                assert!(ech[0].abs() < 1e-3, "{univers:?} éch. {idx} début non nul");
+                assert!(ech[ech.len() - 1].abs() < 1e-3, "{univers:?} éch. {idx} fin non nulle");
+                let m = mesurer_audio(ech);
+                assert!(!m.a_nan, "{univers:?} éch. {idx} contient NaN");
+                assert!(
+                    m.composante_continue.abs() < 1e-3,
+                    "{univers:?} éch. {idx} DC {:.6}",
+                    m.composante_continue
+                );
+            }
         }
     }
 
     #[test]
+    fn quatre_ambiances_jour_vraiment_differentes() {
+        let banques: Vec<Banque> = Univers::TOUS.iter().map(|&u| Banque::pour(u, false)).collect();
+        let specs_bourdon: Vec<[f64; 7]> = banques
+            .iter()
+            .map(|b| spectre_bandes(&b.echantillons[INDICE_BOURDON_I], n_ech(2.5)))
+            .collect();
+        let specs_voix: Vec<[f64; 7]> = banques
+            .iter()
+            .map(|b| spectre_bandes(&b.echantillons[INDICE_VOIX1_DEBUT + 4], n_ech(0.08)))
+            .collect();
+        let specs_tex: Vec<[f64; 7]> = banques.iter().map(spectre_textures).collect();
+
+        // Chaque paire des quatre univers de jour doit présenter des spectres nettement distincts.
+        for i in 0..banques.len() {
+            for j in (i + 1)..banques.len() {
+                let db = dist_l1(&specs_bourdon[i], &specs_bourdon[j]);
+                let dv = dist_l1(&specs_voix[i], &specs_voix[j]);
+                let dt = dist_l1(&specs_tex[i], &specs_tex[j]);
+                let total = db + dv + dt;
+                assert!(
+                    total > 0.55,
+                    "ambiances {:?} et {:?} trop proches (d_b={db:.2}, d_v={dv:.2}, d_t={dt:.2})",
+                    banques[i].univers,
+                    banques[j].univers
+                );
+                assert_ne!(
+                    banques[i].echantillons[INDICE_VOIX1_DEBUT],
+                    banques[j].echantillons[INDICE_VOIX1_DEBUT],
+                    "voix 1 identique entre {:?} et {:?}",
+                    banques[i].univers,
+                    banques[j].univers
+                );
+            }
+        }
+
+        // Vérifie aussi que les suites émises par le séquenceur diffèrent entre les quatre univers.
+        let mut suites: Vec<Vec<usize>> = Vec::new();
+        for &u in &Univers::TOUS {
+            let mut seq = Sequenceur::pour(u, false, 17);
+            let mut evs = Vec::new();
+            for _ in 0..18_000 {
+                for ev in seq.avancer(1.0 / 60.0) {
+                    if ev.role == Role::Voix(Voix::Premiere) {
+                        evs.push(ev.indice);
+                    }
+                }
+            }
+            suites.push(evs);
+        }
+        for i in 0..suites.len() {
+            for j in (i + 1)..suites.len() {
+                assert_ne!(
+                    suites[i], suites[j],
+                    "phrasé identique entre {:?} et {:?}",
+                    Univers::TOUS[i],
+                    Univers::TOUS[j]
+                );
+            }
+        }
+
+        // Vérifie que la version du soir du Pré est plus grave et spectralement distincte du jour.
+        let pre_jour = &banques[0];
+        let pre_soir = Banque::pour(Univers::Pre, true);
+        let freq_moy = |b: &Banque| -> f32 {
+            let s: f32 = (INDICE_VOIX1_DEBUT..INDICE_VOIX1_DEBUT + NB_NOTES_VOIX1)
+                .map(|idx| b.infos[idx].freq_hz)
+                .sum();
+            s / NB_NOTES_VOIX1 as f32
+        };
+        assert!(
+            freq_moy(&pre_soir) < freq_moy(pre_jour) * 0.75,
+            "le soir du Pré doit être plus grave que le jour ({:.1} Hz vs {:.1} Hz)",
+            freq_moy(&pre_soir),
+            freq_moy(pre_jour)
+        );
+        let d_tex_soir = dist_l1(&spectre_textures(pre_jour), &spectre_textures(&pre_soir));
+        assert!(
+            d_tex_soir > 0.50,
+            "les textures du Pré soir (grillons/chouette) doivent différer des oiseaux ({d_tex_soir:.2})"
+        );
+    }
+
+    #[test]
     fn rien_en_pause_et_effacement_victoire() {
-        for variante in [Variante::Boucle, Variante::Vagues] {
-            let mut seq = Sequenceur::new(variante, 5);
+        for (univers, soir) in CINQ_AMBIANCES {
+            let mut seq = Sequenceur::pour(univers, soir, 5);
             let dt = 1.0 / 60.0;
             for _ in 0..600 {
                 seq.avancer(dt);
             }
             seq.on_pause(true);
             for _ in 0..300 {
-                assert!(seq.avancer(dt).is_empty(), "note émise pendant la pause");
+                assert!(seq.avancer(dt).is_empty(), "note émise en pause ({univers:?})");
             }
             assert!(seq.gain_courant() <= 1e-5, "fondu de pause incomplet");
 
@@ -1486,7 +3266,7 @@ mod tests {
 
             seq.on_victoire();
             for _ in 0..35 {
-                assert!(seq.avancer(dt).is_empty(), "note émise après victoire");
+                assert!(seq.avancer(dt).is_empty(), "note émise après victoire ({univers:?})");
             }
             assert!(seq.gain_courant() <= 1e-5, "effacement de victoire > 0,5 s");
         }
@@ -1500,7 +3280,6 @@ mod tests {
 
         for graine in 0..30u32 {
             let mut seq = Sequenceur::new(Variante::Boucle, graine);
-            // Avance juste avant le début de la 1re phrase (2,8 s).
             for _ in 0..150 {
                 seq.avancer(dt);
             }
@@ -1530,7 +3309,6 @@ mod tests {
                 tp - t_pose
             );
         }
-        // Environ 30 % sur 30 essais : au moins quelques échos, jamais systématique.
         assert!(
             (2..=18).contains(&echos_declenches),
             "taux d'écho inhabituel : {echos_declenches}/30"
@@ -1542,17 +3320,15 @@ mod tests {
         let air_courant = AirGagne { id: 42, degres: vec![0, 2, 4, 1, 3] };
         let air_ancien = AirGagne { id: 99, degres: vec![4, 1, 3, 0, 2] };
 
-        let mut seq = Sequenceur::new(Variante::Boucle, 7);
+        let mut seq = Sequenceur::pour(Univers::Atelier, false, 7);
         seq.charger_airs(&[air_courant.clone(), air_ancien.clone()], Some(42));
         assert!(!seq.contient_air(42));
         assert!(seq.contient_air(99));
         assert_eq!(seq.airs_retenus(), 1);
 
-        // Si seul l'air de la grille en cours est fourni, aucun air n'est conservé.
         seq.charger_airs(&[air_courant], Some(42));
         assert_eq!(seq.airs_retenus(), 0);
 
-        // `nouvelle_grille` retire également un identifiant déjà présent.
         seq.charger_airs(&[air_ancien], None);
         assert!(seq.contient_air(99));
         seq.nouvelle_grille(Some(99));
@@ -1561,8 +3337,8 @@ mod tests {
 
     #[test]
     fn variete_suites_cinq_notes() {
-        for variante in [Variante::Boucle, Variante::Vagues] {
-            let mut seq = Sequenceur::new(variante, 21);
+        for (univers, soir) in CINQ_AMBIANCES {
+            let mut seq = Sequenceur::pour(univers, soir, 21);
             let dt = 1.0 / 60.0;
             let mut notes = Vec::new();
             for _ in 0..108_000 {
@@ -1574,7 +3350,10 @@ mod tests {
                 }
             }
             let total = notes.len().saturating_sub(4);
-            assert!(total >= 150, "trop peu de notes sur 30 min pour {variante:?} : {total}");
+            assert!(
+                total >= 150,
+                "trop peu de notes sur 30 min pour {univers:?} (soir={soir}) : {total}"
+            );
             let mut uniques = HashSet::new();
             for w in notes.windows(5) {
                 uniques.insert([w[0], w[1], w[2], w[3], w[4]]);
@@ -1582,7 +3361,7 @@ mod tests {
             let ratio = uniques.len() as f32 / total as f32;
             assert!(
                 ratio > 0.85,
-                "variété trop faible pour {variante:?} : {:.1}% ({}/{})",
+                "variété trop faible pour {univers:?} (soir={soir}) : {:.1}% ({}/{})",
                 ratio * 100.0,
                 uniques.len(),
                 total
@@ -1592,36 +3371,38 @@ mod tests {
 
     #[test]
     fn baisse_indice_et_polyphonie() {
-        let banque = Banque::pre(Variante::Vagues);
-        let mut seq = Sequenceur::new(Variante::Vagues, 15);
-        assert_eq!(seq.voix_actives().compte(), 1);
+        for (univers, soir) in CINQ_AMBIANCES {
+            let banque = Banque::pour(univers, soir);
+            let mut seq = Sequenceur::pour(univers, soir, 15);
+            assert_eq!(seq.voix_actives().compte(), 1);
 
-        let dt = 1.0 / 60.0;
-        seq.on_indice();
-        seq.avancer(dt);
-        assert!((seq.gain_courant() - 0.5).abs() < 1e-4, "baisse d'indice attendue à −6 dB");
-        for _ in 0..130 {
+            let dt = 1.0 / 60.0;
+            seq.on_indice();
             seq.avancer(dt);
-        }
-        assert!((seq.gain_courant() - 1.0).abs() < 1e-4, "retour après 2 s attendu");
-
-        // Vérifie la polyphonie maximale de la 1re voix sur 10 minutes.
-        let mut fin_notes: Vec<f32> = Vec::new();
-        let mut max_simultanee = 0usize;
-        for _ in 0..36_000 {
-            let notes = seq.avancer(dt);
-            let now = seq.temps();
-            fin_notes.retain(|&t_fin| t_fin > now);
-            for ev in notes {
-                if matches!(ev.role, Role::Voix(_)) {
-                    fin_notes.push(now + banque.infos[ev.indice].duree);
-                }
+            assert!((seq.gain_courant() - 0.5).abs() < 1e-4, "baisse d'indice attendue à −6 dB");
+            for _ in 0..130 {
+                seq.avancer(dt);
             }
-            max_simultanee = max_simultanee.max(fin_notes.len());
+            assert!((seq.gain_courant() - 1.0).abs() < 1e-4, "retour après 2 s attendu");
+
+            // Vérifie la polyphonie maximale de la 1re voix sur 10 minutes.
+            let mut fin_notes: Vec<f32> = Vec::new();
+            let mut max_simultanee = 0usize;
+            for _ in 0..36_000 {
+                let notes = seq.avancer(dt);
+                let now = seq.temps();
+                fin_notes.retain(|&t_fin| t_fin > now);
+                for ev in notes {
+                    if matches!(ev.role, Role::Voix(_)) {
+                        fin_notes.push(now + banque.infos[ev.indice].duree);
+                    }
+                }
+                max_simultanee = max_simultanee.max(fin_notes.len());
+            }
+            assert!(
+                max_simultanee <= 2,
+                "polyphonie de la 1re voix dépassée pour {univers:?} (soir={soir}) : {max_simultanee}"
+            );
         }
-        assert!(
-            max_simultanee <= 2,
-            "polyphonie de la 1re voix dépassée : {max_simultanee}"
-        );
     }
 }
