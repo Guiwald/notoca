@@ -59,6 +59,8 @@ Ses retours, résumés :
   - un mode à part (Lucifer a déjà trois flammes) ;
   - des erreurs plus visibles ;
   - une récompense plus forte pour une grille sans faute.
+- **Décidé le 30/11/2026** (le propriétaire rouvre la décision) : un réglage « Vies », éteint au départ, avec
+  trois cœurs par grille et des ampoules gagnées qui paient les indices. Voir `docs/idees/vies.md`.
 
 ## 3. Le propriétaire (30/11/2026)
 

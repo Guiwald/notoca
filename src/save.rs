@@ -123,6 +123,11 @@ pub struct Resume {
     pub auto_used: bool,
     /// Les gestes qui comptent pour les modes secrets (`regions::secrets`) ; absent d'une vieille sauvegarde.
     pub trace: regions::secrets::Trace,
+    /// La grille a été ouverte avec les vies (`docs/idees/vies.md`) : elle garde cette règle à la reprise. Faux
+    /// pour une grille d'avant le réglage.
+    pub lives: bool,
+    /// Les indices payés par une ampoule (ils n'ont pas coûté de cœur).
+    pub bulb_hints: u32,
 }
 
 /// Un secret trouvé, et le jour où il l'a été.
@@ -243,6 +248,13 @@ pub struct SaveData {
     /// La sauvegarde connaît la v1.3, où l'Atelier se gagne. Absent d'une sauvegarde plus ancienne (faux) : son
     /// joueur avait l'Atelier dès le début ; il le garde, sans cérémonie de « nouvel univers ».
     pub geo_earned: bool,
+    /// Le réglage « Vies » (`docs/idees/vies.md`) : trois cœurs par grille, là où les erreurs sont seulement
+    /// comptées. Éteint par défaut.
+    pub lives: bool,
+    /// Les ampoules en réserve (0 à `vies::BULBS_MAX`) : un indice payé par une ampoule ne coûte pas de cœur.
+    pub bulbs: u8,
+    /// Les trois ampoules offertes la première fois qu'on allume les vies, déjà données.
+    pub bulbs_given: bool,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
     pub speed: bool,
@@ -432,6 +444,9 @@ impl Default for SaveData {
             ombre: Vec::new(),
             ambient_level: 0,
             geo_earned: true,
+            lives: false,
+            bulbs: 0,
+            bulbs_given: false,
             speed: false,
             reduce_motion: false,
             motion_asked: false,
@@ -1022,6 +1037,33 @@ mod tests {
         assert_eq!((r.mode, r.skill, r.level, r.errors), (0, 0, 3, 1));
         assert!(r.log.is_empty());
         assert_eq!(s.trial_tries, 0);
+    }
+
+    /// Les vies : une sauvegarde d'avant le réglage se relit sans vies ni ampoules, et sa grille en cours
+    /// reste sans vies ; ce qu'on écrit se relit.
+    #[test]
+    fn lives_fields_default_and_round_trip() {
+        let mut s = SaveData::parse(V011).unwrap();
+        s.upgrade();
+        assert!(!s.lives);
+        assert_eq!((s.bulbs, s.bulbs_given), (0, false));
+        let r = s.current.as_ref().unwrap();
+        assert!(!r.lives);
+        assert_eq!(r.bulb_hints, 0);
+        assert!(!SaveData::default().lives);
+        s.lives = true;
+        s.bulbs = 2;
+        s.bulbs_given = true;
+        if let Some(r) = s.current.as_mut() {
+            r.lives = true;
+            r.bulb_hints = 1;
+        }
+        let back = SaveData::parse(&s.to_json()).unwrap();
+        assert!(back.lives && back.bulbs_given);
+        assert_eq!(back.bulbs, 2);
+        let r = back.current.as_ref().unwrap();
+        assert!(r.lives);
+        assert_eq!(r.bulb_hints, 1);
     }
 
     /// Ce qu'on écrit se relit à l'identique.

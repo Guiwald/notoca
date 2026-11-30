@@ -255,6 +255,11 @@ pub struct Play {
     /// Sons programmés (instant, son).
     sched: Vec<(f32, Ev)>,
     lives: Option<u32>,
+    /// Le mode « avec vies » (`docs/idees/vies.md`) : les cœurs (dans `lives` et `flames_out`, comme les
+    /// flammes de Lucifer), les indices payés par une ampoule, et l'ampoule gagnée à la victoire.
+    hearts: bool,
+    bulb_hints: u32,
+    bulb_won: bool,
     /// Couleur de chaque région (indice dans les couleurs de l'univers).
     colors: Vec<usize>,
     hints_free: bool,
@@ -398,7 +403,10 @@ impl Play {
             outcome: None,
             particles: Vec::new(),
             sched: Vec::new(),
-            lives: if lucifer { Some(3) } else { None },
+            lives: if lucifer || (ctx.save.lives && crate::vies::applies(kind)) { Some(3) } else { None },
+            hearts: !lucifer && ctx.save.lives && crate::vies::applies(kind),
+            bulb_hints: 0,
+            bulb_won: false,
             hints_free: skill == Skill::Easy && campaign,
             hints_allowed: !lucifer && !tutorial && !trial && !chrono,
             sudden_death: trial,
@@ -525,6 +533,11 @@ impl Play {
                 let (conflict, zone) = self.conflict_with(i);
                 self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
                 ctx.audio.play(Sfx::Wrong);
+                // Les vies : une pièce refusée coûte un cœur, même quand l'indice de Facile s'ouvre de lui-même.
+                if self.hearts && self.lose_heart(ctx) {
+                    self.hint = None;
+                    return;
+                }
                 // Pas de conflit visible : la pose respectait les règles, mais n'est pas la solution. En
                 // Facile, l'indice se propose de lui-même.
                 if conflict.is_none() && self.hints_free && self.hints_allowed {
@@ -537,7 +550,7 @@ impl Play {
                         return;
                     }
                 }
-                if let Some(l) = &mut self.lives {
+                if let (false, Some(l)) = (self.hearts, &mut self.lives) {
                     *l = l.saturating_sub(1);
                     // Une flamme s'éteint (la plus à droite d'abord), avec un « pff ».
                     self.flames_out[*l as usize] = self.t;
@@ -553,6 +566,49 @@ impl Play {
             Tap::Nothing => {}
         }
         self.hint = None;
+    }
+
+    /// Les vies : un cœur s'éteint (le plus à droite d'abord), avec le « pff » des flammes de Lucifer. Vrai si
+    /// c'était le dernier : la grille est perdue.
+    fn lose_heart(&mut self, ctx: &mut Ctx) -> bool {
+        let Some(l) = &mut self.lives else { return false };
+        *l = l.saturating_sub(1);
+        let left = *l;
+        self.flames_out[left as usize] = self.t;
+        ctx.audio.play_vol(Sfx::Erase, 0.8);
+        if left == 0 {
+            self.finish(false, ctx);
+            return true;
+        }
+        false
+    }
+
+    /// Les vies : un nouvel indice est-il permis ? Montrer l'étape suivante d'un indice déjà pris ne coûte
+    /// rien ; sinon, l'indice est gratuit (Facile), payé par une ampoule, ou payé par un cœur qui n'est pas le
+    /// dernier.
+    fn hint_ok(&self, ctx: &Ctx) -> bool {
+        !self.hearts || self.hint.is_some() || crate::vies::hint_ok(self.lives.unwrap_or(0), ctx.save.bulbs, self.hints_free)
+    }
+
+    /// Les vies : paie l'indice qu'on vient de prendre (rien en Facile ; une ampoule s'il en reste ; sinon un
+    /// cœur).
+    fn pay_hint(&mut self, ctx: &mut Ctx) {
+        if !self.hearts || self.hints_free {
+            return;
+        }
+        if ctx.save.bulbs > 0 {
+            ctx.save.bulbs -= 1;
+            self.bulb_hints += 1;
+        } else {
+            self.lose_heart(ctx);
+        }
+        // La réserve d'ampoules est dans la sauvegarde : l'écrire tout de suite (une carte postale n'a pas de
+        // grille en cours).
+        if self.kind.resume_key().is_some() {
+            self.persist(ctx);
+        } else {
+            ctx.save.store();
+        }
     }
 
     /// Tutoriel : la case `i` reçoit une pièce, avec son animation.
@@ -594,6 +650,8 @@ impl Play {
             log: self.log.flat(),
             auto_used: self.auto_used || self.board.auto != 0,
             trace: self.trace.clone(),
+            lives: self.hearts,
+            bulb_hints: self.bulb_hints,
         }));
         ctx.save.store();
     }
@@ -625,8 +683,14 @@ impl Play {
         }
         // Une grille reprise a déjà compté sa tentative.
         self.try_counted = true;
+        // Les vies : la grille garde la règle de son ouverture (une grille d'avant le réglage n'en a pas).
+        if !self.lucifer {
+            self.hearts = r.lives && crate::vies::applies(self.kind);
+            self.bulb_hints = r.bulb_hints;
+            self.lives = if self.hearts { Some(crate::vies::HEARTS) } else { None };
+        }
         if let Some(l) = &mut self.lives {
-            *l = l.saturating_sub(r.errors);
+            *l = if self.hearts { crate::vies::hearts_left(r.errors, r.hints, r.bulb_hints, self.hints_free) } else { l.saturating_sub(r.errors) };
             for k in (*l as usize)..3 {
                 self.flames_out[k] = -10.0;
             }
@@ -726,6 +790,11 @@ impl Play {
             }
             if let Some((m, _, l)) = self.kind.resume_key() {
                 ctx.save.set_resume(m, l as u32, None);
+            }
+            // Les vies : une grille sans faute rapporte une ampoule (trois au plus en réserve).
+            if self.hearts && crate::vies::earns_bulb(self.board.errors, self.board.hints, wand) && ctx.save.bulbs < crate::vies::BULBS_MAX {
+                ctx.save.bulbs += 1;
+                self.bulb_won = true;
             }
             // Une grille déjà gagnée ne compte qu'une fois au Carnet.
             let first = match self.kind {
@@ -1017,7 +1086,7 @@ impl Play {
                 self.ghosts = 0;
             }
         }
-        if self.hints_allowed && ui::clicked(inp, tools[3]) {
+        if self.hints_allowed && self.hint_ok(ctx) && ui::clicked(inp, tools[3]) {
             ctx.audio.play(Sfx::Hint);
             if self.hint.is_some() {
                 // Le même indice, une étape plus loin : il ne coûte rien de plus. À la 3e étape, rien de plus
@@ -1029,6 +1098,7 @@ impl Play {
                 }
                 self.hint = Some((h, self.t));
                 self.hint_stage = 1;
+                self.pay_hint(ctx);
             }
         }
         // Chrono : la comète suit le doigt pendant qu'on glisse.
@@ -1311,6 +1381,8 @@ impl Play {
             return PlayAction::None;
         }
         let (a, b, c) = outcome_rects();
+        // Les vies : une grille perdue n'a que « Réessayer » et « Menu », centré.
+        let c = if self.hearts && !won { Rect::new((V_W - c.w) * 0.5, c.y, c.w, c.h) } else { c };
         let daily = matches!(self.kind, PlayKind::Daily(_));
         if ui::clicked(inp, a) {
             ctx.audio.play(Sfx::Click);
@@ -1327,7 +1399,8 @@ impl Play {
             }
             return if won { PlayAction::Next } else { PlayAction::Replay };
         }
-        if ui::clicked(inp, b) {
+        // Une grille perdue avec les vies n'a pas de 2e bouton : « Réessayer » suffit.
+        if !(self.hearts && !won) && ui::clicked(inp, b) {
             ctx.audio.play(Sfx::Click);
             return if self.lucifer {
                 PlayAction::Book
@@ -1512,7 +1585,13 @@ impl Play {
                 let c = vec2(V_W - 164.0 + k as f32 * 52.0, y - 10.0);
                 let out = self.flames_out[k];
                 let life = if out < -5.0 { 0.0 } else if out < 0.0 { 1.0 } else { (1.0 - (self.t - out) / 0.4).clamp(0.0, 1.0) };
-                crate::lucifer::draw_flame(c, 26.0, life, self.t + k as f32);
+                if self.hearts {
+                    // Les vies : des cœurs ; le dernier bat.
+                    let beat = self.lives == Some(1) && k == 0 && self.outcome.is_none() && !self.calm;
+                    crate::vies::draw_life(c, 20.0, life, self.t, beat, u.ink);
+                } else {
+                    crate::lucifer::draw_flame(c, 26.0, life, self.t + k as f32);
+                }
             }
         } else {
             let e = self.errors_total();
@@ -1908,7 +1987,7 @@ impl Play {
                 0 => self.board.can_undo(),
                 1 => self.board.can_redo(),
                 2 => true,
-                _ => self.hints_allowed,
+                _ => self.hints_allowed && self.hint_ok(ctx),
             };
             let col = if k == 2 && self.draft {
                 mix(u.panel, u.accent, 0.35)
@@ -1941,8 +2020,12 @@ impl Play {
             let label = tr(ctx.lang, labels[k]);
             text_c(f, label, r.center().x, r.y + 68.0 + dy, fit_size(f, label, 28.0, r.w - 16.0), ink);
             if k == 3 && self.hints_allowed {
-                let sub = tr(ctx.lang, if self.hints_free { T::HintFree } else { T::HintCost });
+                let sub = tr(ctx.lang, if self.hints_free { T::HintFree } else if self.hearts { if ctx.save.bulbs > 0 { T::HintBulb } else { T::HintHeart } } else { T::HintCost });
                 text_c(f, sub, r.center().x, r.bottom() + 22.0, fit_size(f, sub, 20.0, r.w + 30.0), alpha(u.ink, 0.55));
+                // Les vies : les ampoules en réserve, ou un petit cœur (l'indice coûtera un cœur).
+                if self.hearts && !self.hints_free {
+                    crate::vies::draw_bulb_badge(f, vec2(r.right() - 12.0, r.y + 12.0 + dy), ctx.save.bulbs, u.accent, u.on_accent);
+                }
             }
         }
     }
@@ -2302,6 +2385,17 @@ impl Play {
             text_c(f, &line, cx, card.y + 484.0, 30.0, alpha(u.ink, 0.7));
         } else if o.won {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
+            // Les vies : les cœurs qui restent, en haut à gauche ; l'ampoule gagnée, en haut à droite.
+            if self.hearts {
+                let left = self.lives.unwrap_or(0);
+                for k in 0..crate::vies::HEARTS {
+                    crate::vies::draw_life(vec2(card.x + 56.0 + k as f32 * 38.0, card.y + 56.0), 14.0, if k < left { 1.0 } else { 0.0 }, self.t, false, u.ink);
+                }
+                if self.bulb_won {
+                    icon_bulb(vec2(card.right() - 52.0, card.y + 52.0), 14.0, u.accent);
+                    draw_text_right(f, "+1", card.right() - 76.0, card.y + 56.0, 34.0, u.accent);
+                }
+            }
             // Trois étoiles qui apparaissent l'une après l'autre (pas pour une carte postale).
             let postcard = matches!(self.kind, PlayKind::Postcard(_));
             for s in 0..if postcard { 0 } else { 3 } {
@@ -2369,11 +2463,14 @@ impl Play {
             let why = match self.kind {
                 PlayKind::Gate(_) => T::GateLost,
                 PlayKind::Trial(_) => T::TrialLost,
+                _ if self.hearts => T::LivesLost,
                 _ => T::LostReason,
             };
             text_wrap_c(f, tr(ctx.lang, why), cx, card.y + 170.0, 34.0, card.w - 80.0, u.ink);
         }
         let (a, b, c) = outcome_rects();
+        // Les vies : une grille perdue n'a que « Réessayer » et « Menu », centré.
+        let c = if self.hearts && !o.won { Rect::new((V_W - c.w) * 0.5, c.y, c.w, c.h) } else { c };
         let shift = card.y - 300.0;
         let mv = |r: Rect| Rect::new(r.x, r.y + shift, r.w, r.h);
         let daily = matches!(self.kind, PlayKind::Daily(_));
@@ -2392,7 +2489,9 @@ impl Play {
             T::Replay
         };
         ui::text_button(inp, ctx, mv(a), tr(ctx.lang, la), u.accent, u.on_accent);
-        ui::text_button(inp, ctx, mv(b), tr(ctx.lang, lb), shade(u.panel, 0.94), u.ink);
+        if !(self.hearts && !o.won) {
+            ui::text_button(inp, ctx, mv(b), tr(ctx.lang, lb), shade(u.panel, 0.94), u.ink);
+        }
         ui::text_button(inp, ctx, mv(c), tr(ctx.lang, T::Menu), shade(u.panel, 0.94), u.ink);
         let _ = o.errors;
     }
