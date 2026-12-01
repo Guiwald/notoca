@@ -2870,8 +2870,15 @@ impl Pouls {
 
 /// Le bouquet de victoire : trois notes de la 1re voix en accord (indices dans la banque), sous la mélodie de
 /// la grille. Elles s'éteignent seules avant la première étoile.
+///
+/// L'accord est quinte, tonique, tierce (degrés ≡ 3, 0, 2 modulo 5 dans la pentatonique de l'univers), pris
+/// dans la tessiture de la voix de chaque banque : un cran au-dessus de sa note la plus grave quand il y tient
+/// (Pré : Mi4, La4, Do♯5), sinon dès sa note la plus grave.
 pub fn bouquet(banque: &Banque) -> [usize; 3] {
-    [banque.indice_voix1(DEGRE_VOIX1_MIN + 1), banque.indice_voix1(DEGRE_VOIX1_MIN + 3), banque.indice_voix1(DEGRE_VOIX1_MIN + 5)]
+    let (bas, haut) = (banque.degre_voix1_min, banque.degre_voix1_max());
+    let quinte_des = |depuis: i32| depuis + (3 - depuis).rem_euclid(5);
+    let d = [bas + 1, bas].into_iter().map(quinte_des).find(|&d| d + 4 <= haut).unwrap_or(bas);
+    [banque.indice_voix1(d), banque.indice_voix1(d + 2), banque.indice_voix1(d + 4)]
 }
 
 #[cfg(test)]
@@ -2933,11 +2940,20 @@ mod tests_montee {
     #[test]
     fn le_bouquet_est_dans_la_banque() {
         for u in Univers::TOUS {
-            let b = Banque::pour(u, false);
-            for i in bouquet(&b) {
-                assert!(i < b.echantillons.len());
+            for soir in [false, true] {
+                let b = Banque::pour(u, soir);
+                let [x, y, z] = bouquet(&b);
+                // Trois notes différentes, dans la 1re voix, de la plus grave à la plus aiguë.
+                assert!(x < y && y < z, "{u:?} soir={soir} : {x} {y} {z}");
+                assert!(x >= INDICE_VOIX1_DEBUT && z < INDICE_TEXTURE_DEBUT);
+                // Quinte, tonique, tierce de la pentatonique de l'univers.
+                let deg = |i: usize| (i - INDICE_VOIX1_DEBUT) as i32 + b.degre_voix1_min;
+                assert_eq!([deg(x), deg(y), deg(z)].map(|d| d.rem_euclid(5)), [3, 0, 2], "{u:?} soir={soir}");
             }
         }
+        // Le Pré de jour garde l'accord écouté : Mi4, La4, Do♯5.
+        let pre = Banque::pour(Univers::Pre, false);
+        assert_eq!(bouquet(&pre), [pre.indice_voix1(3), pre.indice_voix1(5), pre.indice_voix1(7)]);
     }
 }
 

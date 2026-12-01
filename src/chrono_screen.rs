@@ -314,7 +314,7 @@ impl Run {
                     let id = id.clone();
                     crate::collection::ceremony_seen(ctx, &id);
                     if equip {
-                        crate::collection::equip(ctx, &id);
+                        crate::collection::try_on(ctx, &id);
                     }
                     self.ceremony = None;
                 }

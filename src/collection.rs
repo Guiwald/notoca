@@ -292,6 +292,15 @@ pub fn pose_sound(ctx: &Ctx) -> Option<u8> {
     })
 }
 
+/// « Essayer », à la cérémonie : équipe l'objet nouveau. Une musique allume l'ambiance, et ne l'éteint jamais
+/// (elle peut déjà jouer, avec la musique d'un autre univers).
+pub fn try_on(ctx: &mut Ctx, id: &str) {
+    if matches!(parse(id), Some(Item::Music(..))) && ctx.save.ambient_level > 0 {
+        return;
+    }
+    equip(ctx, id);
+}
+
 /// Équipe un objet (ou change d'univers) ; le toucher à nouveau le retire, sauf un univers.
 pub fn equip(ctx: &mut Ctx, id: &str) {
     if !ctx.save.owns(id) || locked_universe(ctx, id).is_some() {
@@ -611,10 +620,16 @@ pub fn draw_shelf(ctx: &Ctx, u: &Universe, ids: &[String], age: f32, view: Rect)
         icon_star(vec2(card.right() - 56.0, card.y + 76.0), 10.0, rgb(255, 196, 40));
     }
     if age > 1.5 {
-        let (a, _) = ceremony_rects();
+        let a = shelf_rect();
         rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
         icon_check(a.center(), 22.0, u.on_accent);
     }
+}
+
+/// Le seul bouton de l'étagère, « ✓ », au milieu.
+pub fn shelf_rect() -> Rect {
+    let (a, _) = ceremony_rects();
+    Rect::new(V_W * 0.5 - 130.0, a.y, 260.0, a.h)
 }
 
 /// Un déblocage qu'on peut essayer tout de suite depuis sa cérémonie (pas un insigne, ni le Fantôme).
@@ -654,7 +669,8 @@ pub fn sentier_bar(ctx: &Ctx, inp: &Input, u: &Universe, y: f32, t: f32) -> bool
     let stars = ctx.save.sentier_stars();
     let r = Rect::new(150.0, y - 28.0, V_W - 300.0, 56.0);
     rrect(r.x, r.y, r.w, r.h, 28.0, alpha(u.panel, 0.85));
-    let Some((next, id)) = progress::next_milestone(stars) else {
+    // La prochaine borne qu'on n'a pas déjà (un ancien joueur garde l'Atelier avant ses 10 étoiles).
+    let Some((next, id)) = progress::SENTIER.iter().copied().find(|&(s, id)| s > stars && !ctx.save.owns(id)) else {
         icon_star(vec2(r.center().x, r.center().y), 18.0, rgb(255, 196, 40));
         return ui::clicked(inp, r);
     };
@@ -682,9 +698,13 @@ pub fn sentier(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe) -> 
     icon_star(vec2(V_W * 0.5 - 40.0, 140.0), 18.0, rgb(255, 196, 40));
     draw_text_left(f, &stars.to_string(), V_W * 0.5 - 16.0, 140.0, 34.0, u.ink);
     // Le chemin serpente du bas vers le haut ; une borne par palier d'étoiles.
+    // Le pas se resserre quand les bornes sont nombreuses (16 depuis la v1.3) : la plus haute reste sous le
+    // compteur d'étoiles, et les pastilles rapetissent pour ne pas se toucher.
     let n = progress::SENTIER.len();
+    let step = (950.0 / (n.max(2) - 1) as f32).min(82.0);
+    let k_size = (step / 82.0).max(0.7);
     let pos = |k: usize| {
-        let y = 1180.0 - k as f32 * 82.0;
+        let y = 1180.0 - k as f32 * step;
         let x = V_W * 0.5 + (k as f32 * 1.3).sin() * 170.0;
         vec2(x, y)
     };
@@ -695,12 +715,13 @@ pub fn sentier(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe) -> 
     }
     for (k, &(need, id)) in progress::SENTIER.iter().enumerate() {
         let c = pos(k);
-        let got = stars >= need;
-        draw_circle(c.x, c.y, 40.0, if got { u.panel } else { shade(u.panel, 0.8) });
-        draw_item(id, c, 58.0, t, if got { 1.0 } else { 0.0 });
+        // Un ancien joueur garde l'Atelier qu'il avait avant de l'atteindre sur le Sentier.
+        let got = stars >= need || ctx.save.owns(id);
+        draw_circle(c.x, c.y, 40.0 * k_size, if got { u.panel } else { shade(u.panel, 0.8) });
+        draw_item(id, c, 58.0 * k_size, t, if got { 1.0 } else { 0.0 });
         let side = if c.x > V_W * 0.5 { -1.0 } else { 1.0 };
         let label = format!("{need}");
-        let tx = c.x + side * 70.0;
+        let tx = c.x + side * (30.0 + 40.0 * k_size);
         icon_star(vec2(tx, c.y), 11.0, if got { rgb(255, 196, 40) } else { alpha(u.ink, 0.3) });
         if side > 0.0 {
             draw_text_left(f, &label, tx + 18.0, c.y, 26.0, alpha(u.ink, if got { 0.9 } else { 0.5 }));
@@ -1291,6 +1312,7 @@ fn tab_universes(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitri
         icon_lock(d.center(), 40.0, WHITE, 8.0);
         let st = stats(ctx);
         let keys: Vec<(String, f32)> = match progress::UNIVERSES[k] {
+            "geo" => vec![(format!("★ {}/10", st.sentier.min(10)), st.sentier as f32 / 10.0)],
             "flotte" => vec![(format!("★ {}/20", st.sentier.min(20)), st.sentier as f32 / 20.0), ("⏭".to_string(), if st.trial { 1.0 } else { 0.0 })],
             "jardin" => vec![(format!("★ {}/60", st.sentier.min(60)), st.sentier as f32 / 60.0), (format!("{}/10", st.golds.min(10)), st.golds as f32 / 10.0)],
             _ => vec![],

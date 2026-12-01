@@ -29,7 +29,7 @@ pub fn applies(kind: PlayKind) -> bool {
 /// Les cœurs perdus : les poses refusées, et les indices qui n'étaient ni gratuits (Facile) ni payés par une
 /// ampoule.
 pub fn hearts_lost(errors: u32, hints: u32, bulb_hints: u32, hints_free: bool) -> u32 {
-    errors + if hints_free { 0 } else { hints.saturating_sub(bulb_hints) }
+    errors.saturating_add(if hints_free { 0 } else { hints.saturating_sub(bulb_hints) })
 }
 
 /// Les cœurs qui restent.

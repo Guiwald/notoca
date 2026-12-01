@@ -128,6 +128,9 @@ pub struct Resume {
     pub lives: bool,
     /// Les indices payés par une ampoule (ils n'ont pas coûté de cœur).
     pub bulb_hints: u32,
+    /// Les vies : l'indice payé n'a pas encore servi (la grille n'a pas changé depuis) ; le redemander ne le
+    /// paie pas une deuxième fois, même après la fermeture du jeu.
+    pub hint_paid: bool,
 }
 
 /// Un secret trouvé, et le jour où il l'a été.
@@ -508,6 +511,11 @@ impl SaveData {
         // Les vies : jamais plus de trois ampoules en réserve (un code de secours trafiqué non plus).
         if self.bulbs > crate::vies::BULBS_MAX {
             self.bulbs = crate::vies::BULBS_MAX;
+            changed = true;
+        }
+        // L'ambiance a quatre crans (0 : éteinte).
+        if self.ambient_level > 3 {
+            self.ambient_level = 3;
             changed = true;
         }
         // Des dates à fêter lisibles (une sauvegarde trafiquée ne doit pas faire tomber l'éditeur).

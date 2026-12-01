@@ -131,9 +131,9 @@ table! {
     NewChronoReward => ["Récompense du Chrono", "Time attack reward", "Premio contro il tempo", "Premio de contrarreloj", "Premi de contrarellotge", "Duais na trialach ama"],
     LongPressErase => ["Un appui long sur une croix l'efface.", "Press and hold a cross to erase it.", "Tieni premuto su una croce per cancellarla.", "Mantén pulsada una cruz para borrarla.", "Mantín premuda una creu per a esborrar-la.", "Coinnigh do mhéar ar chros chun í a scriosadh."],
     VitrineFree => ["Tout se gagne en jouant. Rien ne s'achète.", "Everything is earned by playing. Nothing is for sale.", "Tutto si vince giocando. Niente si compra.", "Todo se gana jugando. Nada se compra.", "Tot es guanya jugant. Res no es compra.", "Buaitear gach rud ag imirt. Níl aon rud ar díol."],
-    HowSentier => ["{} étoiles sur le Sentier", "{} stars on the Trail", "{} stelle sul Sentiero", "{} estrellas en el Sendero", "{} estreles a la Sendera", "{} réalta ar an gCosán"],
-    HowPatina => ["Gagne {} grilles dans cet univers", "Win {} grids in this world", "Vinci {} griglie in questo mondo", "Gana {} tableros en este mundo", "Guanya {} graelles en aquest món", "Buaigh {} greille sa domhan seo"],
-    HowChrono => ["Atteins le palier {} du Chrono", "Reach level {} in Time attack", "Raggiungi il livello {} di Contro il tempo", "Alcanza el nivel {} de Contrarreloj", "Arriba al nivell {} de Contrarellotge", "Sroich leibhéal {} sa Triail ama"],
+    HowSentier => ["{} étoiles sur le Sentier", "{} stars on the Trail", "{} stelle sul Sentiero", "{} estrellas en el Sendero", "{} estreles en la Sendera", "{} réalta ar an gCosán"],
+    HowPatina => ["Gagne {} grilles dans cet univers", "Win {} grids in this world", "Vinci {} griglie in questo mondo", "Gana {} tableros en este mundo", "Guanya {} graelles en este món", "Buaigh {} greille sa domhan seo"],
+    HowChrono => ["Franchis le palier {} du Chrono", "Clear step {} in Time attack", "Supera il gradino {} di Contro il tempo", "Supera el peldaño {} de Contrarreloj", "Supera el graó {} de Contrarellotge", "Bain amach céim {} sa Triail ama"],
     HowPlay => ["Se gagne en jouant", "Earned by playing", "Si vince giocando", "Se gana jugando", "Es guanya jugant", "Buaitear é ag imirt"],
     NewMusic => ["Nouvelle musique", "New music", "Nuova musica", "Nueva música", "Nova música", "Ceol nua"],
     NewSound => ["Nouveau son", "New sound", "Nuovo suono", "Nuevo sonido", "Nou so", "Fuaim nua"],
@@ -327,10 +327,6 @@ table! {
     BackupDone => ["Progression restaurée !", "Progress restored!", "Progressi ripristinati!", "¡Progreso restaurado!", "Progrés restaurat!", "Dul chun cinn athchóirithe!"],
     Replace => ["Remplacer", "Replace", "Sostituisci", "Sustituir", "Substituir", "Ionadaigh"],
     Cancel => ["Annuler", "Cancel", "Annulla", "Cancelar", "Cancel·lar", "Cealaigh"],
-
-    // --- Tutoriel --------------------------------------------------------------------------------
-    TutoTap => ["Touche une case : une croix. Touche-la encore : une pièce.", "Tap a cell: a cross. Tap it again: a piece.", "Tocca una casella: una croce. Toccala di nuovo: un pezzo.", "Toca una casilla: una cruz. Tócala otra vez: una pieza.", "Toca una casella: una creu. Toca-la altra volta: una peça.", "Tapáil cearnóg: cros. Tapáil arís í: píosa."],
-    TutoDrag => ["Glisse le doigt pour poser des croix, ou pour les effacer.", "Drag your finger to place crosses, or to erase them.", "Trascina il dito per mettere delle croci, o per cancellarle.", "Desliza el dedo para poner cruces o para borrarlas.", "Llisca el dit per a posar creus o per a esborrar-les.", "Tarraing do mhéar chun crosa a chur, nó chun iad a scriosadh."],
 
     // --- Les vies (docs/idees/vies.md) -----------------------------------------------------------
     Lives => ["Vies", "Lives", "Vite", "Vidas", "Vides", "Saolta"],

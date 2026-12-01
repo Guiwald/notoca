@@ -3,7 +3,8 @@
 //! Chaque univers a son timbre (forme d'onde, hauteur, brillance) : la pose d'une pièce y sonne
 //! différemment, et chaque pièce posée monte d'un degré de la gamme.
 
-use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
+use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
+use std::cell::Cell;
 
 const RATE: u32 = 22050;
 
@@ -127,21 +128,58 @@ impl Audio {
 
     /// Une note de la musique d'ambiance (`idx` dans sa banque), à `volume` (déjà réglé par la montée).
     pub fn ambient_note(&self, idx: usize, volume: f32) {
-        if !self.enabled || self.amb <= 0.0 {
+        let v = (volume * self.amb).clamp(0.0, 1.0);
+        if !self.enabled || v <= 1e-4 {
             return;
         }
-        if let Some(s) = self.ambient.as_ref().and_then(|b| b.notes.get(idx)) {
-            play_sound(s, PlaySoundParams { looped: false, volume: (volume * self.amb).clamp(0.0, 1.0) });
+        if let Some(b) = self.ambient.as_ref() {
+            if let Some(Some(s)) = b.notes.get(idx) {
+                play_sound(s, PlaySoundParams { looped: false, volume: v });
+                b.vols[idx].set(v);
+                b.live.set(true);
+            }
         }
     }
 
     /// Une mesure du pouls de l'ambiance.
     pub fn ambient_pulse(&self, volume: f32) {
-        if !self.enabled || self.amb <= 0.0 {
+        let v = (volume * self.amb).clamp(0.0, 1.0);
+        if !self.enabled || v <= 1e-4 {
             return;
         }
-        if let Some(s) = self.ambient.as_ref().and_then(|b| b.pulse.as_ref()) {
-            play_sound(s, PlaySoundParams { looped: false, volume: (volume * self.amb).clamp(0.0, 1.0) });
+        if let Some(b) = self.ambient.as_ref() {
+            if let Some(s) = b.pulse.as_ref() {
+                play_sound(s, PlaySoundParams { looped: false, volume: v });
+                b.vols[b.notes.len()].set(v);
+                b.live.set(true);
+            }
+        }
+    }
+
+    /// Le fond de l'ambiance qui joue encore (bourdons, textures, pouls : des sons de 3 à 8 s) passe à `f` de
+    /// son volume : le fondu de la pause et de la fin d'une grille. À 0, il se tait. Les notes de la voix (le
+    /// bouquet de la victoire) ne sont pas touchées.
+    pub fn ambient_fade(&self, f: f32) {
+        use regions::ambiance::{INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT};
+        let Some(b) = self.ambient.as_ref() else { return };
+        let fond = (0..b.notes.len()).filter(|&i| i < INDICE_VOIX1_DEBUT || i >= INDICE_TEXTURE_DEBUT);
+        let sons = fond.filter_map(|i| b.notes[i].as_ref().map(|s| (s, i))).chain(b.pulse.as_ref().map(|s| (s, b.notes.len())));
+        for (s, i) in sons {
+            if f <= 0.0 {
+                stop_sound(s);
+            } else {
+                set_sound_volume(s, b.vols[i].get() * f);
+            }
+        }
+    }
+
+    /// Toute l'ambiance se tait (on a quitté la grille).
+    pub fn ambient_stop(&self) {
+        let Some(b) = self.ambient.as_ref() else { return };
+        if b.live.replace(false) {
+            for s in b.notes.iter().flatten().chain(b.pulse.as_ref()) {
+                stop_sound(s);
+            }
         }
     }
 
@@ -171,9 +209,14 @@ impl Audio {
 pub struct AmbientBank {
     pub universe: usize,
     pub soir: bool,
-    pub notes: Vec<Sound>,
+    /// Les sons de la banque, à leur indice (un son qui n'a pas pu se charger laisse sa place vide).
+    pub notes: Vec<Option<Sound>>,
     pub pulse: Option<Sound>,
     pub bouquet: [usize; 3],
+    /// Le dernier volume donné à chaque son (le pouls en dernier), pour les fondus.
+    vols: Vec<Cell<f32>>,
+    /// Un son a joué depuis le dernier silence.
+    live: Cell<bool>,
 }
 
 /// Synthétise et charge la banque d'ambiance d'un univers, et son pouls (en tâche de fond).
@@ -183,12 +226,13 @@ pub async fn ambient_bank(universe: usize, soir: bool) -> AmbientBank {
     let b = Banque::pour(u, soir);
     let mut notes = Vec::new();
     for e in &b.echantillons {
-        if let Ok(s) = load_sound_from_bytes(&wav(e)).await {
-            notes.push(s);
-        }
+        notes.push(load_sound_from_bytes(&wav(e)).await.ok());
+        // Un son par image : le chargement ne fige pas l'écran.
+        macroquad::window::next_frame().await;
     }
     let pulse = load_sound_from_bytes(&wav(&figure_pouls(b.base_hz))).await.ok();
-    AmbientBank { universe, soir, notes, pulse, bouquet: bouquet(&b) }
+    let vols = (0..=notes.len()).map(|_| Cell::new(0.0)).collect();
+    AmbientBank { universe, soir, notes, pulse, bouquet: bouquet(&b), vols, live: Cell::new(false) }
 }
 
 /// Les 15 notes des poses dans le timbre `t` : la gamme pentatonique majeure sur trois octaves (toutes les
@@ -201,6 +245,7 @@ pub async fn scale(t: Timbre) -> Vec<Sound> {
         if let Ok(s) = load_sound_from_bytes(&wav(&synth_note(t, f))).await {
             v.push(s);
         }
+        macroquad::window::next_frame().await;
     }
     v
 }

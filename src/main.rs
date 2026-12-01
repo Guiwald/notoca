@@ -303,39 +303,47 @@ async fn main() {
         if audio_ready {
             ctx.audio.amb = ctx.save.ambient_level.min(3) as f32 / 3.0;
             let uid = univers::UNIVERSES[ctx.universe].id;
-            let want_amb = (ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{uid}:1"))).then_some((ctx.universe, false));
-            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir));
-            if let Some(key) = want_amb.filter(|k| have_amb != Some(*k)) {
-                if ambient_job.as_ref().map(|(k, _)| *k) != Some(key) {
-                    ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1))));
-                }
-                if let Some((_, job)) = &ambient_job {
-                    if job.is_done() {
-                        if let Some(b) = job.retrieve() {
-                            ctx.audio.ambient = Some(b);
-                        }
-                        ambient_job = None;
+            // La musique d'ambiance de l'univers : une seule banque en mémoire, une seule tâche de chargement à la
+            // fois. On attend la fin de celle qui tourne, et on garde son résultat s'il est encore voulu.
+            let want_amb = (ctx.save.sound && ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{uid}:1"))).then_some((ctx.universe, false));
+            if ambient_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
+                if let Some((k, job)) = ambient_job.take() {
+                    if let Some(b) = job.retrieve().filter(|_| want_amb == Some(k)) {
+                        ctx.audio.ambient = Some(b);
                     }
                 }
             }
-            let want = collection::pose_sound(&ctx).map(|w| (w, ctx.universe));
+            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir));
+            if want_amb != have_amb {
+                // L'ancienne banque se tait et se libère avant que la suivante se charge (pas deux en mémoire).
+                if have_amb.is_some() {
+                    ctx.audio.ambient_stop();
+                    ctx.audio.ambient = None;
+                }
+                if let (Some(key), None) = (want_amb, &ambient_job) {
+                    ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1))));
+                }
+            }
+            // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin).
+            if !matches!(screen, Screen::Play(_)) {
+                ctx.audio.ambient_stop();
+            }
+            // Le son de pose équipé : ses 15 notes, chargées de même.
+            let want = collection::pose_sound(&ctx).filter(|_| ctx.save.sound).map(|w| (w, ctx.universe));
+            if scale_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
+                if let Some((k, job)) = scale_job.take() {
+                    if let Some(v) = job.retrieve().filter(|_| want == Some(k)) {
+                        ctx.audio.alt = Some((k.0, k.1, v));
+                    }
+                }
+            }
             let have = ctx.audio.alt.as_ref().map(|(w, u, _)| (*w, *u));
             match want {
                 None => ctx.audio.alt = None,
-                Some(key) if have != Some(key) => {
-                    if scale_job.as_ref().map(|(k, _)| *k) != Some(key) {
-                        let base = univers::UNIVERSES[key.1].timbre;
-                        let t = sfx::Timbre { wave: key.0, ..base };
-                        scale_job = Some((key, start_coroutine(sfx::scale(t))));
-                    }
-                    if let Some((k, job)) = &scale_job {
-                        if job.is_done() {
-                            if let Some(v) = job.retrieve() {
-                                ctx.audio.alt = Some((k.0, k.1, v));
-                            }
-                            scale_job = None;
-                        }
-                    }
+                Some(key) if have != Some(key) && scale_job.is_none() => {
+                    let base = univers::UNIVERSES[key.1].timbre;
+                    let t = sfx::Timbre { wave: key.0, ..base };
+                    scale_job = Some((key, start_coroutine(sfx::scale(t))));
                 }
                 _ => {}
             }

@@ -154,6 +154,8 @@ struct AmbState {
     geste: bool,
     /// La pause est signalée au séquenceur.
     paused: bool,
+    /// Le fondu de ce qui joue encore, en pause et à la fin de la grille (1 : plein).
+    fade: f32,
 }
 
 thread_local! {
@@ -291,7 +293,8 @@ pub struct Play {
     /// L'univers de la partie (le Pré pour le tutoriel) : ses notes, ses particules, sa victoire.
     uni: usize,
     best_before: u32,
-    tuto: bool,
+    /// La grille a changé depuis le dernier enregistrement (un glissé l'enregistre quand le doigt se lève).
+    unsaved: bool,
     /// Lucifer : la nuit, les flammes pour vies, l'aube à la victoire.
     lucifer: bool,
     /// Lucifer : l'instant où chaque flamme s'est éteinte (la première à gauche).
@@ -438,7 +441,7 @@ impl Play {
                 PlayKind::Campaign(s, i) => ctx.save.level_best(s, i),
                 _ => 0,
             },
-            tuto: false,
+            unsaved: false,
             lucifer,
             flames_out: [-1.0; 3],
             curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
@@ -446,7 +449,8 @@ impl Play {
             trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
             amb: {
                 let music = ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{}:1", univers::UNIVERSES[uk].id));
-                (music && !lucifer && !tutorial && !chrono).then(|| {
+                // Ni à Lucifer, ni au tutoriel, ni au Chrono, ni à l'Épreuve ou à la Porte.
+                (music && !lucifer && !tutorial && !chrono && !trial).then(|| {
                     let seed = rand::gen_range(1u32, u32::MAX);
                     AmbState {
                         seq: regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
@@ -454,6 +458,7 @@ impl Play {
                         gain: 0.0,
                         geste: false,
                         paused: false,
+                        fade: 1.0,
                     }
                 })
             },
@@ -538,15 +543,28 @@ impl Play {
             a.seq.on_pause(hold);
             a.paused = hold;
         }
+        // En pause et à la fin de la grille, ce qui joue encore (bourdons, textures, pouls : de 3 à 8 s)
+        // s'éteint en 1,5 s.
+        if hold || over {
+            if a.fade > 0.0 {
+                a.fade = (a.fade - dt / 1.5).max(0.0);
+                ctx.audio.ambient_fade(a.fade);
+            }
+        } else {
+            a.fade = 1.0;
+        }
         a.geste |= any;
         let e = regions::ambiance::etage(a.geste, poses, n * k, elapsed);
         a.gain = regions::ambiance::suivre_gain(a.gain, e, dt);
-        let notes = a.seq.avancer(dt);
         let ready = ctx.audio.ambient.as_ref().map_or(false, |b| b.universe == uni);
-        if !ready || over {
+        // Le séquenceur part au premier geste, banque chargée : sa première vague tombe juste après.
+        if !ready || over || e == 0 {
             return;
         }
-        let g = regions::ambiance::GAIN_AMBIANCE * a.gain;
+        let notes = a.seq.avancer(dt);
+        // Une note garde jusqu'au bout le volume qu'elle a en commençant : elle prend tout de suite celui de
+        // l'étage atteint (le gain ne fait que descendre lentement après une annulation).
+        let g = regions::ambiance::GAIN_AMBIANCE * a.gain.max(regions::ambiance::GAINS_ETAGES[(e as usize).min(4)]);
         for note in notes {
             // Au premier étage, seulement le bourdon.
             if e <= 1 && note.role != regions::ambiance::Role::Bourdon {
@@ -746,6 +764,7 @@ impl Play {
             trace: self.trace.clone(),
             lives: self.hearts,
             bulb_hints: self.bulb_hints,
+            hint_paid: self.hearts && self.paid_hint == Some(self.board_state()),
         }));
         ctx.save.store();
     }
@@ -793,8 +812,12 @@ impl Play {
         self.lesson = None;
         // Une grille déjà entamée s'ouvre sur la pause : « Reprendre » ou « Recommencer » (on ne retombe pas en
         // silence sur une erreur faite plus tôt ; retour du propriétaire, 30/11/2026).
-        if !r.stars.is_empty() || !r.crosses.is_empty() {
+        if !r.stars.is_empty() || !r.crosses.is_empty() || !r.wrong.is_empty() || r.errors > 0 || r.hints > 0 {
             self.paused = true;
+        }
+        // Les vies : l'indice payé avant la fermeture se rouvre sans être payé encore.
+        if self.hearts && r.hint_paid {
+            self.paid_hint = Some(self.board_state());
         }
     }
 
@@ -875,7 +898,8 @@ impl Play {
             // La musique d'ambiance s'efface, et laisse un bouquet : trois notes en accord sous la mélodie.
             if let Some(a) = &mut self.amb {
                 a.seq.on_victoire();
-                if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni) {
+                // Pas en mode vitesse : les étoiles sonnent tout de suite, l'accord frotterait.
+                if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni && !self.speed) {
                     let vol = 0.45 * regions::ambiance::GAIN_AMBIANCE * a.gain.max(0.55);
                     for idx in b.bouquet {
                         ctx.audio.ambient_note(idx, vol);
@@ -1094,7 +1118,6 @@ impl Play {
                 Ev::Fx(f) => ctx.audio.play(f),
             }
         }
-        self.ambient_tick(ctx, dt);
         for p in &mut self.particles {
             p.p += p.v * dt;
             if p.leaf {
@@ -1114,6 +1137,8 @@ impl Play {
             self.paused = true;
         }
         self.last_real = real;
+        // La musique, après la pause d'un retour d'arrière-plan (pas une note juste avant elle).
+        self.ambient_tick(ctx, dt);
         if let Some(o) = &self.outcome {
             let _ = o;
             return self.update_outcome(ctx, inp);
@@ -1245,17 +1270,21 @@ impl Play {
                     // La loupe se ferme dès que le doigt quitte sa case : le geste devient un glissé.
                     self.loupe = false;
                 }
-                let on_cross = self.board.is_cross(d.start);
-                if !d.moved && !d.cancelled && here == Some(d.start) && on_cross && !self.draft && self.t - d.t0 > 0.45 {
+                // Une croix qu'un appui long peut effacer (pas une croix rouge, pas en Brouillon).
+                let erasable = self.board.is_cross(d.start) && !self.board.is_wrong(d.start) && !self.draft;
+                if !d.moved && !d.cancelled && here == Some(d.start) && erasable && self.t - d.t0 > 0.45 {
                     // Un appui long sur une croix l'efface : le geste qu'on essaie d'abord (toucher la croix
-                    // une deuxième fois tente une pièce). Retour d'une joueuse, 30/11/2026.
+                    // une deuxième fois tente une pièce). Retour d'une joueuse, 30/11/2026. Le doigt qui bouge
+                    // ensuite continue d'effacer, comme un glissé parti de cette croix.
                     if self.board.paint(d.start, true) {
-                        self.board.end_drag();
+                        d.moved = true;
+                        d.erase = true;
+                        d.last = d.start;
+                        d.count += 1;
                         erased = true;
                     }
-                    d.cancelled = true;
                     self.loupe = false;
-                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && !on_cross && self.t - d.t0 > 0.3 {
+                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && !erasable && self.t - d.t0 > 0.3 {
                     self.loupe = true;
                 } else if let Some(i) = here {
                     if i != d.last && !d.cancelled {
@@ -1312,7 +1341,10 @@ impl Play {
         if changed {
             self.history.push((self.board.stars, self.board.crosses));
         }
-        if inp.released && changed {
+        // Un glissé (ou un appui long) change la grille doigt posé : on enregistre quand il se lève.
+        self.unsaved |= changed;
+        if inp.released && self.unsaved {
+            self.unsaved = false;
             self.persist(ctx);
             self.saved_at = self.t;
         } else if matches!(self.kind, PlayKind::Daily(_)) && self.t - self.saved_at > 5.0 {
@@ -1492,7 +1524,12 @@ impl Play {
                 c.sounded = true;
                 ctx.audio.play(Sfx::Unlock);
             }
-            match crate::collection::ceremony_input(inp, age, crate::collection::ceremony_rects()) {
+            match crate::collection::ceremony_input(inp, age, if c.ids.len() > 1 {
+                let r = crate::collection::shelf_rect();
+                (r, r)
+            } else {
+                crate::collection::ceremony_rects()
+            }) {
                 crate::collection::CeremonyAction::None => {}
                 crate::collection::CeremonyAction::Skip => c.skip += (1.5 - age).max(0.0),
                 crate::collection::CeremonyAction::Close { equip } => {
@@ -1503,7 +1540,7 @@ impl Play {
                     }
                     // « Essayer » : seulement pour un déblocage seul (l'étagère n'a que « ✓ »).
                     if equip && ids.len() == 1 {
-                        crate::collection::equip(ctx, &ids[0]);
+                        crate::collection::try_on(ctx, &ids[0]);
                     }
                     self.ceremony = None;
                 }
@@ -1628,9 +1665,6 @@ impl Play {
             self.draw_tools(ctx, u, inp);
         }
         self.draw_hint_text(ctx, u);
-        if self.tuto && self.outcome.is_none() {
-            self.draw_tuto(ctx, u);
-        }
         if self.loupe {
             self.draw_loupe(ctx, u, inp, view);
         }
@@ -2364,18 +2398,6 @@ impl Play {
         rrect(card.x + 60.0, card.bottom() - 36.0, (card.w - 120.0) * left, 10.0, 5.0, alpha(u.accent, 0.8 * k));
     }
 
-    fn draw_tuto(&self, ctx: &Ctx, u: &Universe) {
-        let f = &ctx.fonts.main;
-        let y = board_rect().bottom() + 180.0;
-        let r = Rect::new(24.0, y, V_W - 48.0, 165.0);
-        if self.hint.is_some() {
-            return;
-        }
-        rrect(r.x, r.y, r.w, r.h, 24.0, alpha(u.panel, 0.88));
-        let key = if self.board.stars == 0 { T::TutoTap } else { T::TutoDrag };
-        text_wrap_c(f, tr(ctx.lang, key), r.center().x, r.y + 20.0, 30.0, r.w - 40.0, u.ink);
-    }
-
     fn draw_pause(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect) {
         let f = &ctx.fonts.main;
         draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.55));
@@ -2518,15 +2540,16 @@ impl Play {
             text_c(f, &line, cx, card.y + 484.0, 30.0, alpha(u.ink, 0.7));
         } else if o.won {
             text_c(f, tr(ctx.lang, T::Bravo), cx, card.y + 80.0, 70.0, u.ink);
-            // Les vies : les cœurs qui restent, en haut à gauche ; l'ampoule gagnée, en haut à droite.
+            // Les vies : les cœurs qui restent, en haut à gauche ; l'ampoule gagnée, en haut à droite. Au-dessus
+            // du titre, qui est long dans certaines langues (« ¡Bien hecho! »).
             if self.hearts {
                 let left = self.lives.unwrap_or(0);
                 for k in 0..crate::vies::HEARTS {
-                    crate::vies::draw_life(vec2(card.x + 56.0 + k as f32 * 38.0, card.y + 56.0), 14.0, if k < left { 1.0 } else { 0.0 }, self.t, false, u.ink);
+                    crate::vies::draw_life(vec2(card.x + 56.0 + k as f32 * 38.0, card.y + 30.0), 14.0, if k < left { 1.0 } else { 0.0 }, self.t, false, u.ink);
                 }
                 if self.bulb_won {
-                    icon_bulb(vec2(card.right() - 52.0, card.y + 52.0), 14.0, u.accent);
-                    draw_text_right(f, "+1", card.right() - 76.0, card.y + 56.0, 34.0, u.accent);
+                    icon_bulb(vec2(card.right() - 52.0, card.y + 28.0), 14.0, u.accent);
+                    draw_text_right(f, "+1", card.right() - 76.0, card.y + 30.0, 30.0, u.accent);
                 }
             }
             // Trois étoiles qui apparaissent l'une après l'autre (pas pour une carte postale).
