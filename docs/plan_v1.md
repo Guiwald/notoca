@@ -266,7 +266,7 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Relue** par Claude et par Gemini (code) et par Claude (traductions) ; leurs bogues sont corrigés
     (`1f08af8`, `af50ef4`). Non vérifié : les sons nouveaux à l'oreille, un vrai téléphone ; les deux textes
     irlandais corrigés sont à faire valider par un locuteur.
-- **v1.3** (en local, pas poussée ; `a31def1`) :
+- **v1.3.0** (publication en cours, 1/12/2026) :
   - **Cérémonies** : un ordre fixe ; trois déblocages ou plus à la fois, une étagère (`88b1b3d`).
   - **Sons de pose** sur le Sentier (30, 105, 235 étoiles) ; la **musique** de chaque univers gagnée à 10 grilles ;
     un seul réglage « Ambiance », éteint par défaut.
@@ -282,6 +282,19 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Appli d'essai** « Notoca test » (`fr.guiwald.essai.regions`, construite avec `NOTOCA_ESSAI`) envoyée au
     propriétaire pour écouter la montée en jouant.
   - **Montée gardée** par le propriétaire après l'écoute (1/12, question 1 du verdict).
+  - **Retours du propriétaire, suite** : un appui long sur une croix l'efface (0,5 s ; 0,9 s sur les grandes
+    grilles, après la loupe ; jamais au tutoriel) ; la grille plus lisible (traits entre les cases, croix).
+  - **Relue** par Gemini et par Claude (code) et par Claude (traductions) ; leurs bogues sont corrigés
+    (`6a28e50`, `03c96e9`) : l'accord de victoire par univers, une seule banque d'ambiance en mémoire, le fondu
+    en pause et à la fin, pas de musique à l'Épreuve ni à la Porte, « Essayer » qui n'éteint plus l'ambiance,
+    le Sentier à 16 bornes, l'indice payé une seule fois, les glissés enregistrés, le défi du jour avec la même
+    musique pour tous.
+  - **Vérifié** sur l'émulateur (sauvegarde neuve et appli d'essai avec les musiques) et sur le web local. Non
+    vérifié : la musique à l'oreille dans sa version finale (le séquenceur part au premier geste, les fondus,
+    l'accord dans l'Atelier, la Flotte et le Jardin), la loupe d'une grande grille, le son de pose chargé à la
+    demande, un vrai téléphone ; les textes irlandais.
+  - **Encore ouvert** : le pouls de 3,3 s (la banque dépasse les 30 s d'environ 0,5 Mo) ; l'ambiance ne suit
+    pas les volumes Effets et Mélodie (elle a le sien) ; deux étagères si plus de 10 cadeaux attendent.
   - **Reste** : les questions 2 à 5 du verdict (rien ne bloque la publication) ; la version du soir et son thème sombre
     (plus tard) ; relectures (code et textes nouveaux), émulateur et web, publier.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
