@@ -281,7 +281,8 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     ampoules.
   - **Appli d'essai** « Notoca test » (`fr.guiwald.essai.regions`, construite avec `NOTOCA_ESSAI`) envoyée au
     propriétaire pour écouter la montée en jouant.
-  - **Reste** : son avis sur la montée et les questions du verdict ; la version du soir et son thème sombre
+  - **Montée gardée** par le propriétaire après l'écoute (1/12, question 1 du verdict).
+  - **Reste** : les questions 2 à 5 du verdict (rien ne bloque la publication) ; la version du soir et son thème sombre
     (plus tard) ; relectures (code et textes nouveaux), émulateur et web, publier.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

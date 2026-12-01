@@ -371,3 +371,8 @@ quand on réfléchit.
 4. **Quand** : la montée dès la 1re musique (10 grilles), ou seulement avec la 2e voix (40 grilles) ?
 5. **La vague des pièces** recalée sur la mélodie change la victoire pour tout le monde, même sans ambiance.
    D'accord ?
+
+**Réponse du propriétaire (1/12/2026, après l'écoute dans l'appli d'essai)** : question 1, « Je la garde » :
+le pouls et les échos restent, pas de montée par le volume seul. Les questions 2 à 5 attendent ; la v1.3 part
+avec ce qui est branché : le bouquet sobre, muet avant la première étoile ; une seule voix par univers (30 s) ;
+la montée dès la 1re musique (10 grilles) ; la vague des pièces inchangée (0,06 s).
