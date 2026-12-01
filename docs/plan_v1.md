@@ -233,7 +233,7 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
-## Où reprendre (30/11/2026, 15 h 45)
+## Où reprendre (1/12/2026, 2 h 30)
 
 - **v1.1.0** (publication en cours) :
   - **Calendrier vivant, lot 1** : `calendrier.rs` et `fetes.rs`, par Gemini. Nadal, Inocentada, les douze
@@ -266,7 +266,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Relue** par Claude et par Gemini (code) et par Claude (traductions) ; leurs bogues sont corrigés
     (`1f08af8`, `af50ef4`). Non vérifié : les sons nouveaux à l'oreille, un vrai téléphone ; les deux textes
     irlandais corrigés sont à faire valider par un locuteur.
-- **v1.3.0** (publication en cours, 1/12/2026) :
+- **v1.3.0 publiée et vérifiée** (1/12/2026, tag `v1.3.0` sur `df476ac`, versionCode 31,
+  https://github.com/Guiwald/notoca/releases/tag/v1.3.0) : signée avec la clé habituelle ; installée sur
+  l'émulateur par-dessus une sauvegarde de la v1.2.0 (gardée, l'Atelier reste ouvert) ; le web sert la 1.3.0.
+  Contenu :
   - **Cérémonies** : un ordre fixe ; trois déblocages ou plus à la fois, une étagère (`88b1b3d`).
   - **Sons de pose** sur le Sentier (30, 105, 235 étoiles) ; la **musique** de chaque univers gagnée à 10 grilles ;
     un seul réglage « Ambiance », éteint par défaut.
