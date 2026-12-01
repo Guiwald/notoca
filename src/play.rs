@@ -451,7 +451,8 @@ impl Play {
                 let music = ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{}:1", univers::UNIVERSES[uk].id));
                 // Ni à Lucifer, ni au tutoriel, ni au Chrono, ni à l'Épreuve ou à la Porte.
                 (music && !lucifer && !tutorial && !chrono && !trial).then(|| {
-                    let seed = rand::gen_range(1u32, u32::MAX);
+                    // Le défi du jour : la même graine pour toute la famille (le numéro du jour).
+                    let seed = if let PlayKind::Daily(d) = kind { d.wrapping_mul(2_654_435_761).max(1) } else { rand::gen_range(1u32, u32::MAX) };
                     AmbState {
                         seq: regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
                         pouls: regions::ambiance::Pouls::new(seed),
@@ -573,7 +574,8 @@ impl Play {
             ctx.audio.ambient_note(note.indice, note.volume * g);
         }
         if a.pouls.avancer(t, e >= 3 && !hold) {
-            ctx.audio.ambient_pulse(0.9 * g);
+            // Le pouls suit la baisse de l'indice et les fondus du séquenceur, comme les autres voix.
+            ctx.audio.ambient_pulse(0.9 * g * a.seq.gain_courant());
         }
     }
 
@@ -618,7 +620,10 @@ impl Play {
                 self.trace.other();
                 // On a touché une croix pour l'enlever, et c'est une pièce qui a été tentée : une fois, dire comment
                 // on efface une croix.
-                if !matches!(self.kind, PlayKind::Tutorial(_)) && !ctx.save.tip_seen("long_erase") {
+                // Pas quand ce refus fait perdre la grille (Épreuve, Porte, dernier cœur ou dernière flamme) : le
+                // message passerait sur la carte de fin.
+                let ends = self.sudden_death || self.lives == Some(1);
+                if !matches!(self.kind, PlayKind::Tutorial(_)) && !ends && !ctx.save.tip_seen("long_erase") {
                     ctx.save.mark_tip("long_erase");
                     ctx.toast = Some((tr(ctx.lang, T::LongPressErase).to_string(), 0.0));
                 }
@@ -1270,9 +1275,13 @@ impl Play {
                     // La loupe se ferme dès que le doigt quitte sa case : le geste devient un glissé.
                     self.loupe = false;
                 }
-                // Une croix qu'un appui long peut effacer (pas une croix rouge, pas en Brouillon).
-                let erasable = self.board.is_cross(d.start) && !self.board.is_wrong(d.start) && !self.draft;
-                if !d.moved && !d.cancelled && here == Some(d.start) && erasable && self.t - d.t0 > 0.45 {
+                // Une croix qu'un appui long peut effacer (pas une croix rouge, pas en Brouillon, pas au tutoriel où
+                // l'on apprend à toucher deux fois). Le seuil est celui d'Android (0,5 s) : une touche lente pose
+                // encore la pièce. Sur les grandes grilles, la loupe s'ouvre d'abord (0,3 s), et l'effacement
+                // attend 0,9 s.
+                let erasable = self.board.is_cross(d.start) && !self.board.is_wrong(d.start) && !self.draft && !matches!(self.kind, PlayKind::Tutorial(_));
+                let hold = if big { 0.9 } else { 0.5 };
+                if !d.moved && !d.cancelled && here == Some(d.start) && erasable && self.t - d.t0 > hold {
                     // Un appui long sur une croix l'efface : le geste qu'on essaie d'abord (toucher la croix
                     // une deuxième fois tente une pièce). Retour d'une joueuse, 30/11/2026. Le doigt qui bouge
                     // ensuite continue d'effacer, comme un glissé parti de cette croix.
@@ -1284,7 +1293,7 @@ impl Play {
                         erased = true;
                     }
                     self.loupe = false;
-                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && !erasable && self.t - d.t0 > 0.3 {
+                } else if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.3 {
                     self.loupe = true;
                 } else if let Some(i) = here {
                     if i != d.last && !d.cancelled {
