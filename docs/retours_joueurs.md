@@ -61,6 +61,7 @@ Ses retours, résumés :
   - une récompense plus forte pour une grille sans faute.
 - **Décidé le 30/11/2026** (le propriétaire rouvre la décision) : un réglage « Vies », éteint au départ, avec
   trois cœurs par grille et des ampoules gagnées qui paient les indices. Voir `docs/idees/vies.md`.
+  **Publié en v1.3.0** (01/12/2026).
 
 ## 3. Le propriétaire (30/11/2026)
 
@@ -68,25 +69,25 @@ Ses retours, résumés :
   du début) car si on s'est trompé quelque part, même si on revient au menu, quand on revient la partie est
   déjà en cours avec l'erreur. » « Recommencer » existait déjà, dans la pause, mais il ne l'a pas trouvé :
   c'est un problème de découverte.
-  - **Retenu pour la v1.3** : une grille déjà entamée s'ouvre sur la pause, avec « Reprendre »,
+  - **Publié en v1.3.0** (01/12/2026) : une grille déjà entamée s'ouvre sur la pause, avec « Reprendre »,
     « Recommencer » et « Quitter » (`restore` dans `src/play.rs`).
   - Au défi du jour, « Recommencer » vide la grille mais garde les erreurs et les indices déjà comptés : le
     message partagé ne ment pas.
 - **Le record dans la liste des niveaux** : « ça serait peut-être bien de montrer le highscore. »
-  - **Retenu pour la v1.3** : une grille finie montre son meilleur temps à la main (une petite horloge et le
+  - **Publié en v1.3.0** : une grille finie montre son meilleur temps à la main (une petite horloge et le
     temps), à la place de sa taille.
 - **La Vitrine** : « On peut acheter des choses ? Mais on n'a aucune indication. Ni dans univers, à quoi
   correspondent les hérissons /30, ou /80 ? À quoi correspond l'horloge ? » Rien ne s'achète, mais l'écran
   le laissait croire, et les pictogrammes n'étaient pas expliqués (le hérisson : la patine ; l'horloge : le
   palier du Chrono ; l'étoile : le Sentier).
-  - **Retenu pour la v1.3** :
+  - **Publié en v1.3.0** :
     - sous le titre de la Vitrine, « Tout se gagne en jouant. Rien ne s'achète. » ;
     - toucher un objet verrouillé dit en mots comment il se gagne (« Gagne 30 grilles dans cet univers »,
       « Atteins le palier 6 du Chrono », « 40 étoiles sur le Sentier », sinon « Se gagne en jouant »).
 - **L'Atelier présenté comme nouveau** (v1.2, à la fin du défi n° 1 joué dans l'Atelier) : « Je l'avais déjà
   l'atelier, et ça me met ça. L'atelier y était par défaut en fait, quand on ouvre le jeu. Ça serait bien
   effectivement de le mettre comme quelque chose qu'on gagne. »
-  - **Retenu pour la v1.3** : l'Atelier se gagne à 10 étoiles sur le Sentier, avant la Flotte (20). Aucun
+  - **Publié en v1.3.0** : l'Atelier se gagne à 10 étoiles sur le Sentier, avant la Flotte (20). Aucun
     seuil annoncé ne bouge. Qui l'avait déjà (toute sauvegarde d'avant la v1.3) le garde, sans cérémonie :
     `SaveData.geo_earned`, test `old_saves_keep_the_atelier`. Un nouveau joueur le reçoit avec sa cérémonie,
     « Nouvel univers · Atelier ».
@@ -98,7 +99,7 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 1. **Recommencer au bout de trois erreurs** : « au bout de 3 erreurs par exemple on doit recommencer le
    niveau ».
    - Existe en Lucifer (trois flammes).
-   - **Arrive en v1.3** : le réglage « Vies », éteint au départ. Trois cœurs par grille ; au troisième, la
+   - **Publié en v1.3.0** (01/12/2026) : le réglage « Vies », éteint au départ. Trois cœurs par grille ; au troisième, la
      grille est perdue et se rejoue (« Réessayer »).
 2. **Croix et pièces pas assez visibles** : « les croix et diamants pas assez visibles ». Les « diamants »
    sont « les gemmes », et la gemme, c'est le hérisson (« La gemme c'est le hérisson ? » « Oue ») : elle joue
@@ -122,10 +123,12 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      une erreur (en v1.3 avec les Vies, un cœur perdu), et la case reste marquée fausse : ni toucher ni
      glisser ne l'efface.
    - **Transmis à `notoca-v1`** (remarque du propriétaire) : rendre l'effacement facile à trouver.
-   - **Retenu pour la v1.3** (`03cc240`) : un appui long sur une croix l'efface (0,45 s, son de gomme ; sur
-     les grandes grilles, il efface au lieu d'ouvrir la loupe). La première fois qu'un toucher sur une croix
-     tente une pièce refusée, le jeu dit une fois : « Un appui long sur une croix l'efface. » Le glissé et
-     « Annuler » marchent toujours. Vérifié sur l'émulateur ; pas encore sur un vrai téléphone.
+   - **Publié en v1.3.0** (01/12/2026) : un appui long sur une croix l'efface, au bout de 0,5 s (son de
+     gomme). Sur les grandes grilles, la loupe s'ouvre d'abord, et l'effacement attend 0,9 s. Pas au
+     tutoriel, pas en Brouillon, pas sur une case marquée fausse. La première fois qu'un toucher sur une croix
+     tente une pièce refusée, le jeu dit une fois : « Un appui long sur une croix l'efface. » (pas quand ce
+     refus fait perdre la grille). Le glissé et « Annuler » marchent toujours. Vérifié dans le code du tag
+     `v1.3.0` (`src/play.rs`).
 5. **Plus difficile, moins répétitif** : « il faudrait juste un peu augmenter la difficulté, la ça reste un
    peu répétitif », et « mettre de temps en temps des niveaux plus durs avec moins de vie ou autre ». Puis :
    « le niveau monte un peu quand même ».
@@ -177,7 +180,7 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
   joueuses, trois remarques. Le contraste de la pièce et de la croix sur chaque couleur de région, univers par
   univers, et sur les grilles 11×11.
   - **Devenue une demande du propriétaire le 30/11/2026** (« Oui, transmets ») : transmise à `notoca-v1`.
-  - **Retenu en partie pour la v1.3** (`ad214e3`) :
+  - **Publié en partie en v1.3.0** (01/12/2026, `ad214e3`) :
     - les traits fins entre les cases d'une même région sont plus marqués (opacité 0,18 → 0,40, épaisseur
       1,5 % → 2,2 % de la case) ; les frontières des régions restent nettement plus épaisses ;
     - les croix sont plus opaques (0,75 → 0,92), plus épaisses (environ 9 % de la case), un peu plus
