@@ -149,6 +149,25 @@ impl Mixer {
         )
     }
 
+    /// Correctif (voir NOTOCA.md) : sans sortie audio, traite les messages en attente sans rien jouer.
+    /// Les sons chargés sont gardés (pour le jour où la sortie s'ouvre) ; les lectures demandées
+    /// entre-temps sont oubliées.
+    #[allow(dead_code)]
+    pub fn discard_pending(&mut self) {
+        while let Ok(message) = self.rx.try_recv() {
+            match message {
+                AudioMessage::AddSound(id, data) => {
+                    self.sounds.insert(id, data.into());
+                }
+                AudioMessage::Delete(sound_id) => {
+                    self.sounds.remove(&sound_id);
+                }
+                _ => {}
+            }
+        }
+        self.mixer_state.clear();
+    }
+
     pub fn fill_audio_buffer(&mut self, buffer: &mut [f32], frames: usize) {
         while let Ok(message) = self.rx.try_recv() {
             match message {

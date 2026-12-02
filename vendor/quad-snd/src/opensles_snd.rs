@@ -1,15 +1,21 @@
 use crate::PlaySoundParams;
 
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub use crate::mixer::Playback;
 
 // Slightly reduced OpenSLES implementation
 // from an amazing "audir" library: https://github.com/norse-rs/audir/
 // and a little bit of glue code to make it work with macroquad
+//
+// Version corrigée, reprise de Bouchon ! (voir NOTOCA.md). Chaque appel OpenSL ES est vérifié ; si la sortie
+// audio ne s'ouvre pas, le thread audio continue sans son au lieu de déréférencer un pointeur nul, et
+// il s'arrête proprement quand l'AudioContext disparaît au lieu de paniquer.
 mod opensles {
     use audir_sles as sles;
-    use std::os::raw::c_void;
+    use std::os::raw::{c_char, c_int, c_void};
     use std::ptr;
 
     pub mod api {
@@ -107,6 +113,56 @@ mod opensles {
     const BUFFER_NUM_FRAMES: usize = 1024; // TODO: random
     const BUFFER_CHAIN_SIZE: usize = 3; // TODO
 
+    #[link(name = "log")]
+    extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    /// Avertissement dans le journal Android (logcat, étiquette « quad-snd »).
+    pub fn log(message: &str) {
+        const ANDROID_LOG_WARN: c_int = 5;
+        let text = std::ffi::CString::new(message.replace('\0', " ")).unwrap_or_default();
+        unsafe {
+            __android_log_write(ANDROID_LOG_WARN, b"quad-snd\0".as_ptr() as _, text.as_ptr());
+        }
+    }
+
+    /// Appelle une méthode d'une interface OpenSL ES. Une méthode absente de la table compte comme
+    /// une fonction non prise en charge, au lieu d'un `unwrap()` qui paniquerait.
+    macro_rules! sl {
+        ($itf:expr, $method:ident $(, $arg:expr)* $(,)?) => {{
+            let itf = $itf;
+            match (**itf).$method {
+                Some(f) => f(itf $(, $arg)*),
+                None => sles::SL_RESULT_FEATURE_UNSUPPORTED as sles::SLresult,
+            }
+        }};
+    }
+
+    fn check(result: sles::SLresult, what: &str) -> Result<(), String> {
+        if result == sles::SL_RESULT_SUCCESS as sles::SLresult {
+            Ok(())
+        } else {
+            Err(format!("{what} : SLresult {result}"))
+        }
+    }
+
+    fn non_null<T>(p: *const T, what: &str) -> Result<(), String> {
+        if p.is_null() {
+            Err(format!("{what} : pointeur nul"))
+        } else {
+            Ok(())
+        }
+    }
+
+    unsafe fn destroy(object: sles::SLObjectItf) {
+        if !object.is_null() {
+            if let Some(destroy) = (**object).Destroy {
+                destroy(object);
+            }
+        }
+    }
+
     fn map_channel_mask(mask: api::ChannelMask) -> sles::SLuint32 {
         let mut channels = 0;
         if mask & api::channel_mask::FRONT_LEFT != 0 {
@@ -125,36 +181,54 @@ mod opensles {
         frame_desc: api::FrameDesc,
     }
 
+    /// Le moteur OpenSL ES. Détruit à la fin de vie de la valeur, donc après les `Device` créés avec
+    /// lui s'ils sont déclarés après lui.
     pub struct Instance {
-        _instance: sles::SLObjectItf,
+        object: sles::SLObjectItf,
         engine: sles::SLEngineItf,
     }
 
+    impl Drop for Instance {
+        fn drop(&mut self) {
+            unsafe { destroy(self.object) }
+        }
+    }
+
     impl Instance {
-        pub unsafe fn new() -> Self {
-            let mut instance = ptr::null();
-            let result = sles::slCreateEngine(
-                &mut instance,
-                0,
-                ptr::null(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-            );
+        pub unsafe fn new() -> Result<Self, String> {
+            let mut object: sles::SLObjectItf = ptr::null();
+            check(
+                sles::slCreateEngine(
+                    &mut object,
+                    0,
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    ptr::null_mut(),
+                ),
+                "slCreateEngine",
+            )?;
+            non_null(object, "slCreateEngine")?;
+            // À partir d'ici, une erreur détruit l'objet moteur (Drop).
+            let mut instance = Instance {
+                object,
+                engine: ptr::null(),
+            };
 
-            let result = ((**instance).Realize).unwrap()(instance, sles::SL_BOOLEAN_FALSE as _);
-
-            let mut engine = ptr::null();
-            ((**instance).GetInterface).unwrap()(
-                instance,
-                sles::SL_IID_ENGINE,
-                &mut engine as *mut _ as _,
-            );
-
-            Instance {
-                engine,
-                _instance: instance,
-            }
+            check(sl!(object, Realize, sles::SL_BOOLEAN_FALSE as _), "Realize (moteur)")?;
+            let mut engine: sles::SLEngineItf = ptr::null();
+            check(
+                sl!(
+                    object,
+                    GetInterface,
+                    sles::SL_IID_ENGINE,
+                    &mut engine as *mut _ as _
+                ),
+                "GetInterface (moteur)",
+            )?;
+            non_null(engine, "GetInterface (moteur)")?;
+            instance.engine = engine;
+            Ok(instance)
         }
 
         pub unsafe fn create_device(
@@ -162,18 +236,31 @@ mod opensles {
             desc: api::DeviceDesc,
             channels: api::Channels,
             callback: api::StreamCallback,
-        ) -> Result<Device, ()> {
-            let mut mix = ptr::null();
-            ((**self.engine).CreateOutputMix).unwrap()(
-                self.engine,
-                &mut mix,
-                0,
-                ptr::null(),
-                ptr::null(),
-            );
-            ((**mix).Realize).unwrap()(mix, sles::SL_BOOLEAN_FALSE as _);
+        ) -> Result<Device, String> {
+            let mut mix: sles::SLObjectItf = ptr::null();
+            check(
+                sl!(
+                    self.engine,
+                    CreateOutputMix,
+                    &mut mix,
+                    0,
+                    ptr::null(),
+                    ptr::null()
+                ),
+                "CreateOutputMix",
+            )?;
+            non_null(mix, "CreateOutputMix")?;
+            // À partir d'ici, une erreur libère ce qui existe déjà (Drop de Device).
+            let mut device = Device {
+                mix,
+                player: ptr::null(),
+                state: ptr::null(),
+                queue: ptr::null(),
+                data: ptr::null_mut(),
+            };
+            check(sl!(mix, Realize, sles::SL_BOOLEAN_FALSE as _), "Realize (mixage)")?;
 
-            let mut audio_player = ptr::null();
+            let mut audio_player: sles::SLObjectItf = ptr::null();
             let mut locator_source = sles::SLDataLocator_AndroidSimpleBufferQueue {
                 locatorType: sles::SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE as _,
                 numBuffers: BUFFER_CHAIN_SIZE as _,
@@ -195,21 +282,22 @@ mod opensles {
                 let ids = [sles::SL_IID_BUFFERQUEUE];
                 let requirements = [sles::SL_BOOLEAN_TRUE];
 
-                let _result = ((**self.engine).CreateAudioPlayer).unwrap()(
+                sl!(
                     self.engine,
+                    CreateAudioPlayer,
                     &mut audio_player,
                     &mut source,
                     &mut sink,
                     1,
                     ids.as_ptr(),
-                    requirements.as_ptr() as _,
-                );
+                    requirements.as_ptr() as _
+                )
             };
 
             let sles_channels = map_channel_mask(channels.output);
             let num_channels = sles_channels.count_ones();
 
-            match desc.sample_desc.format {
+            let result = match desc.sample_desc.format {
                 api::Format::F32 => {
                     let mut format_source = sles::SLAndroidDataFormat_PCM_EX {
                         formatType: sles::SL_ANDROID_DATAFORMAT_PCM_EX as _,
@@ -222,7 +310,7 @@ mod opensles {
                         representation: sles::SL_ANDROID_PCM_REPRESENTATION_FLOAT as _,
                     };
 
-                    create_player(&mut format_source as *mut _ as _);
+                    create_player(&mut format_source as *mut _ as _)
                 }
                 api::Format::U32 => {
                     let mut format_source = sles::SLDataFormat_PCM {
@@ -235,33 +323,46 @@ mod opensles {
                         endianness: sles::SL_BYTEORDER_LITTLEENDIAN as _, // TODO
                     };
 
-                    create_player(&mut format_source as *mut _ as _);
+                    create_player(&mut format_source as *mut _ as _)
                 }
-            }
+            };
+            check(result, "CreateAudioPlayer")?;
+            non_null(audio_player, "CreateAudioPlayer")?;
+            device.player = audio_player;
 
-            ((**audio_player).Realize).unwrap()(audio_player, sles::SL_BOOLEAN_FALSE as _);
+            check(
+                sl!(audio_player, Realize, sles::SL_BOOLEAN_FALSE as _),
+                "Realize (lecteur)",
+            )?;
 
             let mut queue: sles::SLAndroidSimpleBufferQueueItf = ptr::null();
-            ((**audio_player).GetInterface).unwrap()(
-                audio_player,
-                sles::SL_IID_BUFFERQUEUE,
-                &mut queue as *mut _ as _,
-            );
+            check(
+                sl!(
+                    audio_player,
+                    GetInterface,
+                    sles::SL_IID_BUFFERQUEUE,
+                    &mut queue as *mut _ as _
+                ),
+                "GetInterface (file de tampons)",
+            )?;
+            non_null(queue, "GetInterface (file de tampons)")?;
+            device.queue = queue;
 
             let mut state: sles::SLPlayItf = ptr::null();
-            ((**audio_player).GetInterface).unwrap()(
-                audio_player,
-                sles::SL_IID_PLAY,
-                &mut state as *mut _ as _,
-            );
+            check(
+                sl!(
+                    audio_player,
+                    GetInterface,
+                    sles::SL_IID_PLAY,
+                    &mut state as *mut _ as _
+                ),
+                "GetInterface (lecture)",
+            )?;
+            non_null(state, "GetInterface (lecture)")?;
+            device.state = state;
 
             let buffers = (0..BUFFER_CHAIN_SIZE)
-                .map(|_| {
-                    let buffer_size = num_channels as usize * BUFFER_NUM_FRAMES;
-                    let mut buffer = Vec::<u32>::with_capacity(buffer_size);
-                    buffer.set_len(buffer_size);
-                    buffer
-                })
+                .map(|_| vec![0u32; num_channels as usize * BUFFER_NUM_FRAMES])
                 .collect();
 
             let frame_desc = api::FrameDesc {
@@ -270,13 +371,13 @@ mod opensles {
                 sample_rate: desc.sample_desc.sample_rate,
             };
 
-            let data = Box::new(CallbackData {
+            // Libéré par Drop de Device, après la destruction du lecteur (plus aucun rappel ensuite).
+            device.data = Box::into_raw(Box::new(CallbackData {
                 buffers,
                 cur_buffer: 0,
                 callback,
                 frame_desc,
-            });
-            let data = Box::into_raw(data); // TODO: destroy
+            }));
 
             extern "C" fn write_cb(queue: sles::SLAndroidSimpleBufferQueueItf, user: *mut c_void) {
                 unsafe {
@@ -298,99 +399,163 @@ mod opensles {
                     };
 
                     (data.callback)(stream); // TODO: sizeof u32
-                    ((**queue).Enqueue).unwrap()(
-                        queue,
-                        buffer.as_mut_ptr() as _,
-                        (buffer.len() * 4) as _,
-                    );
+                    if let Some(enqueue) = (**queue).Enqueue {
+                        enqueue(queue, buffer.as_mut_ptr() as _, (buffer.len() * 4) as _);
+                    }
                 }
             }
 
-            let _result = (**queue).RegisterCallback.unwrap()(queue, Some(write_cb), data as _);
+            check(
+                sl!(queue, RegisterCallback, Some(write_cb), device.data as _),
+                "RegisterCallback",
+            )?;
 
             // Enqueue one frame to get the ball rolling
-            write_cb(queue, data as _);
+            write_cb(queue, device.data as _);
 
-            Ok(Device {
-                _engine: self.engine,
-                state,
-                _queue: queue,
-            })
+            Ok(device)
         }
     }
 
+    /// Le lecteur et son mixage. Drop les arrête et les détruit, puis libère les tampons du rappel.
     pub struct Device {
+        mix: sles::SLObjectItf,
+        player: sles::SLObjectItf,
         state: sles::SLPlayItf,
-        _engine: sles::SLEngineItf,
-        _queue: sles::SLAndroidSimpleBufferQueueItf,
+        queue: sles::SLAndroidSimpleBufferQueueItf,
+        data: *mut CallbackData,
     }
 
     impl Device {
+        unsafe fn set_play_state(&self, play_state: u32) {
+            if !self.state.is_null() {
+                sl!(self.state, SetPlayState, play_state as _);
+            }
+        }
+
         pub unsafe fn start(&self) {
-            let result =
-                ((**self.state).SetPlayState).unwrap()(self.state, sles::SL_PLAYSTATE_PLAYING as _);
+            self.set_play_state(sles::SL_PLAYSTATE_PLAYING);
         }
 
         #[allow(dead_code)]
         pub unsafe fn pause(&self) {
-            let result =
-                ((**self.state).SetPlayState).unwrap()(self.state, sles::SL_PLAYSTATE_PAUSED as _);
+            self.set_play_state(sles::SL_PLAYSTATE_PAUSED);
         }
 
         #[allow(dead_code)]
         pub unsafe fn stop(&self) {
-            let result =
-                ((**self.state).SetPlayState).unwrap()(self.state, sles::SL_PLAYSTATE_STOPPED as _);
+            self.set_play_state(sles::SL_PLAYSTATE_STOPPED);
+        }
+    }
+
+    impl Drop for Device {
+        fn drop(&mut self) {
+            unsafe {
+                self.stop();
+                // Destroy attend la fin d'un rappel en cours : les tampons peuvent être libérés après.
+                destroy(self.player);
+                if !self.data.is_null() {
+                    drop(Box::from_raw(self.data));
+                }
+                destroy(self.mix);
+            }
         }
     }
 }
 
-unsafe fn audio_thread(mut mixer: crate::mixer::Mixer, rx1: mpsc::Receiver<ControlMessage>) {
+/// Ouvre le moteur et le lecteur OpenSL ES. Le couple se détruit dans l'ordre de ses champs : le
+/// lecteur, puis le moteur.
+unsafe fn open_device(
+    mixer: &Arc<Mutex<crate::mixer::Mixer>>,
+) -> Result<(opensles::Device, opensles::Instance), String> {
     use opensles::api::*;
 
-    use std::collections::HashMap;
-
-    let instance = opensles::Instance::new();
-
-    let device = instance
-        .create_device(
-            DeviceDesc {
-                sample_desc: SampleDesc {
-                    format: Format::F32,
-                    sample_rate: 44100,
-                },
+    let instance = opensles::Instance::new()?;
+    let mixer = mixer.clone();
+    let device = instance.create_device(
+        DeviceDesc {
+            sample_desc: SampleDesc {
+                format: Format::F32,
+                sample_rate: 44100,
             },
-            Channels {
-                input: 0,
-                output: channel_mask::FRONT_LEFT | channel_mask::FRONT_RIGHT,
-            },
-            Box::new(move |stream| {
-                let properties = stream.properties;
-                let num_channels = properties.num_channels();
+        },
+        Channels {
+            input: 0,
+            output: channel_mask::FRONT_LEFT | channel_mask::FRONT_RIGHT,
+        },
+        Box::new(move |stream| {
+            let properties = stream.properties;
+            let num_channels = properties.num_channels();
 
-                let buffer = std::slice::from_raw_parts_mut(
-                    stream.buffers.output as *mut f32,
-                    stream.buffers.frames as usize * num_channels,
-                );
+            let buffer = std::slice::from_raw_parts_mut(
+                stream.buffers.output as *mut f32,
+                stream.buffers.frames as usize * num_channels,
+            );
 
-                mixer.fill_audio_buffer(buffer, stream.buffers.frames as usize);
-            }),
-        )
-        .unwrap();
+            let mut mixer = mixer.lock().unwrap_or_else(|e| e.into_inner());
+            mixer.fill_audio_buffer(buffer, stream.buffers.frames as usize);
+        }),
+    )?;
+    Ok((device, instance))
+}
 
-    device.start();
+unsafe fn audio_thread(mixer: crate::mixer::Mixer, rx1: mpsc::Receiver<ControlMessage>) {
+    let mixer = Arc::new(Mutex::new(mixer));
+    let mut failures = 0u32;
+
+    // Ouvre la sortie audio. En cas d'échec (pas de sortie, AudioTrack refusé…), le jeu continue sans
+    // son ; on retentera à la prochaine reprise de l'application.
+    let mut try_open = |failures: &mut u32| match open_device(&mixer) {
+        Ok(audio) => {
+            audio.0.start();
+            if *failures > 0 {
+                opensles::log("sortie audio ouverte");
+            }
+            Some(audio)
+        }
+        Err(e) => {
+            *failures += 1;
+            if *failures <= 3 {
+                opensles::log(&format!(
+                    "sortie audio indisponible ({e}) : le jeu continue sans son"
+                ));
+            }
+            None
+        }
+    };
+
+    let mut audio = try_open(&mut failures);
 
     loop {
-        let message = rx1.recv().unwrap();
+        let message = if audio.is_some() {
+            rx1.recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        } else {
+            rx1.recv_timeout(Duration::from_millis(500))
+        };
         match message {
-            ControlMessage::Pause => {
-                device.pause();
+            Ok(ControlMessage::Pause) => {
+                if let Some((device, _)) = &audio {
+                    device.pause();
+                }
             }
-            ControlMessage::Resume => {
-                device.start();
+            Ok(ControlMessage::Resume) => match &audio {
+                Some((device, _)) => device.start(),
+                None => audio = try_open(&mut failures),
+            },
+            // Sans son : on vide la file du mixeur (les sons chargés sont gardés, rien ne se joue).
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                mixer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .discard_pending();
             }
+            // L'AudioContext n'existe plus (activité Android recréée, fin du jeu) : on s'arrête.
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
+
+    drop(audio);
 }
 
 pub enum ControlMessage {
@@ -417,12 +582,13 @@ impl AudioContext {
         AudioContext { mixer_ctrl, tx1 }
     }
 
+    // Un thread audio arrêté ne doit pas faire planter le jeu : on ignore l'échec de l'envoi.
     pub fn pause(&mut self) {
-        self.tx1.send(ControlMessage::Pause).unwrap()
+        let _ = self.tx1.send(ControlMessage::Pause);
     }
 
     pub fn resume(&mut self) {
-        self.tx1.send(ControlMessage::Resume).unwrap()
+        let _ = self.tx1.send(ControlMessage::Resume);
     }
 }
 
