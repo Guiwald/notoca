@@ -306,7 +306,13 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   qu'un geste à annuler. `DOUBLE_TAP` dans `play.rs` se règle sur appareil. L'appui long et le glissé effacent
   toujours. Tutoriel (main fantôme et `TutoFirst`), `HintBadCross` et deux messages nouveaux (`TapTwice`,
   `TapOnce`) dans les six langues. Vérifié : tests, web local (gestes un par un, sauvegarde relue). Non
-  vérifié : une grande grille (loupe, petites cases), un vrai téléphone. À publier avec le correctif du
-  plantage (`plantage-demarrage`).
+  vérifié : une grande grille (loupe, petites cases), un vrai téléphone. Part dans la v1.4.0, avec le
+  correctif du plantage.
+- **v1.4.0** (décision du propriétaire, 6/12/2026 : « Tout en v1.4 ») : il n'y aura pas de v1.3.1. Le correctif
+  du plantage au démarrage (branche `plantage-demarrage`) et le double toucher (branche `double-toucher`)
+  partent ensemble dans la v1.4.0. Le bouton Retours (branche `retours`) reste à part tant que sa page n'est
+  pas en ligne. Rien n'est publié avant que le propriétaire le demande. Reste : un APK d'essai pour régler
+  `DOUBLE_TAP` sur son téléphone (s'il le veut), une relecture, la fusion des deux branches dans main, puis la
+  publication.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
