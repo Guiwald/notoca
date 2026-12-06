@@ -235,6 +235,34 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
   - **Version : deux réponses du propriétaire le 06/12/2026**, « D'abord un essai, v1.4 » (au guichet) et
     « Tout en v1.4 » (à `notoca-v1`, par le manager des sessions). Elles s'accordent : un APK d'essai sur
     son téléphone pour régler le délai, puis le double toucher en v1.4.0. Elles divergent sur le correctif
-    du plantage au démarrage : seul en v1.3.1 d'abord, ou dans la v1.4.0. `notoca-v1` lui demande lequel
-    il retient.
+    du plantage au démarrage : seul en v1.3.1 d'abord, ou dans la v1.4.0. **La v1.3.1 est à confirmer** :
+    la question lui est reposée.
+
+- **Quatre demandes du 06/12/2026**, ses mots tels quels : « Au niveau de la musique dans le jeu, je pense
+  qu'il faut en mettre une, simple, par défault. Puis gagner les suivantes. OK, je pense que il va falloir
+  faire en sorte que tout soit plus clair : Il y a plein de truc que je ne comprend pas à quoi ça sert, et
+  comment obtenir aussi dans les rewards. D'autre part, pour accéder aux reward, le menu s'appelle
+  "world", mais world est aussi un sous menu la dedans. je pense qu'il faut changer ça (le nom du menu)
+  Lorsque je joue une partie, j'aimerais pouvoir accéder à certaines options. en fait possibilité
+  d'accéder à "settings". »
+  - **Réparties le même jour par la session qui coordonne Notoca** : la musique à « Notoca — essais de
+    musique (nuit) » ; les récompenses, le nom du menu et les réglages en partie à `notoca-v1`. Restent à
+    trancher par le propriétaire : le nouveau nom du menu, et ce que montrent les réglages en partie.
+  - Vérifié dans le code (`src/` identique au tag `v1.3.0` et à `origin/main`) :
+    1. **Une musique simple par défaut, puis gagner les suivantes.** Aujourd'hui, aucune musique d'ambiance
+       au départ. La première musique d'un univers se gagne à 10 grilles gagnées dans cet univers
+       (`PATINA`, `src/progress.rs`). L'interrupteur « Ambiance » n'apparaît dans les réglages qu'une fois
+       une musique gagnée, éteint par défaut (`src/main.rs`) ; « Essayer », à la cérémonie, l'allume
+       (`try_on`, `src/collection.rs`). C'était un choix du brief de la musique : « pas de musique par
+       défaut ; les ambiances sont des cadeaux qu'on allume » (`docs/idees/musique_evolutive/brief.md`).
+       La demande le change.
+    2. **Des récompenses plus claires** (à quoi elles servent, comment les obtenir). La Vitrine a six
+       onglets : Univers, Effets, Insignes, Carnet, Colliers, Almanach. Toucher un objet verrouillé dit
+       comment il se gagne (`condition_text`, `src/collection.rs`) : un nombre d'étoiles sur le Sentier, un
+       nombre de grilles dans l'univers ou un palier du Chrono ; pour tout le reste, seulement « Se gagne en
+       jouant ». Rien ne dit à quoi sert un objet.
+    3. **Le nom du menu.** À l'accueil, le bouton « Univers » (« Worlds » en anglais, `T::Universes`,
+       `src/main.rs`) ouvre la Vitrine, dont le premier onglet porte le même mot (`src/collection.rs`).
+    4. **Les réglages pendant une partie.** La pause n'offre que Reprendre, Recommencer et Quitter
+       (`src/play.rs`) ; les réglages ne s'ouvrent que depuis l'accueil.
 
