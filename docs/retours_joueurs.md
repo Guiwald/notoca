@@ -216,4 +216,20 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     - le message « Un appui long sur une croix l'efface » (`LongPressErase`) et l'indice d'une croix mal
       placée (`HintBadCross`, « Glisse depuis la croix pour l'effacer ») décrivent l'effacement actuel.
   - **Transmis à `notoca-v1`** le 06/12/2026, avec le délai à régler entre 0,5 et 0,7 s.
+  - **Fait le 06/12/2026 sur la branche `double-toucher`** (`40f349d`, `2f7de46`), pas encore dans une
+    version : le propriétaire choisit entre une v1.4.0 après un essai sur son téléphone, et la prochaine
+    version avec le correctif du plantage.
+    - Un toucher met ou enlève une croix ; deux touchers rapides sur la même case tentent la pièce.
+    - Délai : 0,5 s au plus entre le lever du premier toucher et l'appui du second (`DOUBLE_TAP`,
+      `src/play.rs`), soit environ 0,6 s d'appui à appui. Pas encore réglé au doigt.
+    - Une croix ancienne touchée deux fois vite donne aussi la pièce. Retoucher vite une croix pour
+      l'enlever tente une pièce : au premier refus, le jeu dit une fois « Un seul toucher enlève une
+      croix. » (pas quand ce refus fait perdre la grille).
+    - L'appui long et le glissé effacent toujours. Le Brouillon ne change pas.
+    - Textes : « Touche-la deux fois, vite : un hérisson » au tutoriel, dont la main montre un toucher puis
+      un double toucher ; « Pour poser une pièce, touche deux fois, vite. » une fois, quand une croix
+      enlevée n'est suivie d'aucun second toucher ; l'indice d'une croix mal placée dit « Touche-la pour
+      l'effacer ».
+    - Vérifié par `notoca-v1` : tests, compilation web et Android, gestes un par un sur le web. Pas
+      vérifié : un vrai téléphone, une grande grille avec la loupe, les sons à l'oreille.
 
