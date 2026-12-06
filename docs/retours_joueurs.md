@@ -232,4 +232,7 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
       l'effacer ».
     - Vérifié par `notoca-v1` : tests, compilation web et Android, gestes un par un sur le web. Pas
       vérifié : un vrai téléphone, une grande grille avec la loupe, les sons à l'oreille.
+  - **Version choisie par le propriétaire le 06/12/2026** : « D'abord un essai, v1.4 ». La v1.3.1 ne
+    porte que le correctif du plantage au démarrage ; le double toucher passe d'abord par un APK d'essai
+    sur son téléphone pour régler le délai, puis part en v1.4.0. Choix transmis à `notoca-v1` le même jour.
 
