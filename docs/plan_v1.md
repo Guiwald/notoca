@@ -311,8 +311,14 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
 - **v1.4.0** (décision du propriétaire, 6/12/2026 : « Tout en v1.4 ») : il n'y aura pas de v1.3.1. Le correctif
   du plantage au démarrage (branche `plantage-demarrage`) et le double toucher (branche `double-toucher`)
   partent ensemble dans la v1.4.0. Le bouton Retours (branche `retours`) reste à part tant que sa page n'est
-  pas en ligne. Rien n'est publié avant que le propriétaire le demande. Reste : un APK d'essai pour régler
-  `DOUBLE_TAP` sur son téléphone (s'il le veut), une relecture, la fusion des deux branches dans main, puis la
-  publication.
+  pas en ligne. Rien n'est publié avant que le propriétaire le demande.
+  - **APK d'essai** (6/12) : trois variantes de `DOUBLE_TAP` (0,3, 0,5 et 0,7 s), construites depuis
+    `double-toucher` avec `plantage-demarrage` fusionné. Paquets à part (`fr.guiwald.dt3.regions`, `dt5`,
+    `dt7` ; « Notoca 0,3 s »…) : elles s'installent à côté de Notoca, chacune avec sa propre sauvegarde. Elles
+    sont signées avec la clé de debug et ne sont construites que pour arm64. Vérifié sur l'émulateur : le
+    toucher, le double toucher, le refus et ses messages ; avec un même écart de 0,6 s, la variante 0,3 s
+    donne deux touchers simples et la 0,7 s pose la pièce. Attend que le propriétaire choisisse son délai.
+  - Reste : régler `DOUBLE_TAP` sur son choix, une relecture, la fusion des deux branches dans main, puis la
+    publication.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
