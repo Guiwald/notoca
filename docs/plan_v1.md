@@ -300,5 +300,13 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     pas les volumes Effets et Mélodie (elle a le sien) ; deux étagères si plus de 10 cadeaux attendent.
   - **Reste** : les questions 2 à 5 du verdict (rien ne bloque la publication) ; la version du soir et son thème sombre
     (plus tard) ; relectures (code et textes nouveaux), émulateur et web, publier.
+- **Le double toucher** (branche locale `double-toucher`, 6/12/2026 ; demande du propriétaire, voir
+  `docs/retours_joueurs.md`) : un toucher met une croix ou l'enlève ; deux touchers rapides (le second appui
+  moins de 0,5 s après le lever du premier, appui de moins de 0,5 s, sans loupe) tentent la pièce, et ne font
+  qu'un geste à annuler. `DOUBLE_TAP` dans `play.rs` se règle sur appareil. L'appui long et le glissé effacent
+  toujours. Tutoriel (main fantôme et `TutoFirst`), `HintBadCross` et deux messages nouveaux (`TapTwice`,
+  `TapOnce`) dans les six langues. Vérifié : tests, web local (gestes un par un, sauvegarde relue). Non
+  vérifié : une grande grille (loupe, petites cases), un vrai téléphone. À publier avec le correctif du
+  plantage (`plantage-demarrage`).
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

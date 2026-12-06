@@ -30,7 +30,12 @@ const CAPTIONS: [T; STEPS as usize] =
 /// Un geste de la main fantôme.
 enum Act {
     Move(usize),
+    /// Toucher : une case vide reçoit une croix ; une croix devient un hérisson (c'est le second toucher
+    /// d'un double toucher, que [`Act::Press`] commence).
     Tap(usize),
+    /// Le premier toucher d'un double toucher : la main seule, la grille ne bouge pas (dans le jeu, la croix
+    /// s'en va un instant puis revient avec la pièce).
+    Press(usize),
     /// Tout remettre comme au début de l'écran, et rendre la main au joueur.
     Reset,
 }
@@ -207,6 +212,10 @@ impl Tuto {
         let t = self.play.time();
         match act {
             Act::Move(i) => self.hand_target = self.play.cell_center(i),
+            Act::Press(i) => {
+                self.hand_target = self.play.cell_center(i);
+                self.hand_tap = t;
+            }
             Act::Tap(i) => {
                 self.hand_target = self.play.cell_center(i);
                 self.hand_tap = t;
@@ -347,13 +356,20 @@ fn excluded(p: &Puzzle, stars: Bits) -> Bits {
 fn build(step: u8) -> Page {
     let t0 = 0.9;
     match step {
-        // 1. Toucher : quatre hérissons posés, tout barré sauf une case. La main montre les deux touchers.
+        // 1. Toucher : quatre hérissons posés, tout barré sauf une case. La main montre un toucher (une
+        //    croix), puis un double toucher (le hérisson), ses deux appuis à 0,22 s l'un de l'autre.
         0 => {
             let p = find(5, 101, |_, _| true);
             let sol = p.solution_bits();
             let last = cells(sol).nth(2).unwrap();
             let crosses = p.geom().all & !sol;
-            let script = vec![(t0, Act::Move(last)), (t0 + 0.6, Act::Tap(last)), (t0 + 1.2, Act::Tap(last)), (t0 + 2.6, Act::Reset)];
+            let script = vec![
+                (t0, Act::Move(last)),
+                (t0 + 0.6, Act::Tap(last)),
+                (t0 + 1.6, Act::Press(last)),
+                (t0 + 1.82, Act::Tap(last)),
+                (t0 + 3.2, Act::Reset),
+            ];
             Page { p, stars: sol & !bit(last), crosses, script, goal: Goal::Won, pulse: bit(last), glow: 0 }
         }
         // 2 et 3. Un par ligne, un par colonne : un hérisson au milieu ; barrer le reste de sa ligne (colonne).

@@ -1,9 +1,11 @@
 //! Une partie en cours, sans rendu : les marques du joueur, les gestes, la vérification des pièces, les
 //! erreurs, l'annulation, les croix automatiques et les indices.
 //!
-//! Gestes : toucher une case vide y met une croix ; toucher une croix y pose une pièce (vérifiée) ;
-//! glisser depuis une case vide pose des croix, glisser depuis une croix les efface. Une pièce juste est
-//! acquise ; une pièce fausse est refusée, la case reste barrée en rouge et une erreur est comptée.
+//! Gestes : toucher une case y met une croix, ou l'enlève ; toucher deux fois, vite, une case y tente une
+//! pièce (vérifiée) ; glisser depuis une case vide pose des croix, glisser depuis une croix les efface. Une
+//! pièce juste est acquise ; une pièce fausse est refusée, la case reste barrée en rouge et une erreur est
+//! comptée. (Le double toucher : demande du propriétaire, 06/12/2026 ; avant, toucher une croix tentait la
+//! pièce.)
 
 use crate::human::{self, State, Step, Tech};
 use crate::puzzle::{bit, cells, Bits, Geom, Puzzle, Unit};
@@ -13,6 +15,8 @@ use crate::puzzle::{bit, cells, Bits, Geom, Puzzle, Unit};
 pub enum Tap {
     /// Une croix posée.
     Crossed,
+    /// Une croix enlevée.
+    Uncrossed,
     /// Une pièce juste posée.
     Placed,
     /// Une pièce juste posée, et la grille est finie.
@@ -58,6 +62,9 @@ pub struct Board {
     redo: Vec<Snap>,
     /// Croix posées pendant le glissé en cours (une seule entrée d'annulation par glissé).
     drag_open: bool,
+    /// La case du dernier toucher simple, tant qu'aucun autre geste ne l'a suivi : un double toucher sur
+    /// cette case défait d'abord ce premier toucher (son entrée d'annulation est la dernière de la pile).
+    last_tap: Option<usize>,
 }
 
 impl Board {
@@ -77,6 +84,7 @@ impl Board {
             undo: Vec::new(),
             redo: Vec::new(),
             drag_open: false,
+            last_tap: None,
         }
     }
 
@@ -111,6 +119,7 @@ impl Board {
     /// Annule le dernier geste. Les erreurs et les cases refusées restent : elles sont payées.
     pub fn undo(&mut self) -> bool {
         self.drag_open = false;
+        self.last_tap = None;
         match self.undo.pop() {
             Some(s) => {
                 self.redo.push(self.snap());
@@ -128,6 +137,7 @@ impl Board {
     /// Refait le dernier geste annulé.
     pub fn redo(&mut self) -> bool {
         self.drag_open = false;
+        self.last_tap = None;
         match self.redo.pop() {
             Some(s) => {
                 self.undo.push(self.snap());
@@ -162,18 +172,39 @@ impl Board {
         x & !self.stars
     }
 
-    /// Toucher la case `i`.
+    /// Toucher une fois la case `i` : une croix y va, ou s'en va.
     pub fn tap(&mut self, i: usize) -> Tap {
         self.drag_open = false;
+        self.last_tap = None;
         if self.won() || self.is_star(i) || self.is_wrong(i) {
             return Tap::Nothing;
         }
-        if !self.is_cross(i) {
-            self.remember();
+        self.remember();
+        self.last_tap = Some(i);
+        if self.is_cross(i) {
+            self.crosses &= !bit(i);
+            self.auto &= !bit(i);
+            Tap::Uncrossed
+        } else {
             self.crosses |= bit(i);
-            return Tap::Crossed;
+            Tap::Crossed
         }
-        // Une croix touchée : on tente une pièce.
+    }
+
+    /// Toucher deux fois, vite, la case `i` : on y tente une pièce. Le premier toucher a déjà été joué par
+    /// [`Board::tap`] ; s'il portait sur cette case et que rien ne l'a suivi, il est d'abord défait, sans
+    /// trace : le double toucher ne fait qu'un geste (une seule entrée d'annulation, la case retrouve sa
+    /// croix d'avant). Sinon, la pièce est tentée sur la grille telle qu'elle est.
+    pub fn double_tap(&mut self, i: usize) -> Tap {
+        self.drag_open = false;
+        if self.last_tap.take() == Some(i) {
+            if let Some(s) = self.undo.pop() {
+                self.restore(s);
+            }
+        }
+        if self.won() || self.is_star(i) || self.is_wrong(i) {
+            return Tap::Nothing;
+        }
         if self.solution & bit(i) == 0 {
             self.errors += 1;
             self.wrong |= bit(i);
@@ -198,6 +229,7 @@ impl Board {
 
     /// Glissé : `erase` vrai si le glissé a commencé sur une croix. Rend vrai si la case a changé.
     pub fn paint(&mut self, i: usize, erase: bool) -> bool {
+        self.last_tap = None;
         if self.won() || self.is_star(i) || self.is_wrong(i) {
             return false;
         }
@@ -221,10 +253,12 @@ impl Board {
     /// Fin d'un glissé.
     pub fn end_drag(&mut self) {
         self.drag_open = false;
+        self.last_tap = None;
     }
 
     /// Recommencer la grille (les erreurs déjà faites restent comptées par l'appelant s'il le veut).
     pub fn clear(&mut self) {
+        self.last_tap = None;
         self.remember();
         self.stars = 0;
         self.crosses = 0;
@@ -295,13 +329,19 @@ mod tests {
         let mut b = Board::new(&p, false);
         let sol: Vec<usize> = cells(b.solution).collect();
         let not_sol = (0..b.n() * b.n()).find(|i| b.solution & bit(*i) == 0).unwrap();
+        // Un toucher met une croix, le suivant l'enlève.
         assert_eq!(b.tap(not_sol), Tap::Crossed);
-        assert_eq!(b.tap(not_sol), Tap::Wrong);
+        assert_eq!(b.tap(not_sol), Tap::Uncrossed);
+        assert!(!b.is_cross(not_sol));
+        // Deux touchers vite : la pièce est tentée, et refusée.
+        assert_eq!(b.tap(not_sol), Tap::Crossed);
+        assert_eq!(b.double_tap(not_sol), Tap::Wrong);
         assert_eq!(b.errors, 1);
         assert_eq!(b.tap(not_sol), Tap::Nothing);
+        assert_eq!(b.double_tap(not_sol), Tap::Nothing);
         for (k, &i) in sol.iter().enumerate() {
             assert_eq!(b.tap(i), Tap::Crossed);
-            let r = b.tap(i);
+            let r = b.double_tap(i);
             if k + 1 == sol.len() {
                 assert_eq!(r, Tap::Won);
             } else {
@@ -310,6 +350,123 @@ mod tests {
         }
         assert!(b.won());
         assert_eq!(b.errors, 1);
+        assert_eq!(b.tap(sol[0]), Tap::Nothing);
+    }
+
+    /// Le double toucher ne fait qu'un geste : une entrée d'annulation, et Annuler rend la case comme
+    /// avant le premier toucher (vide, ou barrée d'une croix plus ancienne).
+    #[test]
+    fn double_tap_is_one_gesture() {
+        let p = first();
+        let mut b = Board::new(&p, false);
+        let mut sol = cells(b.solution);
+        let (a, c) = (sol.next().unwrap(), sol.next().unwrap());
+        // Une case vide.
+        assert_eq!(b.tap(a), Tap::Crossed);
+        assert_eq!(b.double_tap(a), Tap::Placed);
+        assert_eq!(b.undo.len(), 1);
+        assert!(b.undo());
+        assert_eq!((b.stars, b.crosses), (0, 0));
+        assert!(b.redo());
+        assert!(b.is_star(a));
+        // Une croix ancienne : le premier toucher l'enlève, le second la remet et tente la pièce.
+        assert_eq!(b.tap(c), Tap::Crossed);
+        b.tap(a);
+        assert_eq!(b.tap(c), Tap::Uncrossed);
+        assert_eq!(b.double_tap(c), Tap::Placed);
+        assert!(b.undo());
+        assert!(b.is_cross(c) && !b.is_star(c));
+    }
+
+    /// Une pièce refusée n'ajoute pas d'entrée d'annulation, même après le premier toucher défait.
+    #[test]
+    fn wrong_double_tap_leaves_no_phantom_undo() {
+        let p = first();
+        let mut b = Board::new(&p, false);
+        let mut not_sol = (0..b.n() * b.n()).filter(|i| b.solution & bit(*i) == 0);
+        let (x, y) = (not_sol.next().unwrap(), not_sol.next().unwrap());
+        b.tap(y);
+        let depth = b.undo.len();
+        // Une case vide…
+        b.tap(x);
+        assert_eq!(b.double_tap(x), Tap::Wrong);
+        assert_eq!(b.undo.len(), depth);
+        assert!(b.is_wrong(x) && !b.is_cross(x));
+        // … et une croix ancienne, qui reste.
+        b.tap(y);
+        assert_eq!(b.double_tap(y), Tap::Wrong);
+        assert_eq!(b.undo.len(), depth);
+        assert!(b.is_wrong(y) && b.is_cross(y));
+        assert_eq!(b.errors, 2);
+    }
+
+    /// Le premier toucher n'est défait que s'il portait sur la même case et que rien ne l'a suivi.
+    #[test]
+    fn double_tap_never_undoes_another_gesture() {
+        let p = first();
+        let mut b = Board::new(&p, false);
+        let not_sol = (0..b.n() * b.n()).find(|i| b.solution & bit(*i) == 0).unwrap();
+        let s = cells(b.solution).next().unwrap();
+        // Un toucher ailleurs : la pièce est tentée sur la grille telle qu'elle est.
+        b.tap(not_sol);
+        assert_eq!(b.double_tap(s), Tap::Placed);
+        assert!(b.is_cross(not_sol));
+        // Annuler entre les deux touchers : rien d'autre n'est défait.
+        let mut b = Board::new(&p, false);
+        b.tap(not_sol);
+        b.tap(s);
+        assert!(b.undo());
+        assert_eq!(b.double_tap(s), Tap::Placed);
+        assert!(b.is_cross(not_sol));
+        // Un glissé entre les deux.
+        let mut b = Board::new(&p, false);
+        b.tap(s);
+        assert!(b.paint(not_sol, false));
+        b.end_drag();
+        assert_eq!(b.double_tap(s), Tap::Placed);
+        assert!(b.is_cross(not_sol));
+    }
+
+    /// Sur une pièce, une case refusée ou une grille finie, ni un toucher ni deux ne changent rien.
+    #[test]
+    fn taps_on_settled_cells_change_nothing() {
+        let p = first();
+        let mut b = Board::new(&p, false);
+        let s = cells(b.solution).next().unwrap();
+        let not_sol = (0..b.n() * b.n()).find(|i| b.solution & bit(*i) == 0).unwrap();
+        b.double_tap(s);
+        b.double_tap(not_sol);
+        let before = (b.stars, b.crosses, b.wrong, b.errors, b.undo.len(), b.redo.len());
+        for i in [s, not_sol] {
+            assert_eq!(b.tap(i), Tap::Nothing);
+            assert_eq!(b.double_tap(i), Tap::Nothing);
+        }
+        assert_eq!((b.stars, b.crosses, b.wrong, b.errors, b.undo.len(), b.redo.len()), before);
+        for i in cells(b.solution) {
+            b.double_tap(i);
+        }
+        assert!(b.won());
+        let free = (0..b.n() * b.n()).find(|&i| !b.is_star(i) && !b.is_wrong(i)).unwrap();
+        assert_eq!(b.tap(free), Tap::Nothing);
+        assert_eq!(b.double_tap(free), Tap::Nothing);
+    }
+
+    /// Une croix automatique enlevée d'un toucher revient avec Annuler, toujours automatique.
+    #[test]
+    fn auto_cross_tap_and_undo() {
+        let p = first();
+        let mut b = Board::new(&p, true);
+        let s = cells(b.solution).next().unwrap();
+        assert_eq!(b.double_tap(s), Tap::Placed);
+        let a = cells(b.auto).next().expect("croix automatique");
+        assert_eq!(b.tap(a), Tap::Uncrossed);
+        assert!(!b.is_cross(a) && b.auto & bit(a) == 0);
+        assert!(b.undo());
+        assert!(b.is_cross(a) && b.auto & bit(a) != 0);
+        // Deux touchers vite sur elle : refusée, la croix rouge reste.
+        b.tap(a);
+        assert_eq!(b.double_tap(a), Tap::Wrong);
+        assert!(b.is_cross(a) && b.is_wrong(a));
     }
 
     #[test]
@@ -349,10 +506,7 @@ mod tests {
                         }
                     }
                     for i in cells(s.stars) {
-                        if !b.is_cross(i) {
-                            b.tap(i);
-                        }
-                        b.tap(i);
+                        b.double_tap(i);
                     }
                 }
             }
@@ -381,10 +535,7 @@ mod tests {
                             }
                         }
                         for i in cells(s.stars) {
-                            if !b.is_cross(i) {
-                                b.tap(i);
-                            }
-                            b.tap(i);
+                            b.double_tap(i);
                         }
                     }
                 }
