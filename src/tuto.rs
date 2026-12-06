@@ -352,6 +352,12 @@ fn excluded(p: &Puzzle, stars: Bits) -> Bits {
     m & !stars
 }
 
+/// Cet écran demande de poser une pièce (une grille à finir, ou la dernière case d'une couleur), pas seulement
+/// de barrer des cases. Le jeu y rappelle le double toucher à qui enlève une croix sans second toucher.
+pub fn places_a_piece(step: u8) -> bool {
+    !matches!(step, 1..=4 | 6)
+}
+
 /// Les grilles et les gestes de chaque écran.
 fn build(step: u8) -> Page {
     let t0 = 0.9;
@@ -499,6 +505,7 @@ mod tests {
                     assert!(sol & bit(i) != 0 && stars & bit(i) == 0 && crosses & bit(i) == 0, "écran {step} : case fausse");
                 }
             }
+            assert_eq!(places_a_piece(step), !matches!(goal, Goal::Crossed(_)), "écran {step} : places_a_piece");
         }
     }
 }

@@ -117,9 +117,10 @@ const DOUBLE_TAP: f32 = 0.5;
 /// Un second appui tenu plus longtemps (ou qui ouvre la loupe) n'est plus un toucher rapide : c'est un
 /// toucher simple.
 const QUICK_PRESS: f32 = 0.5;
-/// Un second toucher qui déborde sur une case voisine compte pour la case du premier s'il tombe à moins de
-/// cette fraction de case de lui (grandes grilles, petites cases). Deux cases voisines touchées l'une après
-/// l'autre en leur milieu sont à une case d'écart : elles restent deux touchers.
+/// Sur les grandes grilles (10×10 et plus, petites cases), un second toucher qui déborde sur une case voisine
+/// compte pour la case du premier s'il tombe à moins de cette fraction de case de lui. Deux cases voisines
+/// touchées l'une après l'autre en leur milieu sont à une case d'écart : elles restent deux touchers. Pas sur
+/// les petites grilles : leurs cases sont assez grandes, et un faux double toucher coûte une erreur.
 const DOUBLE_SLOP: f32 = 0.3;
 
 /// Le dernier toucher simple, en attente d'un éventuel second toucher.
@@ -715,9 +716,14 @@ impl Play {
     }
 
     /// Un toucher a enlevé une croix, et aucun second toucher n'a suivi : peut-être voulait-on poser une pièce.
-    /// Le dire une fois (au tutoriel, chaque fois : on y apprend le geste).
+    /// Le dire une fois (au tutoriel, chaque fois, mais seulement aux écrans où l'on pose une pièce : ailleurs,
+    /// on y barre des cases, et enlever une croix n'a rien d'une pièce manquée).
     fn tip_tap_twice(&mut self, ctx: &mut Ctx) {
-        let tuto = matches!(self.kind, PlayKind::Tutorial(_));
+        let tuto = match self.kind {
+            PlayKind::Tutorial(k) if !crate::tuto::places_a_piece(k) => return,
+            PlayKind::Tutorial(_) => true,
+            _ => false,
+        };
         if tuto || !ctx.save.tip_seen("tap_twice") {
             ctx.save.mark_tip("tap_twice");
             ctx.toast = Some((tr(ctx.lang, T::TapTwice).to_string(), 0.0));
@@ -1324,9 +1330,10 @@ impl Play {
             // pause, une autre case).
             let last = self.last_tap.take();
             if let Some(i) = self.cell_at(inp.pos) {
-                let s = board_rect().w / self.board.n() as f32;
+                let n = self.board.n();
+                let slop = if n >= 10 { DOUBLE_SLOP * board_rect().w / n as f32 } else { 0.0 };
                 let double = last
-                    .filter(|l| !self.draft && self.t - l.t <= DOUBLE_TAP && (l.cell == i || l.pos.distance(inp.pos) <= DOUBLE_SLOP * s))
+                    .filter(|l| !self.draft && self.t - l.t <= DOUBLE_TAP && (l.cell == i || l.pos.distance(inp.pos) <= slop))
                     .map(|l| l.cell);
                 self.drag = Some(Drag { start: i, t0: self.t, cancelled: false, erase: self.board.is_cross(i), moved: false, last: i, count: 0, double, looked: false });
                 self.loupe = false;
