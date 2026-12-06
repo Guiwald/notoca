@@ -159,6 +159,7 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
    - Aujourd'hui, toucher une case y met une croix, la toucher encore tente une pièce (le geste du brief).
      Sa proposition change ce geste de base.
    - La v1.3 a choisi l'appui long pour effacer une croix (point 4).
+   - **Devenue une demande du propriétaire le 06/12/2026** : le même geste, voir §5.
 9. **La Porte** (elle l'a essayée pour aller tout de suite à Lucifer) : « elle est super dure donc c'est
    bien, mais le problème c'est que c'est répétitif, et je suis même pas sûre qu'il soit possible sans déjà
    connaître des réponses, ou en tout cas visuellement j'ai du mal à voir où j'ai mis une croix ou pas ».
@@ -190,8 +191,29 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     et de daltonisme par univers (verdict §3.0).
 - **La Porte** (point 9) : une erreur fait tout recommencer sur une autre grille ; le Brouillon, qui aiderait,
   n'est pas expliqué.
-- **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce.
+- **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce. Devenu
+  une demande du propriétaire le 06/12/2026 (§5) : il n'est plus à étudier.
 - **Choisir ses récompenses sans monnaie** (point 6).
 - **Des grilles plus dures de temps en temps, avec moins de vies** (point 5).
 - **Les tailles** (point 7), selon sa réponse.
+
+## 5. Le propriétaire (06/12/2026, en essayant le jeu)
+
+- **Le double toucher pour la pièce** : « Pour enlever une croix, il faut faire autrement. Je pense que le
+  mieux, pour ajouter un herisson est de double cliquer (appuyer 2 fois par exemple en moins de 0.5 ou 0.7
+  secondes, à tester/régler au mieux), mais si je reclique sur une croix après ce temps donné, cela
+  l'enlève. »
+  - C'est le geste proposé par la joueuse rapide (§4, point 8). Le propriétaire rouvre ici le geste de base
+    du brief (« toucher une case y met une croix, la toucher à nouveau y pose une pièce »).
+  - Vérifié dans le code (`src/` identique au tag `v1.3.0`) :
+    - `Board::tap` (`src/game.rs`) : une case vide reçoit une croix ; une croix touchée tente une pièce,
+      sans condition de temps. Une pièce fausse compte une erreur et la case reste marquée fausse. Le test
+      `tap_cycle_and_errors` suit ce cycle ;
+    - `handle_tap` et le relâché du doigt (`src/play.rs`) : en Brouillon, un toucher pose ou retire un pion ;
+      l'appui long efface une croix (0,5 s ; 0,9 s sur les grilles de 10×10 et plus, après la loupe à 0,3 s) ;
+    - le tutoriel apprend « Touche-la encore : un hérisson » (`TutoFirst`, six langues), et la main fantôme
+      montre deux touchers à 0,6 s d'écart (`src/tuto.rs`), plus lent que la fenêtre voulue ;
+    - le message « Un appui long sur une croix l'efface » (`LongPressErase`) et l'indice d'une croix mal
+      placée (`HintBadCross`, « Glisse depuis la croix pour l'effacer ») décrivent l'effacement actuel.
+  - **Transmis à `notoca-v1`** le 06/12/2026, avec le délai à régler entre 0,5 et 0,7 s.
 
