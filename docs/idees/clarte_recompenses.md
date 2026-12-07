@@ -89,9 +89,15 @@ personnages d'univers à venir. Ils ne gênent personne aujourd'hui.
 - Une fine barre montre la vignette de la prochaine borne et « 3/10 ★ ». La toucher ouvre le Sentier : un chemin
   de vignettes, chacune avec son nombre d'étoiles, sans un mot.
 - Le bouton « Univers » ouvre la Vitrine. Un point s'y allume quand il y a du nouveau.
-- Nulle part le jeu ne dit comment se gagne une étoile.
+- Rien ne relie ce compte d'étoiles à la façon de les gagner : le Sentier ne le dit pas.
 
-**À la fin d'une grille**, la cérémonie montre l'objet nouveau et sa sorte : « Nouvel effet de victoire »,
+**À la fin d'une grille gagnée**, la carte montre déjà trois étoiles et leurs trois raisons, cochées ou non :
+« Grille finie », « Sans erreur », « En moins de 1:30 ». Avec les croix automatiques, elle dit à la place
+« Croix automatiques : pas d'étoiles, records à part. » (Correction du 7/12 : la première version de ce
+document disait à tort que le jeu ne l'expliquait nulle part.) Mais elle ne dit pas que ces étoiles vont au
+Sentier, ni ce qu'elles y ouvrent.
+
+**Après la carte de fin**, la cérémonie montre l'objet nouveau et sa sorte : « Nouvel effet de victoire »,
 « Nouveau personnage · Le Pré ». Elle ne donne ni son nom, ni ce qu'il fait. « Essayer » l'équipe.
 
 **Dans la Vitrine**, une ligne en haut dit « Tout se gagne en jouant. Rien ne s'achète. »
@@ -114,8 +120,10 @@ volontairement sans explication : le verdict des secrets le veut ainsi.
    (Kintsugi, Ardoise…) n'existent que dans le code.
 2. **Rien ne dit ce que fait un objet**, ni où on le verra : à la victoire, à chaque pièce, autour du plateau,
    ou seulement au Chrono.
-3. **Les sources ne sont pas expliquées** : ce qu'est une étoile et comment en avoir trois, la patine, une
-   médaille d'or, l'Épreuve, un palier du Chrono.
+3. **Les sources sont mal reliées à ce qu'elles ouvrent** : la carte de fin explique les trois étoiles, mais
+   rien ne dit qu'elles mènent au Sentier. La patine, une médaille d'or, l'Épreuve et un palier du Chrono ne
+   sont expliqués nulle part. Pour la Flotte et le Jardin, deux barres sans « ou » laissent croire qu'il faut
+   remplir les deux conditions, alors qu'une seule suffit (remarque de Gemini).
 4. **« Se gagne en jouant »** est la seule condition donnée pour trois prestiges (porc-épic, dorée, lanterne) et
    pour l'Aube.
 5. **Les collections n'ont pas de mode d'emploi** : les Insignes (des nombres sans mots), les points du Carnet,
@@ -123,7 +131,7 @@ volontairement sans explication : le verdict des secrets le veut ainsi.
 6. **Équiper se fait en silence** : un toucher change le rendu du jeu sans le dire. On ne voit pas non plus
    qu'on n'en garde qu'un par sorte.
 7. **Les noms se répètent** : le bouton « Univers » ouvre la Vitrine, dont le premier onglet est aussi
-   « Univers ». Ce point est traité à part (le nom est demandé au propriétaire).
+   « Univers ». Le propriétaire a tranché le 6/12 : le bouton devient « Récompenses » (branche `recompenses`).
 
 ## 4. Propositions
 
@@ -143,7 +151,7 @@ Coût :
 - un nom et une phrase par objet, environ 45 objets, dans les six langues, soit environ 90 textes ;
 - une fiche dessinée dans `collection.rs`.
 
-**B. Un « ? » par onglet.** Un rond « ? » en haut de chaque onglet ouvre quatre lignes au plus. Par exemple :
+**B. Un « ? » par onglet** (revu au §5 : une ligne fixe à la place). Un rond « ? » en haut de chaque onglet ouvre quatre lignes au plus. Par exemple :
 - Insignes : « Des trophées : ils ne changent rien au jeu. Chacun se gagne en atteignant un nombre, montré sous
   lui. »
 - Colliers : « Chaque défi du jour fini ajoute une perle au collier du mois. 20 perles font un collier
@@ -155,14 +163,13 @@ Coût :
 
 Coût : 6 textes, dans les six langues.
 
-**C. Les étoiles expliquées là où on les gagne.**
-- La carte de fin dit pourquoi on a 1, 2 ou 3 étoiles : « ★ gagnée · ★ sans erreur · ☆ en moins de 1:30 ».
-- L'écran du Sentier dit en une ligne : « Chaque grille donne jusqu'à 3 étoiles : gagnée, sans erreur, sous le
-  temps. »
+**C. Relier les étoiles au Sentier.** La carte de fin explique déjà les trois étoiles. Il reste à le dire au
+Sentier, en une ligne : « Chaque grille donne jusqu'à 3 étoiles : finie, sans erreur, sous le temps. Pas avec
+les croix automatiques. »
 
-Coût : quelques textes et la carte de fin (`play.rs`).
+Coût : un texte.
 
-**D. Des sous-titres dans l'onglet Effets.** Les 18 vignettes se rangent sous trois titres courts :
+**D. Des sous-titres dans l'onglet Effets** (revu au §5 : par emplacement). Les 18 vignettes se rangent sous trois titres courts :
 - « À la victoire » : les effets de victoire ;
 - « Pendant la partie » : Étincelles, les sons, les cadres ;
 - « Au Chrono » : le sablier, le Fantôme, la comète, le chrono doré.
@@ -177,27 +184,72 @@ suffisent à éclaircir.
 l'autre sens. Je propose de garder le dessin sans mots, et de mettre les mots dans la fiche (A) : « Cent
 hérissons · 100 grilles gagnées · 37/100 ».
 
-## 5. Recommandation
 
-**A, B, C et D ensemble, dans la même version.** Ils répondent aux deux questions du propriétaire :
-- « à quoi ça sert » : la fiche, les sous-titres et le « ? » ;
-- « comment l'obtenir » : la fiche et les étoiles expliquées.
+## 5. L'avis de Gemini (6/12) et ce que j'en garde
 
-Ils ne changent aucune règle et ne touchent pas à la sauvegarde. Il faut environ 110 textes nouveaux dans les
-six langues, à faire relire (l'irlandais et le valencien surtout). Je garde E pour plus tard, et F passe par la
-fiche.
+J'ai donné ce document, sans le code, à Gemini (Neon) pour avoir un second regard. Voici ce qu'il apporte.
 
-Ordre de travail proposé :
-1. les noms et les phrases des objets (relus à part) ;
-2. la fiche (A) ;
-3. les étoiles (C) ;
-4. le « ? » (B) et les sous-titres (D).
+**Gardé :**
+- **Les deux clés d'un univers.** Pour la Flotte et le Jardin, l'écran montre deux barres sans « ou ». Gemini
+  a raison : on croit qu'il faut les deux. La fiche et l'écran de l'univers fermé diront « ou ».
+- **Les sous-titres par emplacement (D revu).** Ranger par moment (« Pendant la partie ») mêlerait des objets
+  qui se portent ensemble : un cadre, un son et les Étincelles se cumulent. Il faut un titre par emplacement,
+  où l'on n'en porte qu'un à la fois :
+  - Victoire (1 parmi 6) ;
+  - Cadre (1 parmi 4) ;
+  - Son de pose (1 parmi 3) ;
+  - Étincelles ;
+  - Chrono (le cadran : sablier ou chrono doré ; la comète ; le Fantôme).
+- **Une ligne fixe sous chaque onglet, plutôt qu'un « ? » (B revu).** Un joueur perdu touche peu un « ? ».
+  Une ligne toujours visible coûte autant de textes. Par exemple, aux Colliers : « Chaque défi du jour fini
+  ajoute une perle au collier du mois. »
+- **Un repère « Jouer » sur les cartes postales ouvertes.** Rien ne dit aujourd'hui qu'elles se jouent.
+- **La progression sur la carte de fin** (idée tirée d'*Alto's Odyssey*), sous le nom G. Elle montre le
+  compteur que cette grille vient de faire avancer vers la prochaine récompense, par exemple « 🦔 Le Pré 4/5 »
+  ou « ★ 23/40 ». Le joueur apprend les sources en jouant, sans rien lire. J'en garde la version la plus
+  sobre : un seul compteur, le plus proche du but, car la carte de fin est déjà chargée (étoiles, raisons,
+  temps, médaille, record, puis la cérémonie).
 
-## 6. Questions au propriétaire
+**Écarté, ou remis à plus tard :**
+- **« Prévenir quand les croix automatiques bloquent les étoiles. »** C'est déjà fait : la carte de fin le dit.
+  J'ajoute seulement « pas avec les croix automatiques » à la ligne du Sentier (C).
+- **Les rangs bronze, argent et or des insignes.** Une seule insigne en a trois (l'Aube : 1, 12 et 30 grilles
+  Lucifer) ; les autres ont un seul seuil. La fiche (F) le dira pour celle-là. Rien de plus.
+- **Un bouton « Y aller » sur la fiche d'un objet fermé** (idée tirée de *Brawl Stars*), qui ouvrirait le mode
+  demandé (le Chrono, Expert, le défi). C'est utile, mais il ajoute des chemins entre écrans, à tester un par
+  un. Je le garde pour plus tard : la fiche dira déjà où aller.
+- **L'Almanach, qui mêle des fêtes à revoir et des grilles à jouer.** C'est vrai, mais le repère « Jouer » et
+  la ligne de l'onglet suffisent pour l'instant. Revoir les onglets (E) reste pour plus tard.
 
-1. La fiche d'un objet au toucher (A) : oui ?
-2. Le « ? » de chaque onglet (B) : oui ?
-3. Les étoiles expliquées à la fin d'une grille et au Sentier (C) : oui ?
-4. Les sous-titres de l'onglet Effets (D) : oui ? Et faut-il revoir les onglets eux-mêmes (E), maintenant ou
-   plus tard ?
-5. Les insignes : des mots dans la fiche seulement (F), ou aussi sous le dessin ?
+## 6. Proposition finale
+
+**Premier lot, recommandé, en une seule version :**
+1. **La fiche d'un objet** (A, avec F). Toucher une vignette ouvre une fiche avec :
+   - le nom et la sorte ;
+   - l'aperçu ;
+   - ce que fait l'objet ;
+   - comment l'obtenir, avec la progression, et « ou » quand deux chemins mènent au même objet ;
+   - « Utiliser » ou « Retirer ».
+   Pour une insigne, la fiche donne aussi son nom et son seuil.
+2. **Une ligne fixe sous chaque onglet** (B revu).
+3. **L'onglet Effets rangé par emplacement** (D revu).
+4. **La ligne du Sentier** sur les étoiles (C), et **le repère « Jouer »** des cartes postales.
+
+C'est environ 100 textes nouveaux dans les six langues. L'italien, l'espagnol, le valencien et l'irlandais sont
+à faire relire. Aucune règle ne change, et la sauvegarde n'est pas touchée.
+
+L'ordre de travail :
+1. d'abord les noms et les phrases des objets, relus à part ;
+2. puis la fiche ;
+3. puis le reste.
+
+**Second lot, après avoir vu le premier en main :** le compteur de la carte de fin (G).
+
+**Plus tard, ou pas :** revoir les onglets (E) ; le bouton « Y aller ».
+
+## 7. Questions au propriétaire
+
+1. Le premier lot (la fiche, la ligne sous chaque onglet, les Effets par emplacement, le Sentier et les cartes
+   postales) : oui ?
+2. Le compteur de la carte de fin (G) : avec le premier lot, après, ou pas ?
+3. Les insignes : des mots dans la fiche seulement, comme je le propose, ou aussi sous le dessin ?
