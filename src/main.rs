@@ -1,6 +1,7 @@
 //! Application : menus, écrans, boucle principale.
 
 mod android;
+mod apercu;
 mod chrono_screen;
 mod collection;
 mod daily_screen;
@@ -291,6 +292,8 @@ async fn main() {
     }
     // Premier lancement : le tutoriel.
     let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
+    // Après l'écran de départ : le tutoriel ouvre une grille, qui arrêterait l'aperçu.
+    apercu::verification_demandee();
     let mut press_pos = Vec2::ZERO;
     let mut t = 0.0f32;
     let mut last_mouse_y: Option<f32> = None;
@@ -305,13 +308,18 @@ async fn main() {
         }
         if audio_ready {
             ctx.audio.amb = ctx.save.ambient_level.min(3) as f32 / 3.0;
+            // L'aperçu d'une musique gagnée s'entend même avec « Ambiance » éteinte (rien n'est sauvegardé).
+            if apercu::actif() && ctx.audio.amb <= 0.0 {
+                ctx.audio.amb = apercu::VOLUME_PRETE;
+            }
             // La musique d'ambiance de l'univers : une seule banque en mémoire, une seule tâche de chargement à la
             // fois. On attend la fin de celle qui tourne, et on garde son résultat s'il est encore voulu.
-            // Celle de l'univers si elle est gagnée, ou la musique de base (accordée sur l'univers).
-            let want_amb: Option<AmbKey> = collection::musique_en_partie(&ctx, ctx.universe)
+            // Pendant un aperçu, c'est la banque de son univers qui est voulue.
+            // Sinon, celle de l'univers si elle est gagnée, ou la musique de base (accordée sur l'univers).
+            let want_amb: Option<AmbKey> = apercu::banque()
+                .map(|(k, b)| (k, false, b))
                 // Pas au tutoriel, où elle ne joue jamais : la banque (de 5 à 10 Mo) attend la fin du premier lancement.
-                .filter(|_| !matches!(screen, Screen::Tuto(_)))
-                .map(|b| (ctx.universe, false, b))
+                .or_else(|| collection::musique_en_partie(&ctx, ctx.universe).filter(|_| !matches!(screen, Screen::Tuto(_))).map(|b| (ctx.universe, false, b)))
                 .filter(|_| ctx.save.sound);
             if ambient_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
                 if let Some((k, job)) = ambient_job.take() {
@@ -331,10 +339,11 @@ async fn main() {
                     ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1, key.2))));
                 }
             }
-            // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin).
-            if !matches!(screen, Screen::Play(_)) {
+            // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin), sauf l'aperçu.
+            if !matches!(screen, Screen::Play(_)) && !apercu::actif() {
                 ctx.audio.ambient_stop();
             }
+            apercu::image(&ctx.audio);
             // Le son de pose équipé : ses 15 notes, chargées de même.
             let want = collection::pose_sound(&ctx).filter(|_| ctx.save.sound).map(|w| (w, ctx.universe));
             if scale_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
@@ -514,6 +523,8 @@ async fn main() {
             }
         };
         if let Some(s) = next {
+            // Un autre écran : l'aperçu d'une musique s'arrête.
+            apercu::arreter(&ctx.audio);
             screen = s;
         }
         // Message court.

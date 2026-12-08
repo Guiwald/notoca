@@ -377,6 +377,8 @@ pub fn fmt_time(secs: u32) -> String {
 
 impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
+        // Une grille commence : l'aperçu d'une musique s'arrête.
+        crate::apercu::arreter(&ctx.audio);
         let (skill, tutorial) = match kind {
             PlayKind::Campaign(s, _) | PlayKind::Reserve(s, _) => (s, false),
             PlayKind::Postcard(_) => (Skill::Medium, false),
@@ -1537,6 +1539,14 @@ impl Play {
                 c.sounded = true;
                 ctx.audio.play(Sfx::Unlock);
             }
+            // Toucher la croche d'une musique nouvelle : son aperçu (ou l'arrêter).
+            if c.ids.len() == 1 && age >= 1.5 {
+                if let Some(k) = crate::collection::music_universe(&c.ids[0]) {
+                    if ui::clicked(inp, crate::collection::ceremony_item_rect()) {
+                        crate::apercu::basculer(k, &ctx.audio);
+                    }
+                }
+            }
             match crate::collection::ceremony_input(inp, age, if c.ids.len() > 1 {
                 let r = crate::collection::shelf_rect();
                 (r, r)
@@ -1547,6 +1557,7 @@ impl Play {
                 crate::collection::CeremonyAction::Skip => c.skip += (1.5 - age).max(0.0),
                 crate::collection::CeremonyAction::Close { equip } => {
                     ctx.audio.play(Sfx::Click);
+                    crate::apercu::arreter(&ctx.audio);
                     let ids = c.ids.clone();
                     for id in &ids {
                         crate::collection::ceremony_seen(ctx, id);

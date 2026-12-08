@@ -75,10 +75,22 @@ code, comme les ambiances des univers : rien n'est sous licence, elle se publie 
 - **La garantie** : deux tests comparent, au bit près, les banques fabriquées son par son à la synthèse d'un
   bloc d'avant, recopiée dans les tests (`fabrique_son_par_son_identique`, `fabrique_univers_son_par_son_identique`).
 
+## L'aperçu d'une musique gagnée (retour du 6/12)
+
+- `src/apercu.rs`. Dans la cérémonie, un ▶ s'affiche sur la croche. La toucher fait entendre la montée de
+  l'univers à plein pendant 12 s, avec une pose simulée toutes les 1,1 s, puis un fondu. Un second toucher
+  l'arrête. Dans la Vitrine, allumer une musique lance son aperçu.
+- Rien n'est sauvegardé : si « Ambiance » est éteint, l'aperçu emprunte le 2e cran. Il s'arrête quand une
+  grille commence, quand on change d'écran ou quand la cérémonie se ferme.
+- Le toucher lui-même n'a pas été essayé : la cérémonie demande 10 grilles gagnées.
+
 ## Écouter
 
 - `cargo run --release --example audition_bases -- <dossier>` rend en WAV une partie simulée de 37 s et chaque
   musique seule.
+- Dans le jeu, sur l'ordinateur : `NOTOCA_BASE=harpe NOTOCA_ECOUTE=base cargo run --release` (ou
+  `NOTOCA_ECOUTE=<univers 0 à 3>`). Vérification sans écouter, à -60 dB, le jeu se fermant ensuite :
+  `NOTOCA_APERCU=base` ou `NOTOCA_APERCU=<univers 0 à 3>` (la banque prête en 0,2 s environ).
 - `cargo run --release --example audition_epique -- <dossier>` produit les extraits et les mesures de
   l'habillage.
 - Les fichiers restent hors du dépôt.

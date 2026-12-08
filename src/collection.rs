@@ -528,6 +528,12 @@ pub fn ceremony_rects() -> (Rect, Rect) {
     (a, b)
 }
 
+/// La zone de l'objet de la cérémonie (la croche d'une musique s'y touche pour son aperçu).
+pub fn ceremony_item_rect() -> Rect {
+    let c = vec2(V_W * 0.5, ceremony_card().y + 330.0 - 90.0);
+    Rect::new(c.x - 110.0, c.y - 110.0, 220.0, 220.0)
+}
+
 /// La musique d'une grille de l'univers `k` (retour du 6/12) : rien si « Ambiance » est éteint ;
 /// sinon celle de l'univers si elle est gagnée (`Some(None)`), ou la musique de base (`Some(Some(..))`).
 pub fn musique_en_partie(ctx: &Ctx, k: usize) -> Option<Option<regions::ambiance::Base>> {
@@ -546,6 +552,14 @@ pub fn base_choisie() -> regions::ambiance::Base {
         return b;
     }
     regions::ambiance::BASE_CHOISIE
+}
+
+/// L'univers d'une musique (`mus:<univers>:<voix>`), ou rien.
+pub fn music_universe(id: &str) -> Option<usize> {
+    match parse(id) {
+        Some(Item::Music(k, _)) => Some(k),
+        _ => None,
+    }
 }
 
 fn ceremony_card() -> Rect {
@@ -595,6 +609,16 @@ pub fn draw_ceremony(ctx: &Ctx, u: &Universe, id: &str, age: f32, view: Rect) {
         icon_star(c + vec2(105.0, -70.0), 10.0, rgb(255, 196, 40));
     }
     let (a, b) = ceremony_rects();
+    // Une musique : un petit ▶ sur la croche dit qu'elle s'écoute (un carré pendant l'aperçu).
+    if age > 1.5 && music_universe(id).is_some() {
+        let p = c + vec2(62.0, 58.0);
+        draw_circle(p.x, p.y, 26.0, u.accent);
+        if crate::apercu::actif() {
+            draw_rectangle(p.x - 9.0, p.y - 9.0, 18.0, 18.0, u.on_accent);
+        } else {
+            draw_triangle(vec2(p.x - 7.0, p.y - 11.0), vec2(p.x - 7.0, p.y + 11.0), vec2(p.x + 12.0, p.y), u.on_accent);
+        }
+    }
     if age > 1.5 {
         if tryable(id) {
             rrect(a.x, a.y, a.w, a.h, 28.0, u.accent);
@@ -1407,6 +1431,15 @@ fn tab_universes(ctx: &mut Ctx, inp: &Input, t: f32, u: &Universe, v: &mut Vitri
         } else if ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
             equip(ctx, id);
+            // Une musique qu'on allume s'entend tout de suite : son aperçu (éteinte, il s'arrête).
+            if let Some(k) = music_universe(id) {
+                if ctx.save.ambient_level > 0 {
+                    crate::apercu::arreter(&ctx.audio);
+                    crate::apercu::lancer(k);
+                } else {
+                    crate::apercu::arreter(&ctx.audio);
+                }
+            }
         }
     }
     // La patine : « 🦔 47 · 03/2027 ».
