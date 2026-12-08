@@ -8,6 +8,9 @@
 use std::f32::consts::{PI, TAU};
 use std::f64::consts::TAU as TAU64;
 
+#[path = "ambiance_effets.rs"]
+pub mod effets;
+
 /// Fréquence d'échantillonnage commune avec `sfx.rs` (22 050 Hz, mono).
 pub const FREQ_ECH: u32 = 22_050;
 
@@ -244,6 +247,123 @@ impl Univers {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Les musiques de base (retour du 6/12/2026)
+// ---------------------------------------------------------------------------------------------------
+
+/// Une musique de base : elle joue dès le départ, dans tout univers dont la musique n'est pas encore gagnée.
+/// Simple et neutre, distincte des quatre ambiances d'univers. Elle s'accorde sur la gamme des poses de
+/// l'univers où l'on joue : sa banque et son séquenceur dépendent donc aussi de l'univers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Base {
+    /// Piano feutré : de courts gestes de notes douces au médium, nappe de cordes avec la tierce.
+    Piano,
+    /// Harpe : notes pincées sous les poses, nappe aérée ; arpèges roulés rares.
+    Harpe,
+    /// Piano électrique : notes rondes, nappe d'orgue doux ; clochettes rares.
+    Electrique,
+}
+
+/// La musique de base retenue : la harpe, choisie à l'écoute des extraits le 8/12/2026. C'est aussi la plus
+/// différente de la musique du Pré, où tout le monde commence (registre, timbre, textures).
+pub const BASE_CHOISIE: Base = Base::Harpe;
+
+/// L'habillage de la musique de base : les effets cuits dans ses sons (salle, écho, chorus, doublures).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Grandeur {
+    /// Sans effet : les sons de la nuit du 7/12, pour comparer.
+    Nue,
+    /// Une salle courte et discrète, sans écho : le jeu reste calme, les poses restent devant.
+    Retenue,
+    /// Une grande salle, un écho filtré, des nappes doublées à l'octave : le plus ample.
+    Epique,
+}
+
+/// L'habillage retenu pour le jeu : l'épique, choisi à l'écoute des extraits le 8/12/2026 (contre la retenue).
+pub const GRANDEUR_CHOISIE: Grandeur = Grandeur::Epique;
+
+/// Plafond de durée cumulée d'une banque de musique de base (s) : les queues de salle allongent chaque note.
+/// Les ambiances d'univers gardent `PLAFOND_BANQUE_SECS`.
+pub const PLAFOND_BANQUE_BASE_SECS: f32 = 50.0;
+
+impl Grandeur {
+    /// Les trois habillages, du plus nu au plus ample.
+    pub const TOUTES: [Grandeur; 3] = [Grandeur::Nue, Grandeur::Retenue, Grandeur::Epique];
+
+    /// Nom simple pour les fichiers.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Nue => "nue",
+            Self::Retenue => "retenue",
+            Self::Epique => "epique",
+        }
+    }
+}
+
+impl Base {
+    /// Les candidates, dans l'ordre de présentation.
+    pub const TOUTES: [Base; 3] = [Base::Piano, Base::Harpe, Base::Electrique];
+
+    /// Nom lisible.
+    pub fn nom(self) -> &'static str {
+        match self {
+            Self::Piano => "Piano feutré",
+            Self::Harpe => "Harpe",
+            Self::Electrique => "Piano électrique",
+        }
+    }
+
+    /// Nom simple pour les fichiers et les réglages d'essai.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Piano => "piano",
+            Self::Harpe => "harpe",
+            Self::Electrique => "electrique",
+        }
+    }
+
+    /// Retrouve une candidate depuis son nom simple.
+    pub fn depuis_slug(slug: &str) -> Option<Self> {
+        Self::TOUTES.into_iter().find(|b| b.slug() == slug)
+    }
+
+    /// La note la plus grave de la voix (Hz) visée : la harpe, pincée, joue sous les poses (verdict §6.2) ; les
+    /// deux autres, à l'attaque lente, dans le médium (le registre de l'ocarina du Pré : leur phrasé et leur
+    /// nappe les en distinguent).
+    fn plancher_voix_hz(self) -> f32 {
+        match self {
+            Self::Harpe => 128.0,
+            Self::Piano | Self::Electrique => 255.0,
+        }
+    }
+
+    /// Degré le plus grave de la voix pour la note de base `base_hz` : congru à 2 modulo 5 (comme le Pré, pour
+    /// garder les fonctions des accords), au plus bas au-dessus du plancher.
+    pub fn degre_voix_min(self, base_hz: f32) -> i32 {
+        let plancher = self.plancher_voix_hz();
+        let mut d = 2;
+        while degre_hz(base_hz, d) < plancher {
+            d += 5;
+        }
+        while degre_hz(base_hz, d - 5) >= plancher {
+            d -= 5;
+        }
+        d
+    }
+}
+
+/// Degré du bourdon de l'accord I pour la note de base `base_hz` : une tonique entre 90 et 180 Hz.
+fn degre_bourdon_base(base_hz: f32) -> i32 {
+    let mut d = -5;
+    while degre_hz(base_hz, d) >= 180.0 {
+        d -= 5;
+    }
+    while degre_hz(base_hz, d) < 90.0 {
+        d += 5;
+    }
+    d
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Types publics : variante, voix, banque, événements
 // ---------------------------------------------------------------------------------------------------
 
@@ -335,6 +455,10 @@ pub struct Banque {
     pub variante: Variante,
     /// Degré minimal de la 1re voix dans la pentatonique de l'univers.
     pub degre_voix1_min: i32,
+    /// La musique de base de cette banque, ou rien pour l'ambiance propre de l'univers.
+    pub base: Option<Base>,
+    /// L'habillage de la musique de base (toujours `Nue` pour une ambiance d'univers).
+    pub grandeur: Grandeur,
     pub echantillons: Vec<Vec<f32>>,
     pub infos: Vec<InfoSon>,
 }
@@ -407,6 +531,93 @@ impl Banque {
             base_hz,
             variante,
             degre_voix1_min: DEGRE_VOIX1_MIN,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Synthétise la musique de base `base`, accordée sur la gamme des poses de `univers`, dans l'habillage du
+    /// jeu (`GRANDEUR_CHOISIE`).
+    pub fn de_base(base: Base, univers: Univers) -> Self {
+        Self::de_base_avec(base, univers, GRANDEUR_CHOISIE)
+    }
+
+    /// Synthétise la musique de base `base` accordée sur `univers`, dans l'habillage `grandeur`.
+    pub fn de_base_avec(base: Base, univers: Univers, grandeur: Grandeur) -> Self {
+        let h = habillage(base, grandeur);
+        let base_hz = univers.base_hz();
+        let deg_min = base.degre_voix_min(base_hz);
+        let d_i = degre_bourdon_base(base_hz);
+        let (fond_i, fond_vi) = (degre_hz(base_hz, d_i), degre_hz(base_hz, d_i - 1));
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Le bourdon : deux vagues (accords I et vi), comme les ambiances d'univers.
+        // La tierce de chaque accord (majeure sur I, mineure sur vi : toutes deux dans la gamme).
+        let (tierce_i, tierce_vi) = (degre_hz(base_hz, d_i + 2), degre_hz(base_hz, d_i));
+        let nappe = |fond: f32, tierce: f32, secs: f32, att: f32, ext: f32| {
+            let sec = synthetiser_nappe_base(base, fond, fond * 1.5, tierce, secs, att, ext);
+            match &h {
+                None => sec,
+                Some(h) => {
+                    // La doublure à l'octave : la même nappe, une octave plus haut.
+                    let haut = synthetiser_nappe_base(base, 2.0 * fond, 3.0 * fond, 2.0 * tierce, secs, att, ext);
+                    habiller_nappe(sec, haut, h)
+                }
+            }
+        };
+        let b0 = nappe(fond_i, tierce_i, 7.2, 2.0, 3.0);
+        let b1 = nappe(fond_vi, tierce_vi, 7.8, 2.1, 3.1);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, d_i, fond_i);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, d_i - 1, fond_vi);
+
+        // La voix : 8 notes pentatoniques.
+        for d in deg_min..deg_min + NB_NOTES_VOIX1 as i32 {
+            let hz = degre_hz(base_hz, d);
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 1.45),
+                Base::Harpe => synthetiser_harpe(&[(hz, 0.0)], 1.45),
+                Base::Electrique => synthetiser_piano_electrique(hz, 1.45, 1.0),
+            };
+            let ech = match &h {
+                None => ech,
+                Some(h) => habiller_note(ech, hz, h, h.queue_note),
+            };
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Les textures, rares et aiguës : la même famille de sons, au-dessus de la voix.
+        let haut = deg_min + NB_NOTES_VOIX1 as i32;
+        for k in 0..NB_TEXTURES as i32 {
+            let d = haut + 1 + 2 * k;
+            let hz = limiter_aigu(degre_hz(base_hz, d));
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 0.9),
+                Base::Harpe => {
+                    // Un arpège roulé de trois notes, de la plus grave à la plus aiguë.
+                    let notes = [0, 1, 2].map(|j| (limiter_aigu(degre_hz(base_hz, d - 2 + j)), 0.085 * j as f32));
+                    synthetiser_harpe(&notes, 0.9)
+                }
+                Base::Electrique => synthetiser_piano_electrique(hz, 0.9, 2.2),
+            };
+            let f0 = if base == Base::Harpe { limiter_aigu(degre_hz(base_hz, d - 2)) } else { hz };
+            let ech = match &h {
+                None => ech,
+                Some(h) => habiller_note(ech, f0, h, h.queue_texture),
+            };
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d, f0);
+        }
+
+        Self {
+            univers,
+            soir: false,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: Some(base),
+            grandeur,
             echantillons,
             infos,
         }
@@ -507,6 +718,8 @@ fn construire_banque_pre_soir(base_hz: f32) -> Banque {
         base_hz,
         variante: Variante::Vagues,
         degre_voix1_min: deg_min,
+        base: None,
+        grandeur: Grandeur::Nue,
         echantillons,
         infos,
     }
@@ -555,6 +768,8 @@ fn construire_banque_atelier(base_hz: f32) -> Banque {
         base_hz,
         variante: Variante::Vagues,
         degre_voix1_min: deg_min,
+        base: None,
+        grandeur: Grandeur::Nue,
         echantillons,
         infos,
     }
@@ -606,6 +821,8 @@ fn construire_banque_flotte(base_hz: f32) -> Banque {
         base_hz,
         variante: Variante::Vagues,
         degre_voix1_min: deg_min,
+        base: None,
+        grandeur: Grandeur::Nue,
         echantillons,
         infos,
     }
@@ -653,6 +870,8 @@ fn construire_banque_jardin(base_hz: f32) -> Banque {
         base_hz,
         variante: Variante::Vagues,
         degre_voix1_min: deg_min,
+        base: None,
+        grandeur: Grandeur::Nue,
         echantillons,
         infos,
     }
@@ -749,6 +968,347 @@ fn fondu_fin_cosinus(t: f32, duree: f32, fondu_secs: f32) -> f32 {
     } else {
         1.0
     }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Synthèse : les musiques de base
+// ---------------------------------------------------------------------------------------------------
+
+/// Ramène la crête d'un son à `crete`.
+fn normaliser_crete(ech: &mut [f32], crete: f32) {
+    let m = ech.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    if m > 1e-9 {
+        for v in ech.iter_mut() {
+            *v *= crete / m;
+        }
+    }
+}
+
+/// La somme de sinus `(Hz, amplitude)` partant de la phase nulle, sur `len` échantillons. Chaque sinus est un
+/// phaseur tourné d'un pas fixe à chaque échantillon (quatre multiplications au lieu d'un sinus), recalé tous
+/// les 4 096 échantillons : l'écart avec `sin` reste sous 1e-9.
+fn somme_de_sinus(composantes: &[(f64, f64)], len: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; len];
+    for &(hz, a) in composantes {
+        let w = TAU64 * hz / FREQ_ECH as f64;
+        let (pas_s, pas_c) = w.sin_cos();
+        let (mut s, mut c) = (0.0f64, 1.0f64);
+        for (i, o) in out.iter_mut().enumerate() {
+            if i % 4096 == 0 {
+                (s, c) = (w * i as f64).sin_cos();
+            }
+            *o += (a * s) as f32;
+            (s, c) = (s * pas_c + c * pas_s, c * pas_c - s * pas_s);
+        }
+    }
+    out
+}
+
+/// La nappe d'une musique de base : tonique et quinte, sans bruit ni battue, en vague.
+/// Piano : cordes douces (partiels en 1/n², deux voix à peine désaccordées), avec la tierce à la dixième (la
+/// nappe du Pré n'a que la quinte). Harpe : son creux de flûte grave
+/// (partiels impairs), sans souffle (le souffle est celui du Pré). Piano électrique : orgue doux (tonique,
+/// octave, quinte).
+fn synthetiser_nappe_base(
+    base: Base,
+    fond: f32,
+    quinte: f32,
+    tierce: f32,
+    secs: f32,
+    attaque: f32,
+    extinction: f32,
+) -> Vec<f32> {
+    let len = n_ech(secs);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let (f, q, tz) = (fond as f64, quinte as f64, 2.0 * tierce as f64);
+    // Les sinus de la nappe `(Hz, amplitude)`.
+    let composantes: Vec<(f64, f64)> = match base {
+        Base::Piano => (1..=6)
+            .flat_map(|n| {
+                let (a, nf) = (1.0 / (n * n) as f64, n as f64);
+                [
+                    (nf * f, 0.5 * a),
+                    (nf * (f + 0.09), 0.5 * a),
+                    (nf * q, 0.275 * a),
+                    (nf * (q - 0.07), 0.275 * a),
+                    (nf * tz, 0.35 * a),
+                ]
+            })
+            .collect(),
+        Base::Harpe => vec![(f, 0.6), (3.0 * f, 0.14), (5.0 * f, 0.04), (q, 0.30), (3.0 * q, 0.06)],
+        Base::Electrique => vec![(f, 0.55), (f + 0.31, 0.12), (2.0 * f, 0.22), (q, 0.28), (2.0 * q, 0.06)],
+    };
+    let mut out = somme_de_sinus(&composantes, len);
+    let mut env_buf = Vec::with_capacity(len);
+    for (i, v) in out.iter_mut().enumerate() {
+        let env = env_vague(i as f32 / FREQ_ECH as f32, attaque, extinction, duree_reelle);
+        env_buf.push(env);
+        *v *= env;
+    }
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    normaliser_crete(&mut out, 0.10);
+    out
+}
+
+/// Une note de piano feutré : attaque adoucie de 60 ms (une voix d'ambiance ne doit jamais sonner comme une
+/// pose), partiels légèrement étirés qui s'éteignent d'autant plus vite qu'ils sont aigus.
+fn synthetiser_piano_feutre(hz: f32, duree: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let partiels: Vec<(f64, f32, f32)> = (1..=7)
+        .map(|n| {
+            let nf = n as f32;
+            let f = nf * hz * (1.0 + 0.0003 * nf * nf).sqrt();
+            (f as f64, (-0.55 * (nf - 1.0)).exp() / nf.sqrt(), 1.3 + 0.9 * nf)
+        })
+        .filter(|&(f, _, _)| f < FREQ_ECH as f64 * 0.45)
+        .collect();
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let att = if t < 0.06 { 0.5 - 0.5 * (PI * t / 0.06).cos() } else { 1.0 };
+        let env = att * fondu_fin_cosinus(t, duree_reelle, 0.12);
+        env_buf.push(env);
+        let mut s = 0.0f32;
+        for &(f, a, r) in &partiels {
+            s += a * (-r * t).exp() * (TAU64 * f * t as f64).sin() as f32;
+        }
+        out.push(s * env);
+    }
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    normaliser_crete(&mut out, 0.20);
+    out
+}
+
+/// Une ou plusieurs notes de harpe `(Hz, départ en s)` : corde pincée au cinquième de sa longueur, attaque de
+/// 15 ms, extinction des aigus plus rapide.
+fn synthetiser_harpe(notes: &[(f32, f32)], duree: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = vec![0.0f32; len];
+    let mut env_buf = vec![0.0f32; len];
+    for &(hz, depart) in notes {
+        let partiels: Vec<(f64, f32, f32)> = (1..=8)
+            .map(|n| {
+                let nf = n as f32;
+                let a = (PI * nf * 0.2).sin().abs() / (nf * nf);
+                ((nf * hz) as f64, a, 1.1 + 0.7 * nf)
+            })
+            .filter(|&(f, _, _)| f < FREQ_ECH as f64 * 0.45)
+            .collect();
+        for i in n_ech(depart)..len {
+            let t_tot = i as f32 / FREQ_ECH as f32;
+            let t = t_tot - depart;
+            let att = if t < 0.015 { 0.5 - 0.5 * (PI * t / 0.015).cos() } else { 1.0 };
+            let env = att * fondu_fin_cosinus(t_tot, duree_reelle, 0.12);
+            env_buf[i] = env_buf[i].max(env);
+            let mut s = 0.0f32;
+            for &(f, a, r) in &partiels {
+                s += a * (-r * t).exp() * (TAU64 * f * t as f64).sin() as f32;
+            }
+            out[i] += s * env;
+        }
+    }
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    normaliser_crete(&mut out, 0.20);
+    out
+}
+
+/// Une note de piano électrique : modulation de fréquence harmonique (rapport 1) dont l'indice retombe, plus
+/// une petite lame à l'octave double ; attaque de 60 ms. `brillance` élève l'indice (les clochettes).
+fn synthetiser_piano_electrique(hz: f32, duree: f32, brillance: f32) -> Vec<f32> {
+    let len = n_ech(duree);
+    let duree_reelle = len as f32 / FREQ_ECH as f32;
+    let mut out = Vec::with_capacity(len);
+    let mut env_buf = Vec::with_capacity(len);
+    let w = TAU64 * hz as f64;
+    for i in 0..len {
+        let t = i as f32 / FREQ_ECH as f32;
+        let att = if t < 0.06 { 0.5 - 0.5 * (PI * t / 0.06).cos() } else { 1.0 };
+        let env = att * (-1.5 * t).exp() * fondu_fin_cosinus(t, duree_reelle, 0.12);
+        env_buf.push(env);
+        let indice = (0.35 + 1.1 * brillance * (-3.0 * t).exp()) as f64;
+        let td = t as f64;
+        let porteuse = (w * td + indice * (w * td).sin()).sin() as f32;
+        let lame = (4.0 * w * td).sin() as f32 * 0.10 * brillance * (-6.0 * t).exp();
+        out.push((porteuse + lame) * env);
+    }
+    centrer_avec_enveloppe(&mut out, &env_buf);
+    normaliser_crete(&mut out, 0.20);
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------
+// L'habillage des musiques de base (effets cuits, voir `ambiance_effets.rs`)
+// ---------------------------------------------------------------------------------------------------
+
+/// Les effets d'une musique de base dans un habillage donné.
+#[derive(Clone, Copy, Debug)]
+struct Habillage {
+    /// La salle des notes et des textures.
+    salle: effets::ParamsReverb,
+    /// Niveau de la salle des notes.
+    humide: f32,
+    /// La queue gardée après chaque note et chaque texture (s) : c'est elle qui coûte en mémoire.
+    queue_note: f32,
+    queue_texture: f32,
+    /// L'« air » : une doublure à l'octave et à la double octave envoyée dans la salle seulement (une
+    /// réverbération qui scintille, sans changer la note entendue).
+    air: f32,
+    /// L'écho filtré `(retard s, réinjection, niveau)`, ou rien.
+    echo: Option<(f32, f32, f32)>,
+    /// Le trémolo de la note `(vitesse Hz, profondeur)`, ou rien.
+    tremolo: Option<(f32, f32)>,
+    /// Le chorus de la note `(retard ms, profondeur ms, vitesse Hz, mélange)`, ou rien.
+    chorus_note: Option<(f32, f32, f32, f32)>,
+    /// La salle de la nappe, son niveau, la doublure à l'octave et le chorus de la nappe.
+    salle_nappe: effets::ParamsReverb,
+    humide_nappe: f32,
+    octave_nappe: f32,
+    chorus_nappe: (f32, f32, f32, f32),
+}
+
+/// Fréquence du creux laissé dans la salle et la nappe pour les notes des poses (Hz) : le médium où elles
+/// chantent (de 220 à 1 480 Hz au Pré).
+const CREUX_POSES_HZ: f32 = 600.0;
+
+/// L'habillage de `base` dans `grandeur`, ou rien pour la version nue.
+///
+/// Ce qui a servi (les techniques seulement, aucune musique copiée) : une salle longue avec un pré-délai de 20
+/// à 30 ms (l'attaque reste nette), des aigus amortis vers 3,5 à 4,5 kHz, un passe-haut de 220 à 280 Hz à
+/// l'entrée de la salle (150 Hz pour la harpe, qui joue grave : la queue ne bave pas dans le grave) ; un écho filtré comme une bande ; un chorus lent
+/// (0,2 à 0,6 Hz, quelques ms) sur la nappe et le piano électrique ; un trémolo doux pour le piano électrique ;
+/// une nappe doublée à l'octave ; un scintillement à l'octave dans la salle.
+fn habillage(base: Base, grandeur: Grandeur) -> Option<Habillage> {
+    use effets::ParamsReverb as P;
+    let epique = match grandeur {
+        Grandeur::Nue => return None,
+        Grandeur::Retenue => false,
+        Grandeur::Epique => true,
+    };
+    let mut h = match base {
+        Base::Piano => Habillage {
+            salle: P { rt60: 3.4, pre_delai: 0.025, amorti_hz: 4000.0, passe_haut_hz: 250.0 },
+            humide: 1.6,
+            queue_note: 1.8,
+            queue_texture: 1.7,
+            air: 0.25,
+            echo: Some((0.75, 0.25, 0.18)),
+            tremolo: None,
+            chorus_note: None,
+            salle_nappe: P { rt60: 4.5, pre_delai: 0.03, amorti_hz: 3500.0, passe_haut_hz: 160.0 },
+            humide_nappe: 1.0,
+            octave_nappe: 0.22,
+            chorus_nappe: (18.0, 3.0, 0.25, 0.6),
+        },
+        Base::Harpe => Habillage {
+            salle: P { rt60: 3.6, pre_delai: 0.030, amorti_hz: 3500.0, passe_haut_hz: 150.0 },
+            humide: 1.8,
+            queue_note: 1.8,
+            queue_texture: 1.7,
+            air: 0.30,
+            echo: Some((0.42, 0.35, 0.22)),
+            tremolo: None,
+            chorus_note: None,
+            salle_nappe: P { rt60: 4.5, pre_delai: 0.03, amorti_hz: 3500.0, passe_haut_hz: 160.0 },
+            humide_nappe: 1.0,
+            octave_nappe: 0.18,
+            chorus_nappe: (20.0, 3.0, 0.2, 0.5),
+        },
+        Base::Electrique => Habillage {
+            salle: P { rt60: 3.0, pre_delai: 0.020, amorti_hz: 4500.0, passe_haut_hz: 220.0 },
+            humide: 1.3,
+            queue_note: 1.8,
+            queue_texture: 1.7,
+            air: 0.10,
+            echo: Some((0.55, 0.30, 0.16)),
+            tremolo: Some((1.3, 0.18)),
+            chorus_note: Some((16.0, 2.5, 0.35, 0.5)),
+            salle_nappe: P { rt60: 4.0, pre_delai: 0.02, amorti_hz: 4000.0, passe_haut_hz: 160.0 },
+            humide_nappe: 0.9,
+            octave_nappe: 0.15,
+            chorus_nappe: (22.0, 3.5, 0.6, 0.7),
+        },
+    };
+    if !epique {
+        // Retenue : une salle plus petite et plus basse, ni écho ni scintillement, une doublure discrète.
+        h.salle.rt60 *= 0.6;
+        h.salle_nappe.rt60 *= 0.6;
+        h.humide *= 0.4;
+        h.humide_nappe *= 0.5;
+        h.queue_note = 0.95;
+        h.queue_texture = 0.9;
+        h.air = 0.0;
+        h.echo = None;
+        h.octave_nappe *= 0.5;
+        h.chorus_nappe.3 *= 0.5;
+    }
+    Some(h)
+}
+
+/// Habille une note sèche (sa queue comprise) : trémolo et chorus éventuels, salle, écho, fondu de sortie.
+fn habiller_note(sec: Vec<f32>, hz: f32, h: &Habillage, queue: f32) -> Vec<f32> {
+    let n_sec = sec.len();
+    let len = n_sec + n_ech(queue);
+    let mut sec = sec;
+    if let Some((v, p)) = h.tremolo {
+        effets::tremolo(&mut sec, v, p);
+    }
+    if let Some((r, p, v, m)) = h.chorus_note {
+        sec = effets::chorus(&sec, r, p, v, m);
+        normaliser_crete(&mut sec, 0.20);
+    }
+    // L'envoi vers la salle : la note, et son « air » (l'octave et la double octave, qui naissent lentement).
+    let crete = sec.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let mut envoi = sec.clone();
+    if h.air > 0.0 {
+        for (i, e) in envoi.iter_mut().enumerate() {
+            let t = i as f32 / FREQ_ECH as f32;
+            let env = (1.0 - (-t / 0.15).exp()) * (-t / 0.9).exp();
+            let mut s = (TAU * 2.0 * hz * t).sin();
+            if 4.0 * hz < FREQ_ECH as f32 * 0.45 {
+                s += 0.4 * (TAU * 4.0 * hz * t).sin();
+            }
+            *e += h.air * crete * env * s;
+        }
+    }
+    let mut humide = effets::reverberer(&envoi, &h.salle, len);
+    // Le retour de la salle aussi passe par le passe-haut : une salle amortie dans l'aigu garde son grave le plus
+    // longtemps, et la queue s'alourdirait en s'éteignant.
+    effets::Biquad::passe_haut(h.salle.passe_haut_hz, 0.707).appliquer(&mut humide);
+    effets::Biquad::cloche(CREUX_POSES_HZ, 0.7, -3.0).appliquer(&mut humide);
+    let mut out = sec;
+    out.resize(len, 0.0);
+    for (o, w) in out.iter_mut().zip(&humide) {
+        *o += h.humide * w;
+    }
+    if let Some((retard, reinj, niveau)) = h.echo {
+        let e = effets::echo(&out[..n_sec], retard, reinj, 2800.0, 300.0, len);
+        for (o, w) in out.iter_mut().zip(&e) {
+            *o += niveau * w;
+        }
+    }
+    effets::fondu_sortie(&mut out, (0.5 * queue).min(0.6));
+    out
+}
+
+/// Habille une nappe : doublure à l'octave (adoucie), chorus lent, salle, creux pour les poses ; même crête
+/// que la nappe nue.
+fn habiller_nappe(sec: Vec<f32>, octave: Vec<f32>, h: &Habillage) -> Vec<f32> {
+    let mut octave = octave;
+    effets::Biquad::passe_bas(2500.0, 0.707).appliquer(&mut octave);
+    let mut s: Vec<f32> = sec.iter().zip(&octave).map(|(a, b)| a + h.octave_nappe * b).collect();
+    let (r, p, v, m) = h.chorus_nappe;
+    s = effets::chorus(&s, r, p, v, m);
+    let humide = effets::reverberer(&s, &h.salle_nappe, s.len());
+    for (o, w) in s.iter_mut().zip(&humide) {
+        *o += h.humide_nappe * w;
+    }
+    effets::Biquad::cloche(CREUX_POSES_HZ, 0.7, -2.0).appliquer(&mut s);
+    effets::fondu_sortie(&mut s, 1.2);
+    normaliser_crete(&mut s, 0.10);
+    s
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1786,6 +2346,64 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
     }
 }
 
+/// Le phrasé d'une musique de base, sa voix commençant au degré `deg_min` (congru à 2 modulo 5, comme le Pré :
+/// les cibles des accords gardent leur fonction).
+fn profil_base(base: Base, deg_min: i32) -> ProfilSeq {
+    let mut p = profil_pour(Univers::Pre, false);
+    p.degre_min = deg_min;
+    p.cibles_accord0 = [0, 1, 3, 6].map(|d| deg_min + d);
+    p.cibles_accord1 = [2, 3, 5, 7].map(|d| deg_min + d);
+    match base {
+        Base::Piano => {
+            // De courts gestes de 2 à 4 notes, plus rapprochés que ceux du Jardin (pas les arches du Pré).
+            p.style = StylePhrase::Zen;
+            p.phrase_min = 2;
+            p.phrase_max = 4;
+            p.note_esp_min = 0.85;
+            p.note_esp_max = 1.40;
+            p.silence_min = 4.5;
+            p.silence_max = 10.5;
+            p.tex_base = 21.0;
+            p.tex_premier_min = 8.0;
+            p.tex_premier_max = 14.0;
+            p.tex_double_proba = 0.20;
+            p.tex_double_retard = 0.60;
+        }
+        Base::Harpe => {
+            p.phrase_min = 4;
+            p.phrase_max = 7;
+            p.note_esp_min = 0.62;
+            p.note_esp_max = 1.05;
+            p.silence_min = 8.0;
+            p.silence_max = 17.0;
+            p.gp_proba = 0.32;
+            p.tex_base = 19.0;
+            p.tex_premier_min = 6.0;
+            p.tex_premier_max = 12.0;
+            p.tex_double_proba = 0.10;
+            p.tex_double_retard = 1.20;
+            p.echo_retard = 0.70;
+            p.echo_gain = 0.22;
+        }
+        Base::Electrique => {
+            p.phrase_min = 3;
+            p.phrase_max = 5;
+            p.note_esp_min = 1.25;
+            p.note_esp_max = 2.05;
+            p.silence_min = 7.0;
+            p.silence_max = 16.0;
+            p.tex_base = 17.0;
+            p.tex_premier_min = 5.0;
+            p.tex_premier_max = 10.0;
+            p.tex_double_proba = 0.25;
+            p.tex_double_retard = 0.80;
+            p.echo_retard = 1.10;
+            p.style = StylePhrase::Derive;
+        }
+    }
+    p
+}
+
 /// Génère une phrase d'Atelier composée de deux cellules géométriques qui s'emboîtent.
 fn generer_phrase_emboitee(
     hasard: &mut Hasard,
@@ -1933,6 +2551,8 @@ impl EtatVoix {
 #[derive(Clone, Debug)]
 pub struct Sequenceur {
     univers: Univers,
+    /// La musique de base jouée, ou rien pour l'ambiance propre de l'univers.
+    base: Option<Base>,
     soir: bool,
     variante: Variante,
     profil: ProfilSeq,
@@ -1977,6 +2597,33 @@ impl Sequenceur {
         Self::initialiser(univers, soir_eff, Variante::Vagues, profil, graine, voix)
     }
 
+    /// Crée le séquenceur de la musique de base `base`, accordée sur `univers` (voir [`Banque::de_base`]).
+    pub fn de_base(base: Base, univers: Univers, graine: u32) -> Self {
+        Self::de_base_avec(base, univers, GRANDEUR_CHOISIE, graine)
+    }
+
+    /// Crée le séquenceur de la musique de base `base` dans l'habillage `grandeur` (l'écho cuit de l'habillage
+    /// épique remplace l'écho rejoué du séquenceur).
+    pub fn de_base_avec(base: Base, univers: Univers, grandeur: Grandeur, graine: u32) -> Self {
+        let mut profil = profil_base(base, base.degre_voix_min(univers.base_hz()));
+        if habillage(base, grandeur).is_some_and(|h| h.echo.is_some()) {
+            profil.echo_gain = 0.0;
+        }
+        let mut s = Self::initialiser(univers, false, Variante::Vagues, profil, graine, VoixActives::PREMIERE);
+        s.base = Some(base);
+        s
+    }
+
+    /// La musique de base jouée, ou rien pour l'ambiance propre de l'univers.
+    pub fn base(&self) -> Option<Base> {
+        self.base
+    }
+
+    /// Vrai pour l'ambiance du Pré (de jour ou du soir), dont les textures ont leurs règles.
+    fn est_pre(&self, soir: bool) -> bool {
+        self.base.is_none() && self.univers == Univers::Pre && self.soir == soir
+    }
+
     /// Crée un séquenceur du Pré de jour dans la variante demandée (compatibilité).
     pub fn new(variante: Variante, graine: u32) -> Self {
         Self::avec_voix(variante, graine, VoixActives::PREMIERE)
@@ -2008,6 +2655,7 @@ impl Sequenceur {
         let degre_init = profil.degre_min + 3;
         Self {
             univers,
+            base: None,
             soir,
             variante,
             profil,
@@ -2282,7 +2930,7 @@ impl Sequenceur {
             if !self.grande_pause && self.voix1.restantes == 0 && now >= self.courtoisie_jusqua {
                 self.jouer_texture(now, gain_global, &mut out);
                 self.prochaine_texture = now + self.profil.tex_base * self.hasard.entre(0.7, 1.3);
-            } else if !self.grande_pause && !(self.univers == Univers::Pre && !self.soir) {
+            } else if !self.grande_pause && !self.est_pre(false) {
                 // Reporte légèrement pour entrer dans l'espace calme juste après la phrase.
                 self.prochaine_texture = now + self.hasard.entre(2.5, 4.5);
             } else {
@@ -2296,7 +2944,7 @@ impl Sequenceur {
     /// Déclenche une texture propre à l'univers et éventuellement une réponse différée.
     fn jouer_texture(&mut self, now: f32, gain_global: f32, out: &mut Vec<NoteJouee>) {
         let mut k = self.hasard.indice(NB_TEXTURES);
-        if !(self.univers == Univers::Pre && !self.soir) && Some(k) == self.derniere_texture {
+        if !self.est_pre(false) && Some(k) == self.derniere_texture {
             k = (k + 1) % NB_TEXTURES;
         }
         self.derniere_texture = Some(k);
@@ -2309,9 +2957,9 @@ impl Sequenceur {
         });
 
         // Seconde texture en réponse : pour le Pré de soir, deux grillons se répondent (jamais deux chouettes).
-        let autoriser_double = !(self.univers == Univers::Pre && self.soir && k == 2);
+        let autoriser_double = !(self.est_pre(true) && k == 2);
         if autoriser_double && self.hasard.unite() < self.profil.tex_double_proba {
-            let k2 = if self.univers == Univers::Pre && self.soir {
+            let k2 = if self.est_pre(true) {
                 1 - k
             } else {
                 (k + 1) % NB_TEXTURES
@@ -2692,7 +3340,9 @@ pub fn raccord_boucle(ech: &[f32]) -> (f32, f32) {
 pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) -> Vec<f32> {
     let len = n_ech(secs);
     let mut mix = vec![0.0f32; len];
-    let mut seq = if banque.variante == Variante::Boucle {
+    let mut seq = if let Some(base) = banque.base {
+        Sequenceur::de_base_avec(base, banque.univers, banque.grandeur, graine)
+    } else if banque.variante == Variante::Boucle {
         Sequenceur::new(Variante::Boucle, graine)
     } else {
         Sequenceur::pour(banque.univers, banque.soir, graine)
@@ -3369,6 +4019,162 @@ mod tests {
                     "{univers:?} éch. {idx} DC {:.6}",
                     m.composante_continue
                 );
+            }
+        }
+    }
+
+    /// Les musiques de base (6/12) : dans chaque univers, les mêmes règles que les ambiances d'univers.
+    #[test]
+    fn musiques_de_base_dans_la_gamme_et_le_budget() {
+        // La voix au médium (harpe : sous les poses), congrue à 2 modulo 5.
+        assert_eq!(Base::Piano.degre_voix_min(BASE_PRE), 2);
+        assert_eq!(Base::Piano.degre_voix_min(BASE_ATELIER), -3);
+        assert_eq!(Base::Electrique.degre_voix_min(BASE_PRE), 2);
+        assert_eq!(Base::Harpe.degre_voix_min(BASE_PRE), -3);
+        assert_eq!(Base::Harpe.degre_voix_min(BASE_FLOTTE), -8);
+        for base in Base::TOUTES {
+            assert_eq!(Base::depuis_slug(base.slug()), Some(base));
+            for univers in Univers::TOUS {
+                let b = Banque::de_base(base, univers);
+                let hz = univers.base_hz();
+                assert_eq!(b.base, Some(base));
+                assert_eq!(b.univers, univers);
+                assert_eq!(b.echantillons.len(), INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+                assert!(b.duree_totale() <= PLAFOND_BANQUE_BASE_SECS, "{base:?} {univers:?} : {:.2} s", b.duree_totale());
+                assert_eq!(b.echantillons, Banque::de_base(base, univers).echantillons, "banque non déterministe");
+                for (i, (ech, info)) in b.echantillons.iter().zip(&b.infos).enumerate() {
+                    assert!(!info.boucle);
+                    assert!(est_dans_gamme(hz, info.freq_hz, 5.0), "{base:?} {univers:?} éch. {i} : {:.2} Hz", info.freq_hz);
+                    assert!(ech[0].abs() < 1e-3 && ech[ech.len() - 1].abs() < 1e-3, "{base:?} {univers:?} éch. {i} : bords");
+                    let m = mesurer_audio(ech);
+                    assert!(!m.a_nan && m.composante_continue.abs() < 1e-3, "{base:?} {univers:?} éch. {i} : DC {:.6}", m.composante_continue);
+                }
+                for k in [INDICE_BOURDON_I, INDICE_BOURDON_VI] {
+                    assert!((6.5..=11.0).contains(&b.infos[k].duree));
+                    assert!((80.0..200.0).contains(&b.infos[k].freq_hz), "{base:?} {univers:?} bourdon {:.1} Hz", b.infos[k].freq_hz);
+                }
+                // L'accord de la victoire reste quinte, tonique, tierce.
+                let deg = |i: usize| (i - INDICE_VOIX1_DEBUT) as i32 + b.degre_voix1_min;
+                assert_eq!(bouquet(&b).map(|i| deg(i).rem_euclid(5)), [3, 0, 2], "{base:?} {univers:?}");
+
+                // Toutes les notes émises en 30 min, avec des poses, sont dans la gamme ; le séquenceur est
+                // déterministe.
+                let (mut s1, mut s2) = (Sequenceur::de_base(base, univers, 5), Sequenceur::de_base(base, univers, 5));
+                assert_eq!(s1.base(), Some(base));
+                let mut emises = 0usize;
+                for k in 0..108_000 {
+                    if k % 420 == 200 {
+                        s1.on_pose((k / 420) % 11);
+                        s2.on_pose((k / 420) % 11);
+                    }
+                    let (e1, e2) = (s1.avancer(1.0 / 60.0), s2.avancer(1.0 / 60.0));
+                    assert_eq!(e1, e2);
+                    for ev in e1 {
+                        assert!(ev.indice < b.infos.len());
+                        assert!(est_dans_gamme(hz, b.infos[ev.indice].freq_hz, 5.0));
+                        emises += 1;
+                    }
+                }
+                assert!(emises > 50, "{base:?} {univers:?} : {emises} notes");
+            }
+        }
+    }
+
+    #[test]
+    fn habillages_budget_bords_et_queues() {
+        // Chaque habillage, au Pré : dans son budget, sans clic aux bords, sans composante continue ; la version
+        // nue garde le budget des ambiances ; plus l'habillage est ample, plus la banque est longue.
+        for base in Base::TOUTES {
+            let mut durees = Vec::new();
+            for grandeur in Grandeur::TOUTES {
+                let b = Banque::de_base_avec(base, Univers::Pre, grandeur);
+                assert_eq!(b.grandeur, grandeur);
+                let plafond = if grandeur == Grandeur::Nue { PLAFOND_BANQUE_SECS } else { PLAFOND_BANQUE_BASE_SECS };
+                assert!(b.duree_totale() <= plafond, "{base:?} {grandeur:?} : {:.2} s", b.duree_totale());
+                durees.push(b.duree_totale());
+                for (i, ech) in b.echantillons.iter().enumerate() {
+                    assert!(ech[0].abs() < 1e-3 && ech[ech.len() - 1].abs() < 1e-3, "{base:?} {grandeur:?} éch. {i} : bords");
+                    let m = mesurer_audio(ech);
+                    assert!(!m.a_nan && m.composante_continue.abs() < 1e-3, "{base:?} {grandeur:?} éch. {i} : DC");
+                    assert!(m.crete <= 0.30, "{base:?} {grandeur:?} éch. {i} : crête {:.3}", m.crete);
+                }
+                // La queue d'une note s'éteint : sa dernière demi-seconde est au moins 30 dB sous la note.
+                let note = &b.echantillons[INDICE_VOIX1_DEBUT + 3];
+                let fin = mesurer_audio(&note[note.len() - n_ech(0.5)..]).rms_db;
+                if grandeur != Grandeur::Nue {
+                    assert!(fin < mesurer_audio(&note[..n_ech(0.5)]).rms_db - 30.0, "{base:?} {grandeur:?} : queue {fin:.1} dB");
+                }
+            }
+            assert!(durees[0] < durees[1] && durees[1] < durees[2], "{base:?} : {durees:?}");
+        }
+        // Le séquenceur de l'habillage épique ne rejoue pas l'écho (il est cuit dans les sons).
+        for base in Base::TOUTES {
+            assert_eq!(Sequenceur::de_base_avec(base, Univers::Pre, Grandeur::Epique, 1).profil.echo_gain, 0.0);
+        }
+        assert_eq!(Sequenceur::de_base_avec(Base::Harpe, Univers::Pre, Grandeur::Retenue, 1).profil.echo_gain, 0.22);
+    }
+
+    #[test]
+    fn musiques_de_base_crete_et_silence() {
+        for base in Base::TOUTES {
+            for univers in Univers::TOUS {
+                let b = Banque::de_base(base, univers);
+                let m = mesurer_audio(&rendre_ambiance_seule(&b, 180.0, 60.0, 7));
+                assert!(!m.a_nan);
+                assert!(m.crete <= SEUIL_CRETE_AMBIANCE, "{base:?} {univers:?} : crête {:.3}", m.crete);
+                assert!(m.crete > 0.025, "{base:?} {univers:?} quasi muette ({:.4})", m.crete);
+                assert!(m.composante_continue.abs() < 1e-3);
+            }
+            let b = Banque::de_base(base, Univers::Pre);
+            for graine in [1u32, 3, 7] {
+                let part = simuler_part_silence(&b, 1800.0, graine);
+                assert!((0.30..=0.50).contains(&part), "{base:?} graine {graine} : silence {:.1} %", part * 100.0);
+            }
+        }
+    }
+
+    /// Les musiques de base se distinguent des ambiances d'univers (dans le même univers) et entre elles, avec la
+    /// mesure des quatre ambiances de jour.
+    #[test]
+    fn musiques_de_base_vraiment_differentes() {
+        let specs = |b: &Banque| {
+            (
+                spectre_bandes(&b.echantillons[INDICE_BOURDON_I], n_ech(2.5)),
+                spectre_bandes(&b.echantillons[INDICE_VOIX1_DEBUT + 4], n_ech(0.08)),
+                spectre_textures(b),
+            )
+        };
+        let distance = |a: &Banque, b: &Banque| {
+            let ((ab, av, at), (bb, bv, bt)) = (specs(a), specs(b));
+            (dist_l1(&ab, &bb), dist_l1(&av, &bv), dist_l1(&at, &bt))
+        };
+        for u in Univers::TOUS {
+            let propre = Banque::pour(u, false);
+            let bases: Vec<Banque> = Base::TOUTES.iter().map(|&b| Banque::de_base(b, u)).collect();
+            for b in &bases {
+                let (db, dv, dt) = distance(b, &propre);
+                if std::env::var("NOTOCA_DISTANCES").is_ok() {
+                    eprintln!("{:?} / {u:?} : d_b={db:.2} d_v={dv:.2} d_t={dt:.2} total={:.2}", b.base.unwrap(), db + dv + dt);
+                }
+                assert!(db + dv + dt > 0.55, "{:?} trop proche de {u:?} ({db:.2} {dv:.2} {dt:.2})", b.base);
+            }
+            for i in 0..bases.len() {
+                for j in i + 1..bases.len() {
+                    let (db, dv, dt) = distance(&bases[i], &bases[j]);
+                    if std::env::var("NOTOCA_DISTANCES").is_ok() {
+                        eprintln!("{:?} / {:?} ({u:?}) : total={:.2}", bases[i].base.unwrap(), bases[j].base.unwrap(), db + dv + dt);
+                    }
+                    assert!(db + dv + dt > 0.55, "{:?} et {:?} trop proches dans {u:?}", bases[i].base, bases[j].base);
+                }
+            }
+        }
+        // Pour comparer : les distances entre les quatre ambiances de jour.
+        if std::env::var("NOTOCA_DISTANCES").is_ok() {
+            for (i, a) in Univers::TOUS.iter().enumerate() {
+                for b in &Univers::TOUS[i + 1..] {
+                    let (db, dv, dt) = distance(&Banque::pour(*a, false), &Banque::pour(*b, false));
+                    eprintln!("{a:?} / {b:?} : total={:.2}", db + dv + dt);
+                }
             }
         }
     }
