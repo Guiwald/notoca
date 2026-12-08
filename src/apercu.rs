@@ -131,7 +131,7 @@ pub fn image(audio: &Audio) {
     let fini = APERCU.with(|cell| {
         let mut cell = cell.borrow_mut();
         let Some(a) = cell.as_mut() else { return false };
-        let pret = audio.ambient.as_ref().map_or(false, |b| b.universe == a.univers && b.base == a.base);
+        let pret = audio.ambient.as_ref().is_some_and(|b| b.universe == a.univers && b.base == a.base);
         if !pret {
             a.attente += dt;
             return a.attente > ATTENTE_MAX;
@@ -170,7 +170,7 @@ pub fn image(audio: &Audio) {
         false
     });
     if fini {
-        let renonce = APERCU.with(|a| a.borrow().as_ref().map_or(false, |a| a.t == 0.0));
+        let renonce = APERCU.with(|a| a.borrow().as_ref().is_some_and(|a| a.t == 0.0));
         arreter(audio);
         if verif() {
             if renonce {

@@ -285,7 +285,7 @@ fn main() {
     let (pire_pre, med_pre) = place_des_poses(&pre_mus, &pre_poses, &pre_t);
 
     let mut md = String::new();
-    let _ = writeln!(md, "# Mesures (rendu du {})\n", "8/12/2026");
+    let _ = writeln!(md, "# Mesures (rendu du 8/12/2026)\n");
     let _ = writeln!(
         md,
         "Niveaux par rapport au Pré ; « poses » = écart pose − musique dans 200–2 000 Hz sur les 0,3 s après chaque pose \

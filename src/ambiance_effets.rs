@@ -285,9 +285,9 @@ mod tests {
             }
             a
         };
-        for i in 0..8 {
-            for j in i + 1..8 {
-                assert_eq!(pgcd(LIGNES_FDN[i], LIGNES_FDN[j]), 1);
+        for (i, &a) in LIGNES_FDN.iter().enumerate() {
+            for &b in &LIGNES_FDN[i + 1..] {
+                assert_eq!(pgcd(a, b), 1);
             }
         }
     }
