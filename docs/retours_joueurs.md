@@ -280,12 +280,14 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
   - **Choisi le 08/12/2026**, après avoir écouté les trois candidates habillées (avant, retenue, épique) :
     « Harpe épique ». Fait sur la branche `musique-essai` (`07823f2`, `4900184`), pas encore fusionné dans
     `main`, rien n'est publié.
-  - **Le figé au chargement, le 08/12/2026 vers 3 h.** Sur `musique-essai`, la musique de base ne fige plus
-    le jeu à son chargement : sa banque se fabrique un son par image (`31a96f6`). À la question « Faut-il
-    aussi supprimer le figé des musiques gagnées : oui ou non ? » (les banques d'univers), le propriétaire
-    a répondu : « Oui, aussi ». Confié à « Notoca — musique de base épique », sur la même branche. Rien
-    n'est publié.
-  - **L'essai des musiques sous licence, le 08/12/2026 vers 3 h.** À la question « On garde l'essai des
+  - **Le figé au chargement, en deux temps.**
+    - **Le 08/12/2026 vers 2 h**, pour la musique de base, le propriétaire a donné son accord : « Oui on
+      supprime le figé ». C'est fait ensuite sur `musique-essai` : la musique de base ne fige plus le jeu à
+      son chargement, sa banque se fabrique un son par image (`31a96f6`).
+    - **Le 08/12/2026 vers 22 h**, pour les musiques gagnées (les banques d'univers), à la question
+      « Faut-il aussi supprimer le figé des musiques gagnées : oui ou non ? », il a répondu : « Oui,
+      aussi ». Confié à « Notoca — musique de base épique », sur la même branche. Rien n'est publié.
+  - **L'essai des musiques sous licence, le 08/12/2026 vers 22 h.** À la question « On garde l'essai des
     musiques sous licence à part, ou tu essaies d'abord l'appli d'essai ? », le propriétaire a répondu :
     « Garder à part ». Seule la musique de base (la harpe épique) a vocation à entrer dans `main` ; l'essai
     sous licence reste hors de `main`. La session de la musique prépare une branche propre, partie de
