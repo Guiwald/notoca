@@ -224,11 +224,24 @@ pub struct AmbientBank {
 /// Synthétise et charge la banque d'ambiance d'un univers (ou la musique de base `base`, accordée sur lui), et
 /// son pouls (en tâche de fond).
 pub async fn ambient_bank(universe: usize, soir: bool, base: Option<regions::ambiance::Base>) -> AmbientBank {
-    use regions::ambiance::{bouquet, figure_pouls, Banque, Univers};
+    use regions::ambiance::{bouquet, figure_pouls, FabriqueBase, FabriqueUnivers, Univers, GRANDEUR_CHOISIE};
     let u = Univers::TOUS[universe.min(3)];
+    // Synthétisée d'un bloc, la banque figerait l'image (jusqu'à 0,2 s en wasm) : un son par image.
     let b = match base {
-        Some(base) => Banque::de_base(base, u),
-        None => Banque::pour(u, soir),
+        Some(base) => {
+            let mut f = FabriqueBase::nouvelle(base, u, GRANDEUR_CHOISIE);
+            while f.suivant() {
+                macroquad::window::next_frame().await;
+            }
+            f.banque()
+        }
+        None => {
+            let mut f = FabriqueUnivers::nouvelle(u, soir);
+            while f.suivant() {
+                macroquad::window::next_frame().await;
+            }
+            f.banque()
+        }
     };
     let mut notes = Vec::new();
     for e in &b.echantillons {

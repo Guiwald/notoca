@@ -466,16 +466,10 @@ pub struct Banque {
 impl Banque {
     /// Synthétise la banque en vagues de `univers`, en version jour ou soir.
     ///
-    /// Les univers sans version nocturne dédiée renvoient leur version de jour.
+    /// Les univers sans version nocturne dédiée renvoient leur version de jour. D'un bloc : le jeu, lui, la
+    /// fabrique un son par image avec [`FabriqueUnivers`] (c'est la même banque, au bit près).
     pub fn pour(univers: Univers, soir: bool) -> Self {
-        let soir_eff = soir && univers.a_version_soir();
-        match (univers, soir_eff) {
-            (Univers::Pre, false) => Self::construire(BASE_PRE, Variante::Vagues),
-            (Univers::Pre, true) => construire_banque_pre_soir(BASE_PRE),
-            (Univers::Atelier, _) => construire_banque_atelier(BASE_ATELIER),
-            (Univers::Flotte, _) => construire_banque_flotte(BASE_FLOTTE),
-            (Univers::Jardin, _) => construire_banque_jardin(BASE_JARDIN),
-        }
+        FabriqueUnivers::nouvelle(univers, soir).banque()
     }
 
     /// Banque du Pré de jour (La 220 Hz) dans la variante demandée.
@@ -485,57 +479,7 @@ impl Banque {
 
     /// Synthétise la banque de type Pré accordée sur `base_hz`.
     pub fn construire(base_hz: f32, variante: Variante) -> Self {
-        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-
-        // Accords du bourdon : I (degré -5) et vi (degré -6).
-        let fond_i = degre_hz(base_hz, -5);
-        let fond_vi = degre_hz(base_hz, -6);
-        let quinte_i = fond_i * 1.5;
-        let quinte_vi = fond_vi * 1.5;
-
-        match variante {
-            Variante::Boucle => {
-                let (b0, f0) = synthetiser_bourdon_boucle(fond_i, quinte_i, 4.0, 101);
-                let (b1, f1) = synthetiser_bourdon_boucle(fond_vi, quinte_vi, 4.0, 202);
-                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, true, -5, f0);
-                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, true, -6, f1);
-            }
-            Variante::Vagues => {
-                let b0 = synthetiser_bourdon_vague(fond_i, quinte_i, 7.2, 2.0, 3.0, 101);
-                let b1 = synthetiser_bourdon_vague(fond_vi, quinte_vi, 7.8, 2.1, 3.1, 202);
-                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
-                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
-            }
-        }
-
-        // 1re voix du Pré : ocarina doux, 8 notes pentatoniques (degrés 2 à 9).
-        for d in DEGRE_VOIX1_MIN..=DEGRE_VOIX1_MAX {
-            let hz = degre_hz(base_hz, d);
-            let ech = synthetiser_ocarina(hz, 1.40, 300 + (d - DEGRE_VOIX1_MIN) as u32);
-            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-        }
-
-        // Texture : trois oiseaux lointains, accordés sur des degrés aigus.
-        let motifs_oiseaux = [(16, 18), (17, 19), (19, 17)];
-        for (k, &(d0, d1)) in motifs_oiseaux.iter().enumerate() {
-            let f0 = limiter_aigu(degre_hz(base_hz, d0));
-            let f1 = limiter_aigu(degre_hz(base_hz, d1));
-            let ech = synthetiser_oiseau(f0, f1, 700 + k as u32);
-            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d0, f0);
-        }
-
-        Self {
-            univers: Univers::Pre,
-            soir: false,
-            base_hz,
-            variante,
-            degre_voix1_min: DEGRE_VOIX1_MIN,
-            base: None,
-            grandeur: Grandeur::Nue,
-            echantillons,
-            infos,
-        }
+        FabriqueUnivers::pre(base_hz, variante).banque()
     }
 
     /// Synthétise la musique de base `base`, accordée sur la gamme des poses de `univers`, dans l'habillage du
@@ -544,83 +488,10 @@ impl Banque {
         Self::de_base_avec(base, univers, GRANDEUR_CHOISIE)
     }
 
-    /// Synthétise la musique de base `base` accordée sur `univers`, dans l'habillage `grandeur`.
+    /// Synthétise la musique de base `base` accordée sur `univers`, dans l'habillage `grandeur`, d'un bloc.
+    /// Le jeu, lui, la fabrique un son par image avec [`FabriqueBase`] : c'est la même banque, au bit près.
     pub fn de_base_avec(base: Base, univers: Univers, grandeur: Grandeur) -> Self {
-        let h = habillage(base, grandeur);
-        let base_hz = univers.base_hz();
-        let deg_min = base.degre_voix_min(base_hz);
-        let d_i = degre_bourdon_base(base_hz);
-        let (fond_i, fond_vi) = (degre_hz(base_hz, d_i), degre_hz(base_hz, d_i - 1));
-        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-
-        // Le bourdon : deux vagues (accords I et vi), comme les ambiances d'univers.
-        // La tierce de chaque accord (majeure sur I, mineure sur vi : toutes deux dans la gamme).
-        let (tierce_i, tierce_vi) = (degre_hz(base_hz, d_i + 2), degre_hz(base_hz, d_i));
-        let nappe = |fond: f32, tierce: f32, secs: f32, att: f32, ext: f32| {
-            let sec = synthetiser_nappe_base(base, fond, fond * 1.5, tierce, secs, att, ext);
-            match &h {
-                None => sec,
-                Some(h) => {
-                    // La doublure à l'octave : la même nappe, une octave plus haut.
-                    let haut = synthetiser_nappe_base(base, 2.0 * fond, 3.0 * fond, 2.0 * tierce, secs, att, ext);
-                    habiller_nappe(sec, haut, h)
-                }
-            }
-        };
-        let b0 = nappe(fond_i, tierce_i, 7.2, 2.0, 3.0);
-        let b1 = nappe(fond_vi, tierce_vi, 7.8, 2.1, 3.1);
-        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, d_i, fond_i);
-        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, d_i - 1, fond_vi);
-
-        // La voix : 8 notes pentatoniques.
-        for d in deg_min..deg_min + NB_NOTES_VOIX1 as i32 {
-            let hz = degre_hz(base_hz, d);
-            let ech = match base {
-                Base::Piano => synthetiser_piano_feutre(hz, 1.45),
-                Base::Harpe => synthetiser_harpe(&[(hz, 0.0)], 1.45),
-                Base::Electrique => synthetiser_piano_electrique(hz, 1.45, 1.0),
-            };
-            let ech = match &h {
-                None => ech,
-                Some(h) => habiller_note(ech, hz, h, h.queue_note),
-            };
-            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-        }
-
-        // Les textures, rares et aiguës : la même famille de sons, au-dessus de la voix.
-        let haut = deg_min + NB_NOTES_VOIX1 as i32;
-        for k in 0..NB_TEXTURES as i32 {
-            let d = haut + 1 + 2 * k;
-            let hz = limiter_aigu(degre_hz(base_hz, d));
-            let ech = match base {
-                Base::Piano => synthetiser_piano_feutre(hz, 0.9),
-                Base::Harpe => {
-                    // Un arpège roulé de trois notes, de la plus grave à la plus aiguë.
-                    let notes = [0, 1, 2].map(|j| (limiter_aigu(degre_hz(base_hz, d - 2 + j)), 0.085 * j as f32));
-                    synthetiser_harpe(&notes, 0.9)
-                }
-                Base::Electrique => synthetiser_piano_electrique(hz, 0.9, 2.2),
-            };
-            let f0 = if base == Base::Harpe { limiter_aigu(degre_hz(base_hz, d - 2)) } else { hz };
-            let ech = match &h {
-                None => ech,
-                Some(h) => habiller_note(ech, f0, h, h.queue_texture),
-            };
-            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d, f0);
-        }
-
-        Self {
-            univers,
-            soir: false,
-            base_hz,
-            variante: Variante::Vagues,
-            degre_voix1_min: deg_min,
-            base: Some(base),
-            grandeur,
-            echantillons,
-            infos,
-        }
+        FabriqueBase::nouvelle(base, univers, grandeur).banque()
     }
 
     /// Durée cumulée de tous les sons de la banque (secondes).
@@ -647,6 +518,129 @@ impl Banque {
     pub fn indice_voix1(&self, degre: i32) -> usize {
         let d = degre.clamp(self.degre_voix1_min, self.degre_voix1_max());
         INDICE_VOIX1_DEBUT + (d - self.degre_voix1_min) as usize
+    }
+}
+
+/// La fabrique d'une musique de base : ses sons un à un, dans l'ordre de la banque (les deux nappes, les notes de
+/// la voix, les textures).
+///
+/// L'habillage rend la synthèse d'une banque assez longue pour figer l'image (jusqu'à 0,2 s en wasm). Le jeu
+/// fabrique donc un son par image (`sfx::ambient_bank`) : l'image ne porte plus que le son le plus long.
+pub struct FabriqueBase {
+    base: Base,
+    univers: Univers,
+    grandeur: Grandeur,
+    h: Option<Habillage>,
+    base_hz: f32,
+    deg_min: i32,
+    /// Le degré du bourdon de l'accord I (celui de vi est un degré plus bas).
+    d_i: i32,
+    echantillons: Vec<Vec<f32>>,
+    infos: Vec<InfoSon>,
+}
+
+impl FabriqueBase {
+    /// Le nombre de sons d'une musique de base.
+    pub const NB_SONS: usize = INDICE_TEXTURE_DEBUT + NB_TEXTURES;
+
+    /// Prépare la musique de base `base` accordée sur `univers`, dans l'habillage `grandeur`. Rien n'est
+    /// encore synthétisé.
+    pub fn nouvelle(base: Base, univers: Univers, grandeur: Grandeur) -> Self {
+        let base_hz = univers.base_hz();
+        Self {
+            base,
+            univers,
+            grandeur,
+            h: habillage(base, grandeur),
+            base_hz,
+            deg_min: base.degre_voix_min(base_hz),
+            d_i: degre_bourdon_base(base_hz),
+            echantillons: Vec::with_capacity(Self::NB_SONS),
+            infos: Vec::with_capacity(Self::NB_SONS),
+        }
+    }
+
+    /// Le nombre de sons déjà fabriqués.
+    pub fn faits(&self) -> usize {
+        self.echantillons.len()
+    }
+
+    /// Fabrique le son suivant. Renvoie faux s'il n'en restait plus.
+    pub fn suivant(&mut self) -> bool {
+        let i = self.echantillons.len();
+        if i >= Self::NB_SONS {
+            return false;
+        }
+        let (base, base_hz, d_i, h) = (self.base, self.base_hz, self.d_i, self.h.as_ref());
+        let (ech, role, degre, hz) = if i < INDICE_VOIX1_DEBUT {
+            // Le bourdon : deux vagues (accords I et vi), comme les ambiances d'univers, chacune avec sa tierce
+            // (majeure sur I, mineure sur vi : toutes deux dans la gamme).
+            let (d, tierce, secs, att, ext) =
+                if i == INDICE_BOURDON_I { (d_i, d_i + 2, 7.2, 2.0, 3.0) } else { (d_i - 1, d_i, 7.8, 2.1, 3.1) };
+            let (fond, tierce) = (degre_hz(base_hz, d), degre_hz(base_hz, tierce));
+            let sec = synthetiser_nappe_base(base, fond, fond * 1.5, tierce, secs, att, ext);
+            let ech = match h {
+                None => sec,
+                Some(h) => {
+                    // La doublure à l'octave : la même nappe, une octave plus haut.
+                    let haut = synthetiser_nappe_base(base, 2.0 * fond, 3.0 * fond, 2.0 * tierce, secs, att, ext);
+                    habiller_nappe(sec, haut, h)
+                }
+            };
+            (ech, Role::Bourdon, d, fond)
+        } else if i < INDICE_TEXTURE_DEBUT {
+            // La voix : 8 notes pentatoniques.
+            let d = self.deg_min + (i - INDICE_VOIX1_DEBUT) as i32;
+            let hz = degre_hz(base_hz, d);
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 1.45),
+                Base::Harpe => synthetiser_harpe(&[(hz, 0.0)], 1.45),
+                Base::Electrique => synthetiser_piano_electrique(hz, 1.45, 1.0),
+            };
+            let ech = match h {
+                None => ech,
+                Some(h) => habiller_note(ech, hz, h, h.queue_note),
+            };
+            (ech, Role::Voix(Voix::Premiere), d, hz)
+        } else {
+            // Les textures, rares et aiguës : la même famille de sons, au-dessus de la voix.
+            let k = (i - INDICE_TEXTURE_DEBUT) as i32;
+            let d = self.deg_min + NB_NOTES_VOIX1 as i32 + 1 + 2 * k;
+            let hz = limiter_aigu(degre_hz(base_hz, d));
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 0.9),
+                Base::Harpe => {
+                    // Un arpège roulé de trois notes, de la plus grave à la plus aiguë.
+                    let notes = [0, 1, 2].map(|j| (limiter_aigu(degre_hz(base_hz, d - 2 + j)), 0.085 * j as f32));
+                    synthetiser_harpe(&notes, 0.9)
+                }
+                Base::Electrique => synthetiser_piano_electrique(hz, 0.9, 2.2),
+            };
+            let f0 = if base == Base::Harpe { limiter_aigu(degre_hz(base_hz, d - 2)) } else { hz };
+            let ech = match h {
+                None => ech,
+                Some(h) => habiller_note(ech, f0, h, h.queue_texture),
+            };
+            (ech, Role::Texture, d, f0)
+        };
+        pousser_son(&mut self.echantillons, &mut self.infos, ech, role, false, degre, hz);
+        true
+    }
+
+    /// La banque, une fois tous ses sons fabriqués (ceux qui manquent le sont ici, d'un bloc).
+    pub fn banque(mut self) -> Banque {
+        while self.suivant() {}
+        Banque {
+            univers: self.univers,
+            soir: false,
+            base_hz: self.base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: self.deg_min,
+            base: Some(self.base),
+            grandeur: self.grandeur,
+            echantillons: self.echantillons,
+            infos: self.infos,
+        }
     }
 }
 
@@ -677,203 +671,278 @@ fn limiter_aigu(mut hz: f32) -> f32 {
 // Construction des banques d'univers (toutes en vagues, <= 30 s)
 // ---------------------------------------------------------------------------------------------------
 
-/// Le Pré — version du soir (« la nuit dans le pré ») : plus grave, grillons et chouette.
-fn construire_banque_pre_soir(base_hz: f32) -> Banque {
-    let deg_min = -2;
-    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
-    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+/// Quelle ambiance d'univers une [`FabriqueUnivers`] fabrique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ambiance {
+    /// Le Pré de jour (ou toute banque de type Pré), dans sa variante de bourdon.
+    Pre(Variante),
+    PreSoir,
+    Atelier,
+    Flotte,
+    Jardin,
+}
 
-    // Bourdons nocturnes plus feutrés : I (110 Hz) et vi (92,5 Hz).
-    let fond_i = degre_hz(base_hz, -5);
-    let fond_vi = degre_hz(base_hz, -6);
-    let b0 = synthetiser_bourdon_nuit_pre(fond_i, fond_i * 1.5, 7.2, 2.2, 3.2, 111);
-    let b1 = synthetiser_bourdon_nuit_pre(fond_vi, fond_vi * 1.5, 7.6, 2.3, 3.3, 212);
-    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
-    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+/// Un son de banque et ses métadonnées : l'échantillon, son rôle, s'il boucle, son degré et sa fréquence.
+type SonBanque = (Vec<f32>, Role, bool, i32, f32);
 
-    // 1re voix nocturne : flûte basse douce (Mi3 à La4, plus grave que le jour).
-    for d in deg_min..=deg_max {
+/// La fabrique d'une ambiance d'univers : ses sons un à un, dans l'ordre de la banque (les deux bourdons, les
+/// notes de la 1re voix, les textures).
+///
+/// Une banque d'univers prend jusqu'à 0,12 s à synthétiser en wasm (la Flotte). Le jeu la fabrique donc un son par
+/// image (`sfx::ambient_bank`), comme la musique de base ([`FabriqueBase`]).
+pub struct FabriqueUnivers {
+    ambiance: Ambiance,
+    univers: Univers,
+    soir: bool,
+    base_hz: f32,
+    deg_min: i32,
+    echantillons: Vec<Vec<f32>>,
+    infos: Vec<InfoSon>,
+}
+
+impl FabriqueUnivers {
+    /// Le nombre de sons d'une ambiance d'univers.
+    pub const NB_SONS: usize = INDICE_TEXTURE_DEBUT + NB_TEXTURES;
+
+    /// Prépare l'ambiance de `univers`, en version jour ou soir (les univers sans version nocturne dédiée
+    /// prennent leur version de jour). Rien n'est encore synthétisé.
+    pub fn nouvelle(univers: Univers, soir: bool) -> Self {
+        let soir_eff = soir && univers.a_version_soir();
+        let (ambiance, base_hz, deg_min) = match (univers, soir_eff) {
+            (Univers::Pre, false) => (Ambiance::Pre(Variante::Vagues), BASE_PRE, DEGRE_VOIX1_MIN),
+            (Univers::Pre, true) => (Ambiance::PreSoir, BASE_PRE, -2),
+            // Mi3 (165 Hz) à La4 (440 Hz), sous Do5 (523,25 Hz).
+            (Univers::Atelier, _) => (Ambiance::Atelier, BASE_ATELIER, -8),
+            // Mi3 (165 Hz) à La4 (440 Hz), couleur mineure de La.
+            (Univers::Flotte, _) => (Ambiance::Flotte, BASE_FLOTTE, -8),
+            // 168,75 Hz à 450 Hz.
+            (Univers::Jardin, _) => (Ambiance::Jardin, BASE_JARDIN, -2),
+        };
+        Self::avec(ambiance, univers, soir_eff, base_hz, deg_min)
+    }
+
+    /// Prépare une banque de type Pré accordée sur `base_hz`, dans la variante de bourdon `variante`.
+    pub fn pre(base_hz: f32, variante: Variante) -> Self {
+        Self::avec(Ambiance::Pre(variante), Univers::Pre, false, base_hz, DEGRE_VOIX1_MIN)
+    }
+
+    fn avec(ambiance: Ambiance, univers: Univers, soir: bool, base_hz: f32, deg_min: i32) -> Self {
+        Self {
+            ambiance,
+            univers,
+            soir,
+            base_hz,
+            deg_min,
+            echantillons: Vec::with_capacity(Self::NB_SONS),
+            infos: Vec::with_capacity(Self::NB_SONS),
+        }
+    }
+
+    /// Le nombre de sons déjà fabriqués.
+    pub fn faits(&self) -> usize {
+        self.echantillons.len()
+    }
+
+    /// Fabrique le son suivant. Renvoie faux s'il n'en restait plus.
+    pub fn suivant(&mut self) -> bool {
+        let i = self.echantillons.len();
+        if i >= Self::NB_SONS {
+            return false;
+        }
+        let (base_hz, deg_min) = (self.base_hz, self.deg_min);
+        let (ech, role, boucle, degre, hz) = match self.ambiance {
+            Ambiance::Pre(variante) => son_pre(base_hz, variante, i),
+            Ambiance::PreSoir => son_pre_soir(base_hz, deg_min, i),
+            Ambiance::Atelier => son_atelier(base_hz, deg_min, i),
+            Ambiance::Flotte => son_flotte(base_hz, deg_min, i),
+            Ambiance::Jardin => son_jardin(base_hz, deg_min, i),
+        };
+        pousser_son(&mut self.echantillons, &mut self.infos, ech, role, boucle, degre, hz);
+        true
+    }
+
+    /// La banque, une fois tous ses sons fabriqués (ceux qui manquent le sont ici, d'un bloc).
+    pub fn banque(mut self) -> Banque {
+        while self.suivant() {}
+        let variante = match self.ambiance {
+            Ambiance::Pre(variante) => variante,
+            _ => Variante::Vagues,
+        };
+        Banque {
+            univers: self.univers,
+            soir: self.soir,
+            base_hz: self.base_hz,
+            variante,
+            degre_voix1_min: self.deg_min,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons: self.echantillons,
+            infos: self.infos,
+        }
+    }
+}
+
+/// Un son de la 1re voix (le `i`-ième de la banque) : la note de degré `deg_min + (i - INDICE_VOIX1_DEBUT)`.
+fn degre_voix(deg_min: i32, i: usize) -> i32 {
+    deg_min + (i - INDICE_VOIX1_DEBUT) as i32
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Les sons des banques d'univers (toutes en vagues, <= 30 s), un par un
+// ---------------------------------------------------------------------------------------------------
+
+/// Le Pré de jour, son `i` : bourdons I et vi, ocarina doux, trois oiseaux lointains.
+fn son_pre(base_hz: f32, variante: Variante, i: usize) -> SonBanque {
+    if i < INDICE_VOIX1_DEBUT {
+        // Accords du bourdon : I (degré -5) et vi (degré -6).
+        let (d, graine) = if i == INDICE_BOURDON_I { (-5, 101) } else { (-6, 202) };
+        let fond = degre_hz(base_hz, d);
+        let quinte = fond * 1.5;
+        match variante {
+            Variante::Boucle => {
+                let (b, f) = synthetiser_bourdon_boucle(fond, quinte, 4.0, graine);
+                (b, Role::Bourdon, true, d, f)
+            }
+            Variante::Vagues => {
+                let (secs, att, ext) = if i == INDICE_BOURDON_I { (7.2, 2.0, 3.0) } else { (7.8, 2.1, 3.1) };
+                (synthetiser_bourdon_vague(fond, quinte, secs, att, ext, graine), Role::Bourdon, false, d, fond)
+            }
+        }
+    } else if i < INDICE_TEXTURE_DEBUT {
+        // 1re voix du Pré : ocarina doux, 8 notes pentatoniques (degrés 2 à 9).
+        let d = degre_voix(DEGRE_VOIX1_MIN, i);
+        let hz = degre_hz(base_hz, d);
+        let ech = synthetiser_ocarina(hz, 1.40, 300 + (d - DEGRE_VOIX1_MIN) as u32);
+        (ech, Role::Voix(Voix::Premiere), false, d, hz)
+    } else {
+        // Texture : trois oiseaux lointains, accordés sur des degrés aigus.
+        let k = i - INDICE_TEXTURE_DEBUT;
+        let (d0, d1) = [(16, 18), (17, 19), (19, 17)][k];
+        let f0 = limiter_aigu(degre_hz(base_hz, d0));
+        let f1 = limiter_aigu(degre_hz(base_hz, d1));
+        (synthetiser_oiseau(f0, f1, 700 + k as u32), Role::Texture, false, d0, f0)
+    }
+}
+
+/// Le Pré — version du soir (« la nuit dans le pré »), son `i` : plus grave, grillons et chouette.
+fn son_pre_soir(base_hz: f32, deg_min: i32, i: usize) -> SonBanque {
+    if i < INDICE_VOIX1_DEBUT {
+        // Bourdons nocturnes plus feutrés : I (110 Hz) et vi (92,5 Hz).
+        let (d, secs, att, ext, graine) =
+            if i == INDICE_BOURDON_I { (-5, 7.2, 2.2, 3.2, 111) } else { (-6, 7.6, 2.3, 3.3, 212) };
+        let fond = degre_hz(base_hz, d);
+        (synthetiser_bourdon_nuit_pre(fond, fond * 1.5, secs, att, ext, graine), Role::Bourdon, false, d, fond)
+    } else if i < INDICE_TEXTURE_DEBUT {
+        // 1re voix nocturne : flûte basse douce (Mi3 à La4, plus grave que le jour).
+        let d = degre_voix(deg_min, i);
         let hz = degre_hz(base_hz, d);
         let ech = synthetiser_flute_nuit(hz, 1.40, 320 + (d - deg_min) as u32);
-        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-    }
-
-    // Textures nocturnes : deux grillons doux et une chouette lointaine.
-    let f_grillon_a = limiter_aigu(degre_hz(base_hz, 20)); // La7 = 3 520 Hz
-    let f_grillon_b = limiter_aigu(degre_hz(base_hz, 21)); // Si7 = 3 951 Hz
-    let g0 = synthetiser_grillons(f_grillon_a, 29.0, 3, 0.52, 0.028, 710);
-    let g1 = synthetiser_grillons(f_grillon_b, 25.0, 2, 0.48, 0.024, 711);
-    pousser_son(&mut echantillons, &mut infos, g0, Role::Texture, false, 20, f_grillon_a);
-    pousser_son(&mut echantillons, &mut infos, g1, Role::Texture, false, 21, f_grillon_b);
-
-    let f_ch0 = degre_hz(base_hz, 5); // La4 = 440 Hz
-    let f_ch1 = degre_hz(base_hz, 4); // Fa♯4 = 370 Hz
-    let ch = synthetiser_chouette(f_ch0, f_ch1, 712);
-    pousser_son(&mut echantillons, &mut infos, ch, Role::Texture, false, 5, f_ch0);
-
-    Banque {
-        univers: Univers::Pre,
-        soir: true,
-        base_hz,
-        variante: Variante::Vagues,
-        degre_voix1_min: deg_min,
-        base: None,
-        grandeur: Grandeur::Nue,
-        echantillons,
-        infos,
+        (ech, Role::Voix(Voix::Premiere), false, d, hz)
+    } else {
+        // Textures nocturnes : deux grillons doux et une chouette lointaine.
+        match i - INDICE_TEXTURE_DEBUT {
+            0 => {
+                let f = limiter_aigu(degre_hz(base_hz, 20)); // La7 = 3 520 Hz
+                (synthetiser_grillons(f, 29.0, 3, 0.52, 0.028, 710), Role::Texture, false, 20, f)
+            }
+            1 => {
+                let f = limiter_aigu(degre_hz(base_hz, 21)); // Si7 = 3 951 Hz
+                (synthetiser_grillons(f, 25.0, 2, 0.48, 0.024, 711), Role::Texture, false, 21, f)
+            }
+            _ => {
+                let f_ch0 = degre_hz(base_hz, 5); // La4 = 440 Hz
+                let f_ch1 = degre_hz(base_hz, 4); // Fa♯4 = 370 Hz
+                (synthetiser_chouette(f_ch0, f_ch1, 712), Role::Texture, false, 5, f_ch0)
+            }
+        }
     }
 }
 
-/// L'Atelier : orgue de bois et de verre, cristallin, sous les poses marimba.
-fn construire_banque_atelier(base_hz: f32) -> Banque {
-    let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), sous Do5 (523,25 Hz)
-    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
-    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-
-    // Bourdons d'orgue de verre : I (Do3 + Sol3) et vi (La2 + Mi3).
-    let fond_i = degre_hz(base_hz, -10);
-    let fond_vi = degre_hz(base_hz, -11);
-    let b0 = synthetiser_bourdon_atelier(fond_i, fond_i * 1.5, 7.0, 2.0, 3.0);
-    let b1 = synthetiser_bourdon_atelier(fond_vi, fond_vi * 1.5, 7.4, 2.1, 3.1);
-    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -10, fond_i);
-    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -11, fond_vi);
-
-    // 1re voix : orgue doux boisé et cristallin, sans vibrato.
-    for d in deg_min..=deg_max {
+/// L'Atelier, son `i` : orgue de bois et de verre, cristallin, sous les poses marimba.
+fn son_atelier(base_hz: f32, deg_min: i32, i: usize) -> SonBanque {
+    if i < INDICE_VOIX1_DEBUT {
+        // Bourdons d'orgue de verre : I (Do3 + Sol3) et vi (La2 + Mi3).
+        let (d, secs, att, ext) = if i == INDICE_BOURDON_I { (-10, 7.0, 2.0, 3.0) } else { (-11, 7.4, 2.1, 3.1) };
+        let fond = degre_hz(base_hz, d);
+        (synthetiser_bourdon_atelier(fond, fond * 1.5, secs, att, ext), Role::Bourdon, false, d, fond)
+    } else if i < INDICE_TEXTURE_DEBUT {
+        // 1re voix : orgue doux boisé et cristallin, sans vibrato.
+        let d = degre_voix(deg_min, i);
         let hz = degre_hz(base_hz, d);
         let ech = synthetiser_voix_atelier(hz, 1.35, 400 + (d - deg_min) as u32);
-        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-    }
-
-    // Textures : deux halos cristallins de verre et un trait de crayon discret.
-    let f_c0a = limiter_aigu(degre_hz(base_hz, 5)); // Do6
-    let f_c0b = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
-    let c0 = synthetiser_cristal_atelier(f_c0a, f_c0b, 0.72);
-    pousser_son(&mut echantillons, &mut infos, c0, Role::Texture, false, 5, f_c0a);
-
-    let f_c1a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
-    let f_c1b = limiter_aigu(degre_hz(base_hz, 9)); // La6
-    let c1 = synthetiser_cristal_atelier(f_c1a, f_c1b, 0.76);
-    pousser_son(&mut echantillons, &mut infos, c1, Role::Texture, false, 7, f_c1a);
-
-    let f_cr = limiter_aigu(degre_hz(base_hz, 3)); // Sol5
-    let cr = synthetiser_crayon_atelier(f_cr, 722);
-    pousser_son(&mut echantillons, &mut infos, cr, Role::Texture, false, 3, f_cr);
-
-    Banque {
-        univers: Univers::Atelier,
-        soir: false,
-        base_hz,
-        variante: Variante::Vagues,
-        degre_voix1_min: deg_min,
-        base: None,
-        grandeur: Grandeur::Nue,
-        echantillons,
-        infos,
+        (ech, Role::Voix(Voix::Premiere), false, d, hz)
+    } else {
+        // Textures : deux halos cristallins de verre et un trait de crayon discret.
+        match i - INDICE_TEXTURE_DEBUT {
+            0 | 1 => {
+                // Do6 et Sol6, puis Mi6 et La6.
+                let (da, db, duree) = if i == INDICE_TEXTURE_DEBUT { (5, 8, 0.72) } else { (7, 9, 0.76) };
+                let fa = limiter_aigu(degre_hz(base_hz, da));
+                let fb = limiter_aigu(degre_hz(base_hz, db));
+                (synthetiser_cristal_atelier(fa, fb, duree), Role::Texture, false, da, fa)
+            }
+            _ => {
+                let f_cr = limiter_aigu(degre_hz(base_hz, 3)); // Sol5
+                (synthetiser_crayon_atelier(f_cr, 722), Role::Texture, false, 3, f_cr)
+            }
+        }
     }
 }
 
-/// Flotte : science-fiction douce, nappes FM lentes, synthé planant, échos et bips lointains.
-fn construire_banque_flotte(base_hz: f32) -> Banque {
-    let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), couleur mineure de La
-    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
-    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-
-    // Nappes FM lentes : La mineur cosmique (La2 + Mi3 + Do4) et Sol suspendu (Sol2 + Ré3 + La3).
-    let fond_am = degre_hz(base_hz, -11); // La2 = 110 Hz
-    let coul_am = degre_hz(base_hz, -5);  // Do4 = 261,6 Hz
-    let fond_g = degre_hz(base_hz, -12);  // Sol2 = 98 Hz
-    let coul_g = degre_hz(base_hz, -6);   // La3 = 220 Hz
-
-    let b0 = synthetiser_nappe_fm(fond_am, fond_am * 1.5, coul_am, 7.6, 2.3, 3.3);
-    let b1 = synthetiser_nappe_fm(fond_g, fond_g * 1.5, coul_g, 8.0, 2.4, 3.4);
-    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -11, fond_am);
-    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -12, fond_g);
-
-    // 1re voix : synthé FM spatial avec échos intégrés.
-    for d in deg_min..=deg_max {
+/// Flotte, son `i` : science-fiction douce, nappes FM lentes, synthé planant, échos et bips lointains.
+fn son_flotte(base_hz: f32, deg_min: i32, i: usize) -> SonBanque {
+    if i < INDICE_VOIX1_DEBUT {
+        // Nappes FM lentes : La mineur cosmique (La2 + Mi3 + Do4) et Sol suspendu (Sol2 + Ré3 + La3).
+        let (d, d_coul, secs, att, ext) =
+            if i == INDICE_BOURDON_I { (-11, -5, 7.6, 2.3, 3.3) } else { (-12, -6, 8.0, 2.4, 3.4) };
+        let fond = degre_hz(base_hz, d); // La2 = 110 Hz, Sol2 = 98 Hz
+        let coul = degre_hz(base_hz, d_coul); // Do4 = 261,6 Hz, La3 = 220 Hz
+        (synthetiser_nappe_fm(fond, fond * 1.5, coul, secs, att, ext), Role::Bourdon, false, d, fond)
+    } else if i < INDICE_TEXTURE_DEBUT {
+        // 1re voix : synthé FM spatial avec échos intégrés.
+        let d = degre_voix(deg_min, i);
         let hz = degre_hz(base_hz, d);
-        let ech = synthetiser_voix_flotte(hz, 1.42);
-        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-    }
-
-    // Textures : trois bips et balises FM lointains avec échos spatiaux doux.
-    let f_t0a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
-    let f_t0b = limiter_aigu(degre_hz(base_hz, 9)); // La6
-    let t0 = synthetiser_bip_spatial(f_t0a, f_t0b, 0);
-    pousser_son(&mut echantillons, &mut infos, t0, Role::Texture, false, 7, f_t0a);
-
-    let f_t1 = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
-    let t1 = synthetiser_bip_spatial(f_t1, f_t1, 1);
-    pousser_son(&mut echantillons, &mut infos, t1, Role::Texture, false, 8, f_t1);
-
-    let f_t2a = limiter_aigu(degre_hz(base_hz, 10)); // Do7
-    let f_t2b = limiter_aigu(degre_hz(base_hz, 8));  // Sol6
-    let t2 = synthetiser_bip_spatial(f_t2a, f_t2b, 2);
-    pousser_son(&mut echantillons, &mut infos, t2, Role::Texture, false, 10, f_t2a);
-
-    Banque {
-        univers: Univers::Flotte,
-        soir: false,
-        base_hz,
-        variante: Variante::Vagues,
-        degre_voix1_min: deg_min,
-        base: None,
-        grandeur: Grandeur::Nue,
-        echantillons,
-        infos,
+        (synthetiser_voix_flotte(hz, 1.42), Role::Voix(Voix::Premiere), false, d, hz)
+    } else {
+        // Textures : trois bips et balises FM lointains avec échos spatiaux doux (Mi6 → La6, Sol6, Do7 → Sol6).
+        let k = i - INDICE_TEXTURE_DEBUT;
+        let (da, db) = [(7, 9), (8, 8), (10, 8)][k];
+        let fa = limiter_aigu(degre_hz(base_hz, da));
+        let fb = limiter_aigu(degre_hz(base_hz, db));
+        (synthetiser_bip_spatial(fa, fb, k as u8), Role::Texture, false, da, fa)
     }
 }
 
-/// Jardin : jardin zen très aéré en 225 Hz — eau, bols chantants et flûte de bambou.
-fn construire_banque_jardin(base_hz: f32) -> Banque {
-    let deg_min = -2; // 168,75 Hz à 450 Hz
-    let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
-    let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-    let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
-
-    // Bourdons d'eau courante et résonance grave : I (112,5 Hz) et vi (94,6 Hz).
-    let fond_i = degre_hz(base_hz, -5);
-    let fond_vi = degre_hz(base_hz, -6);
-    let b0 = synthetiser_bourdon_jardin(fond_i, fond_i * 1.5, 7.4, 2.2, 3.2, 131);
-    let b1 = synthetiser_bourdon_jardin(fond_vi, fond_vi * 1.5, 7.8, 2.3, 3.3, 232);
-    pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
-    pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
-
-    // 1re voix : bols chantants résonants à attaque lente.
-    for d in deg_min..=deg_max {
+/// Jardin, son `i` : jardin zen très aéré en 225 Hz — eau, bols chantants et flûte de bambou.
+fn son_jardin(base_hz: f32, deg_min: i32, i: usize) -> SonBanque {
+    if i < INDICE_VOIX1_DEBUT {
+        // Bourdons d'eau courante et résonance grave : I (112,5 Hz) et vi (94,6 Hz).
+        let (d, secs, att, ext, graine) =
+            if i == INDICE_BOURDON_I { (-5, 7.4, 2.2, 3.2, 131) } else { (-6, 7.8, 2.3, 3.3, 232) };
+        let fond = degre_hz(base_hz, d);
+        (synthetiser_bourdon_jardin(fond, fond * 1.5, secs, att, ext, graine), Role::Bourdon, false, d, fond)
+    } else if i < INDICE_TEXTURE_DEBUT {
+        // 1re voix : bols chantants résonants à attaque lente.
+        let d = degre_voix(deg_min, i);
         let hz = degre_hz(base_hz, d);
-        let ech = synthetiser_bol_zen(hz, 1.40);
-        pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
-    }
-
-    // Textures : gouttes d'eau et deux souffles de flûte de bambou.
-    let f_g0 = limiter_aigu(degre_hz(base_hz, 10)); // 900 Hz
-    let f_g1 = limiter_aigu(degre_hz(base_hz, 12)); // 1 134 Hz
-    let g = synthetiser_gouttes_eau(f_g0, f_g1);
-    pousser_son(&mut echantillons, &mut infos, g, Role::Texture, false, 10, f_g0);
-
-    let f_b0 = degre_hz(base_hz, 8); // 674,2 Hz (quinte)
-    let bam0 = synthetiser_bambou(f_b0, 0.72, 731);
-    pousser_son(&mut echantillons, &mut infos, bam0, Role::Texture, false, 8, f_b0);
-
-    let f_b1 = degre_hz(base_hz, 5); // 450 Hz (tonique)
-    let bam1 = synthetiser_bambou(f_b1, 0.68, 732);
-    pousser_son(&mut echantillons, &mut infos, bam1, Role::Texture, false, 5, f_b1);
-
-    Banque {
-        univers: Univers::Jardin,
-        soir: false,
-        base_hz,
-        variante: Variante::Vagues,
-        degre_voix1_min: deg_min,
-        base: None,
-        grandeur: Grandeur::Nue,
-        echantillons,
-        infos,
+        (synthetiser_bol_zen(hz, 1.40), Role::Voix(Voix::Premiere), false, d, hz)
+    } else {
+        // Textures : gouttes d'eau et deux souffles de flûte de bambou.
+        match i - INDICE_TEXTURE_DEBUT {
+            0 => {
+                let f_g0 = limiter_aigu(degre_hz(base_hz, 10)); // 900 Hz
+                let f_g1 = limiter_aigu(degre_hz(base_hz, 12)); // 1 134 Hz
+                (synthetiser_gouttes_eau(f_g0, f_g1), Role::Texture, false, 10, f_g0)
+            }
+            1 => {
+                let f_b0 = degre_hz(base_hz, 8); // 674,2 Hz (quinte)
+                (synthetiser_bambou(f_b0, 0.72, 731), Role::Texture, false, 8, f_b0)
+            }
+            _ => {
+                let f_b1 = degre_hz(base_hz, 5); // 450 Hz (tonique)
+                (synthetiser_bambou(f_b1, 0.68, 732), Role::Texture, false, 5, f_b1)
+            }
+        }
     }
 }
 
@@ -4076,6 +4145,426 @@ mod tests {
                     }
                 }
                 assert!(emises > 50, "{base:?} {univers:?} : {emises} notes");
+            }
+        }
+    }
+
+    /// La musique de base telle qu'elle se synthétisait d'un bloc avant `FabriqueBase` (8/12/2026), recopiée
+    /// telle quelle : la référence du test `fabrique_son_par_son_identique`.
+    fn de_base_d_un_bloc(base: Base, univers: Univers, grandeur: Grandeur) -> Banque {
+        let h = habillage(base, grandeur);
+        let base_hz = univers.base_hz();
+        let deg_min = base.degre_voix_min(base_hz);
+        let d_i = degre_bourdon_base(base_hz);
+        let (fond_i, fond_vi) = (degre_hz(base_hz, d_i), degre_hz(base_hz, d_i - 1));
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let (tierce_i, tierce_vi) = (degre_hz(base_hz, d_i + 2), degre_hz(base_hz, d_i));
+        let nappe = |fond: f32, tierce: f32, secs: f32, att: f32, ext: f32| {
+            let sec = synthetiser_nappe_base(base, fond, fond * 1.5, tierce, secs, att, ext);
+            match &h {
+                None => sec,
+                Some(h) => {
+                    let haut = synthetiser_nappe_base(base, 2.0 * fond, 3.0 * fond, 2.0 * tierce, secs, att, ext);
+                    habiller_nappe(sec, haut, h)
+                }
+            }
+        };
+        let b0 = nappe(fond_i, tierce_i, 7.2, 2.0, 3.0);
+        let b1 = nappe(fond_vi, tierce_vi, 7.8, 2.1, 3.1);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, d_i, fond_i);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, d_i - 1, fond_vi);
+        for d in deg_min..deg_min + NB_NOTES_VOIX1 as i32 {
+            let hz = degre_hz(base_hz, d);
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 1.45),
+                Base::Harpe => synthetiser_harpe(&[(hz, 0.0)], 1.45),
+                Base::Electrique => synthetiser_piano_electrique(hz, 1.45, 1.0),
+            };
+            let ech = match &h {
+                None => ech,
+                Some(h) => habiller_note(ech, hz, h, h.queue_note),
+            };
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+        let haut = deg_min + NB_NOTES_VOIX1 as i32;
+        for k in 0..NB_TEXTURES as i32 {
+            let d = haut + 1 + 2 * k;
+            let hz = limiter_aigu(degre_hz(base_hz, d));
+            let ech = match base {
+                Base::Piano => synthetiser_piano_feutre(hz, 0.9),
+                Base::Harpe => {
+                    let notes = [0, 1, 2].map(|j| (limiter_aigu(degre_hz(base_hz, d - 2 + j)), 0.085 * j as f32));
+                    synthetiser_harpe(&notes, 0.9)
+                }
+                Base::Electrique => synthetiser_piano_electrique(hz, 0.9, 2.2),
+            };
+            let f0 = if base == Base::Harpe { limiter_aigu(degre_hz(base_hz, d - 2)) } else { hz };
+            let ech = match &h {
+                None => ech,
+                Some(h) => habiller_note(ech, f0, h, h.queue_texture),
+            };
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d, f0);
+        }
+        Banque {
+            univers,
+            soir: false,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: Some(base),
+            grandeur,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Les ambiances d'univers telles qu'elles se synthétisaient d'un bloc avant `FabriqueUnivers` (8/12/2026),
+    /// recopiées telles quelles : la référence du test `fabrique_univers_son_par_son_identique`.
+    fn pour_d_un_bloc(univers: Univers, soir: bool) -> Banque {
+        let soir_eff = soir && univers.a_version_soir();
+        match (univers, soir_eff) {
+            (Univers::Pre, false) => construire_d_un_bloc(BASE_PRE, Variante::Vagues),
+            (Univers::Pre, true) => construire_banque_pre_soir(BASE_PRE),
+            (Univers::Atelier, _) => construire_banque_atelier(BASE_ATELIER),
+            (Univers::Flotte, _) => construire_banque_flotte(BASE_FLOTTE),
+            (Univers::Jardin, _) => construire_banque_jardin(BASE_JARDIN),
+        }
+    }
+
+    /// Le Pré de jour d'un bloc, recopié tel quel (voir `pour_d_un_bloc`).
+    fn construire_d_un_bloc(base_hz: f32, variante: Variante) -> Banque {
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Accords du bourdon : I (degré -5) et vi (degré -6).
+        let fond_i = degre_hz(base_hz, -5);
+        let fond_vi = degre_hz(base_hz, -6);
+        let quinte_i = fond_i * 1.5;
+        let quinte_vi = fond_vi * 1.5;
+
+        match variante {
+            Variante::Boucle => {
+                let (b0, f0) = synthetiser_bourdon_boucle(fond_i, quinte_i, 4.0, 101);
+                let (b1, f1) = synthetiser_bourdon_boucle(fond_vi, quinte_vi, 4.0, 202);
+                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, true, -5, f0);
+                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, true, -6, f1);
+            }
+            Variante::Vagues => {
+                let b0 = synthetiser_bourdon_vague(fond_i, quinte_i, 7.2, 2.0, 3.0, 101);
+                let b1 = synthetiser_bourdon_vague(fond_vi, quinte_vi, 7.8, 2.1, 3.1, 202);
+                pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+                pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+            }
+        }
+
+        // 1re voix du Pré : ocarina doux, 8 notes pentatoniques (degrés 2 à 9).
+        for d in DEGRE_VOIX1_MIN..=DEGRE_VOIX1_MAX {
+            let hz = degre_hz(base_hz, d);
+            let ech = synthetiser_ocarina(hz, 1.40, 300 + (d - DEGRE_VOIX1_MIN) as u32);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Texture : trois oiseaux lointains, accordés sur des degrés aigus.
+        let motifs_oiseaux = [(16, 18), (17, 19), (19, 17)];
+        for (k, &(d0, d1)) in motifs_oiseaux.iter().enumerate() {
+            let f0 = limiter_aigu(degre_hz(base_hz, d0));
+            let f1 = limiter_aigu(degre_hz(base_hz, d1));
+            let ech = synthetiser_oiseau(f0, f1, 700 + k as u32);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Texture, false, d0, f0);
+        }
+
+        Banque {
+            univers: Univers::Pre,
+            soir: false,
+            base_hz,
+            variante,
+            degre_voix1_min: DEGRE_VOIX1_MIN,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Le Pré — version du soir (« la nuit dans le pré ») : plus grave, grillons et chouette.
+    fn construire_banque_pre_soir(base_hz: f32) -> Banque {
+        let deg_min = -2;
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Bourdons nocturnes plus feutrés : I (110 Hz) et vi (92,5 Hz).
+        let fond_i = degre_hz(base_hz, -5);
+        let fond_vi = degre_hz(base_hz, -6);
+        let b0 = synthetiser_bourdon_nuit_pre(fond_i, fond_i * 1.5, 7.2, 2.2, 3.2, 111);
+        let b1 = synthetiser_bourdon_nuit_pre(fond_vi, fond_vi * 1.5, 7.6, 2.3, 3.3, 212);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+
+        // 1re voix nocturne : flûte basse douce (Mi3 à La4, plus grave que le jour).
+        for d in deg_min..=deg_max {
+            let hz = degre_hz(base_hz, d);
+            let ech = synthetiser_flute_nuit(hz, 1.40, 320 + (d - deg_min) as u32);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Textures nocturnes : deux grillons doux et une chouette lointaine.
+        let f_grillon_a = limiter_aigu(degre_hz(base_hz, 20)); // La7 = 3 520 Hz
+        let f_grillon_b = limiter_aigu(degre_hz(base_hz, 21)); // Si7 = 3 951 Hz
+        let g0 = synthetiser_grillons(f_grillon_a, 29.0, 3, 0.52, 0.028, 710);
+        let g1 = synthetiser_grillons(f_grillon_b, 25.0, 2, 0.48, 0.024, 711);
+        pousser_son(&mut echantillons, &mut infos, g0, Role::Texture, false, 20, f_grillon_a);
+        pousser_son(&mut echantillons, &mut infos, g1, Role::Texture, false, 21, f_grillon_b);
+
+        let f_ch0 = degre_hz(base_hz, 5); // La4 = 440 Hz
+        let f_ch1 = degre_hz(base_hz, 4); // Fa♯4 = 370 Hz
+        let ch = synthetiser_chouette(f_ch0, f_ch1, 712);
+        pousser_son(&mut echantillons, &mut infos, ch, Role::Texture, false, 5, f_ch0);
+
+        Banque {
+            univers: Univers::Pre,
+            soir: true,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// L'Atelier : orgue de bois et de verre, cristallin, sous les poses marimba.
+    fn construire_banque_atelier(base_hz: f32) -> Banque {
+        let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), sous Do5 (523,25 Hz)
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Bourdons d'orgue de verre : I (Do3 + Sol3) et vi (La2 + Mi3).
+        let fond_i = degre_hz(base_hz, -10);
+        let fond_vi = degre_hz(base_hz, -11);
+        let b0 = synthetiser_bourdon_atelier(fond_i, fond_i * 1.5, 7.0, 2.0, 3.0);
+        let b1 = synthetiser_bourdon_atelier(fond_vi, fond_vi * 1.5, 7.4, 2.1, 3.1);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -10, fond_i);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -11, fond_vi);
+
+        // 1re voix : orgue doux boisé et cristallin, sans vibrato.
+        for d in deg_min..=deg_max {
+            let hz = degre_hz(base_hz, d);
+            let ech = synthetiser_voix_atelier(hz, 1.35, 400 + (d - deg_min) as u32);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Textures : deux halos cristallins de verre et un trait de crayon discret.
+        let f_c0a = limiter_aigu(degre_hz(base_hz, 5)); // Do6
+        let f_c0b = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
+        let c0 = synthetiser_cristal_atelier(f_c0a, f_c0b, 0.72);
+        pousser_son(&mut echantillons, &mut infos, c0, Role::Texture, false, 5, f_c0a);
+
+        let f_c1a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
+        let f_c1b = limiter_aigu(degre_hz(base_hz, 9)); // La6
+        let c1 = synthetiser_cristal_atelier(f_c1a, f_c1b, 0.76);
+        pousser_son(&mut echantillons, &mut infos, c1, Role::Texture, false, 7, f_c1a);
+
+        let f_cr = limiter_aigu(degre_hz(base_hz, 3)); // Sol5
+        let cr = synthetiser_crayon_atelier(f_cr, 722);
+        pousser_son(&mut echantillons, &mut infos, cr, Role::Texture, false, 3, f_cr);
+
+        Banque {
+            univers: Univers::Atelier,
+            soir: false,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Flotte : science-fiction douce, nappes FM lentes, synthé planant, échos et bips lointains.
+    fn construire_banque_flotte(base_hz: f32) -> Banque {
+        let deg_min = -8; // Mi3 (165 Hz) à La4 (440 Hz), couleur mineure de La
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Nappes FM lentes : La mineur cosmique (La2 + Mi3 + Do4) et Sol suspendu (Sol2 + Ré3 + La3).
+        let fond_am = degre_hz(base_hz, -11); // La2 = 110 Hz
+        let coul_am = degre_hz(base_hz, -5);  // Do4 = 261,6 Hz
+        let fond_g = degre_hz(base_hz, -12);  // Sol2 = 98 Hz
+        let coul_g = degre_hz(base_hz, -6);   // La3 = 220 Hz
+
+        let b0 = synthetiser_nappe_fm(fond_am, fond_am * 1.5, coul_am, 7.6, 2.3, 3.3);
+        let b1 = synthetiser_nappe_fm(fond_g, fond_g * 1.5, coul_g, 8.0, 2.4, 3.4);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -11, fond_am);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -12, fond_g);
+
+        // 1re voix : synthé FM spatial avec échos intégrés.
+        for d in deg_min..=deg_max {
+            let hz = degre_hz(base_hz, d);
+            let ech = synthetiser_voix_flotte(hz, 1.42);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Textures : trois bips et balises FM lointains avec échos spatiaux doux.
+        let f_t0a = limiter_aigu(degre_hz(base_hz, 7)); // Mi6
+        let f_t0b = limiter_aigu(degre_hz(base_hz, 9)); // La6
+        let t0 = synthetiser_bip_spatial(f_t0a, f_t0b, 0);
+        pousser_son(&mut echantillons, &mut infos, t0, Role::Texture, false, 7, f_t0a);
+
+        let f_t1 = limiter_aigu(degre_hz(base_hz, 8)); // Sol6
+        let t1 = synthetiser_bip_spatial(f_t1, f_t1, 1);
+        pousser_son(&mut echantillons, &mut infos, t1, Role::Texture, false, 8, f_t1);
+
+        let f_t2a = limiter_aigu(degre_hz(base_hz, 10)); // Do7
+        let f_t2b = limiter_aigu(degre_hz(base_hz, 8));  // Sol6
+        let t2 = synthetiser_bip_spatial(f_t2a, f_t2b, 2);
+        pousser_son(&mut echantillons, &mut infos, t2, Role::Texture, false, 10, f_t2a);
+
+        Banque {
+            univers: Univers::Flotte,
+            soir: false,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Jardin : jardin zen très aéré en 225 Hz — eau, bols chantants et flûte de bambou.
+    fn construire_banque_jardin(base_hz: f32) -> Banque {
+        let deg_min = -2; // 168,75 Hz à 450 Hz
+        let deg_max = deg_min + NB_NOTES_VOIX1 as i32 - 1;
+        let mut echantillons = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+        let mut infos = Vec::with_capacity(INDICE_TEXTURE_DEBUT + NB_TEXTURES);
+
+        // Bourdons d'eau courante et résonance grave : I (112,5 Hz) et vi (94,6 Hz).
+        let fond_i = degre_hz(base_hz, -5);
+        let fond_vi = degre_hz(base_hz, -6);
+        let b0 = synthetiser_bourdon_jardin(fond_i, fond_i * 1.5, 7.4, 2.2, 3.2, 131);
+        let b1 = synthetiser_bourdon_jardin(fond_vi, fond_vi * 1.5, 7.8, 2.3, 3.3, 232);
+        pousser_son(&mut echantillons, &mut infos, b0, Role::Bourdon, false, -5, fond_i);
+        pousser_son(&mut echantillons, &mut infos, b1, Role::Bourdon, false, -6, fond_vi);
+
+        // 1re voix : bols chantants résonants à attaque lente.
+        for d in deg_min..=deg_max {
+            let hz = degre_hz(base_hz, d);
+            let ech = synthetiser_bol_zen(hz, 1.40);
+            pousser_son(&mut echantillons, &mut infos, ech, Role::Voix(Voix::Premiere), false, d, hz);
+        }
+
+        // Textures : gouttes d'eau et deux souffles de flûte de bambou.
+        let f_g0 = limiter_aigu(degre_hz(base_hz, 10)); // 900 Hz
+        let f_g1 = limiter_aigu(degre_hz(base_hz, 12)); // 1 134 Hz
+        let g = synthetiser_gouttes_eau(f_g0, f_g1);
+        pousser_son(&mut echantillons, &mut infos, g, Role::Texture, false, 10, f_g0);
+
+        let f_b0 = degre_hz(base_hz, 8); // 674,2 Hz (quinte)
+        let bam0 = synthetiser_bambou(f_b0, 0.72, 731);
+        pousser_son(&mut echantillons, &mut infos, bam0, Role::Texture, false, 8, f_b0);
+
+        let f_b1 = degre_hz(base_hz, 5); // 450 Hz (tonique)
+        let bam1 = synthetiser_bambou(f_b1, 0.68, 732);
+        pousser_son(&mut echantillons, &mut infos, bam1, Role::Texture, false, 5, f_b1);
+
+        Banque {
+            univers: Univers::Jardin,
+            soir: false,
+            base_hz,
+            variante: Variante::Vagues,
+            degre_voix1_min: deg_min,
+            base: None,
+            grandeur: Grandeur::Nue,
+            echantillons,
+            infos,
+        }
+    }
+
+    /// Compare deux banques au bit près : métadonnées, échantillons et infos de chaque son.
+    fn assert_banques_identiques(b: &Banque, r: &Banque, quoi: &str) {
+        assert_eq!((b.univers, b.soir, b.base, b.grandeur, b.variante), (r.univers, r.soir, r.base, r.grandeur, r.variante), "{quoi}");
+        assert_eq!((b.base_hz.to_bits(), b.degre_voix1_min), (r.base_hz.to_bits(), r.degre_voix1_min), "{quoi}");
+        assert_eq!((b.echantillons.len(), b.infos.len()), (r.echantillons.len(), r.infos.len()), "{quoi}");
+        for (k, (e, f)) in b.echantillons.iter().zip(&r.echantillons).enumerate() {
+            assert_eq!(e.len(), f.len(), "{quoi}, son {k}");
+            assert!(e.iter().zip(f).all(|(x, y)| x.to_bits() == y.to_bits()), "{quoi}, son {k} différent");
+            let (i, j) = (&b.infos[k], &r.infos[k]);
+            assert_eq!((i.role, i.boucle, i.degre), (j.role, j.boucle, j.degre), "{quoi}, son {k}");
+            assert_eq!((i.freq_hz.to_bits(), i.duree.to_bits()), (j.freq_hz.to_bits(), j.duree.to_bits()), "{quoi}, son {k}");
+        }
+    }
+
+    #[test]
+    fn fabrique_univers_son_par_son_identique() {
+        // L'ambiance de chaque univers, de jour et « de soir » (les univers sans version du soir gardent celle du
+        // jour), fabriquée un son à la fois comme dans le jeu, est celle d'avant, au bit près.
+        for univers in Univers::TOUS {
+            for soir in [false, true] {
+                let quoi = format!("{univers:?} soir={soir}");
+                let reference = pour_d_un_bloc(univers, soir);
+                let mut f = FabriqueUnivers::nouvelle(univers, soir);
+                let mut n = 0;
+                while f.suivant() {
+                    n += 1;
+                    assert_eq!(f.faits(), n, "{quoi}");
+                }
+                assert!(!f.suivant(), "{quoi} : un son de trop");
+                assert_eq!(n, FabriqueUnivers::NB_SONS, "{quoi}");
+                assert_banques_identiques(&f.banque(), &reference, &quoi);
+                assert_eq!(reference.soir, soir && univers.a_version_soir(), "{quoi}");
+                // Et Banque::pour passe par la fabrique.
+                assert_banques_identiques(&Banque::pour(univers, soir), &reference, &quoi);
+            }
+        }
+        // Les banques de type Pré, dans les deux variantes de bourdon (la boucle n'est pas jouée, mais testée).
+        for variante in [Variante::Vagues, Variante::Boucle] {
+            let quoi = format!("Pré {variante:?}");
+            let reference = construire_d_un_bloc(BASE_PRE, variante);
+            assert_banques_identiques(&FabriqueUnivers::pre(BASE_PRE, variante).banque(), &reference, &quoi);
+            assert_banques_identiques(&Banque::pre(variante), &reference, &quoi);
+        }
+    }
+
+    #[test]
+    fn fabrique_son_par_son_identique() {
+        // La banque fabriquée un son à la fois (comme dans le jeu) est celle d'avant, échantillon par échantillon
+        // et au bit près, pour chaque candidate, chaque habillage et chaque univers.
+        for base in Base::TOUTES {
+            for grandeur in Grandeur::TOUTES {
+                for univers in Univers::TOUS {
+                    let reference = de_base_d_un_bloc(base, univers, grandeur);
+                    let mut f = FabriqueBase::nouvelle(base, univers, grandeur);
+                    let mut n = 0;
+                    while f.suivant() {
+                        n += 1;
+                        assert_eq!(f.faits(), n);
+                    }
+                    assert!(!f.suivant(), "un son de trop");
+                    assert_eq!(n, FabriqueBase::NB_SONS);
+                    let b = f.banque();
+                    let quoi = format!("{base:?} {grandeur:?} {univers:?}");
+                    assert_eq!((b.univers, b.soir, b.base, b.grandeur), (univers, false, Some(base), grandeur), "{quoi}");
+                    assert_eq!((b.base_hz.to_bits(), b.degre_voix1_min), (reference.base_hz.to_bits(), reference.degre_voix1_min), "{quoi}");
+                    assert_eq!(b.variante, reference.variante, "{quoi}");
+                    assert_eq!(b.echantillons.len(), reference.echantillons.len(), "{quoi}");
+                    for (k, (e, r)) in b.echantillons.iter().zip(&reference.echantillons).enumerate() {
+                        assert_eq!(e.len(), r.len(), "{quoi}, son {k}");
+                        assert!(e.iter().zip(r).all(|(x, y)| x.to_bits() == y.to_bits()), "{quoi}, son {k} différent");
+                        let (i, j) = (&b.infos[k], &reference.infos[k]);
+                        assert_eq!((i.role, i.boucle, i.degre), (j.role, j.boucle, j.degre), "{quoi}, son {k}");
+                        assert_eq!((i.freq_hz.to_bits(), i.duree.to_bits()), (j.freq_hz.to_bits(), j.duree.to_bits()), "{quoi}, son {k}");
+                    }
+                    // Et Banque::de_base_avec passe par la fabrique.
+                    let d = Banque::de_base_avec(base, univers, grandeur);
+                    assert!(d.echantillons.iter().flatten().zip(b.echantillons.iter().flatten()).all(|(x, y)| x.to_bits() == y.to_bits()));
+                }
             }
         }
     }

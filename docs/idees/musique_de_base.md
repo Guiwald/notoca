@@ -62,6 +62,19 @@ code, comme les ambiances des univers : rien n'est sous licence, elle se publie 
     cas par défaut. Le premier toucher coupe donc toute la musique, celle de base comprise. « Essayer » à la
     cérémonie ne fait plus rien pour une musique, puisque « Ambiance » est déjà allumé.
 
+## Le chargement, un son par image (8/12)
+
+- **La musique de base** : le jeu fabrique la banque un son par image (`FabriqueBase`), au lieu de la
+  synthétiser d'un bloc. Pour la harpe épique, la pire image passe de 70 à 11 ms en natif et de 148 à 18 ms en
+  wasm (sous node, sur un Mac).
+- **Les musiques gagnées** : leurs banques se fabriquent de même (`FabriqueUnivers`), mais leur pire image, un
+  bourdon, dépasse encore une image à 60 i/s (16,7 ms) en wasm pour deux univers. Sous node, sur un Mac : la
+  Flotte passe de 119 à 47 ms (de 41 à 13 ms en natif), l'Atelier de 89 à 30 ms ; le Pré, son soir et le
+  Jardin restent sous 16 ms. Couper les bourdons en plusieurs images n'est pas fait.
+- **Le prix** : la musique démarre environ 13 images plus tard.
+- **La garantie** : deux tests comparent, au bit près, les banques fabriquées son par son à la synthèse d'un
+  bloc d'avant, recopiée dans les tests (`fabrique_son_par_son_identique`, `fabrique_univers_son_par_son_identique`).
+
 ## Écouter
 
 - `cargo run --release --example audition_bases -- <dossier>` rend en WAV une partie simulée de 37 s et chaque
