@@ -285,5 +285,9 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     aussi supprimer le figé des musiques gagnées : oui ou non ? » (les banques d'univers), le propriétaire
     a répondu : « Oui, aussi ». Confié à « Notoca — musique de base épique », sur la même branche. Rien
     n'est publié.
-  - **Reste sans réponse** : l'essai des musiques sous licence, à part, ou après l'APK d'essai.
+  - **L'essai des musiques sous licence, le 08/12/2026 vers 3 h.** À la question « On garde l'essai des
+    musiques sous licence à part, ou tu essaies d'abord l'appli d'essai ? », le propriétaire a répondu :
+    « Garder à part ». Seule la musique de base (la harpe épique) a vocation à entrer dans `main` ; l'essai
+    sous licence reste hors de `main`. La session de la musique prépare une branche propre, partie de
+    `main`, en local, sans fusion ni push.
 
