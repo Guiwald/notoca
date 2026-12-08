@@ -292,4 +292,21 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     « Garder à part ». Seule la musique de base (la harpe épique) a vocation à entrer dans `main` ; l'essai
     sous licence reste hors de `main`. La session de la musique prépare une branche propre, partie de
     `main`, en local, sans fusion ni push.
+  - **Trois questions, dans la nuit du 08 au 09/12/2026, vers 0 h 30.** Le manager des sessions a demandé :
+    l'aperçu d'une musique gagnée entre-t-il aussi ? coupe-t-on les bourdons de la Flotte et de
+    l'Atelier ? installe-t-on clippy ? Réponse du propriétaire, mot pour mot : « 3: oui, je ne suis pas
+    sûr pour les bourdons, ok. »
+    - L'aperçu entre : toucher la croche de la cérémonie, ou l'allumer dans la Vitrine (`d63806d`).
+    - Les bourdons de la Flotte et de l'Atelier restent tels quels, puisqu'il n'est pas sûr. À revoir
+      après l'essai sur téléphone. D'après la session qui coordonne Notoca, ces deux univers dépassent
+      encore une image à 60 i/s sur le web (47 et 30 ms).
+    - clippy est installé.
+  - **Fusionné dans `main` la même nuit, en local seulement** (de `0002d48` à `b13679e`, par avance
+    rapide) : la musique de base (la harpe épique), qui joue dès le départ là où la musique de l'univers
+    n'est pas gagnée ; les banques qui se fabriquent un son par image, pour la musique de base et pour
+    les musiques gagnées (`9d18351`) ; l'aperçu ; un commit qui corrige les cinq avertissements de
+    clippy apparus avec la musique (`b13679e`). D'après la session qui coordonne Notoca, les tests et le
+    build web passent, et clippy est revenu à la liste d'avant. L'essai sous licence reste hors de
+    `main`. Rien n'est poussé : le push, la version, le CHANGELOG et la release attendent le go du
+    propriétaire.
 
