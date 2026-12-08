@@ -266,3 +266,13 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     4. **Les réglages pendant une partie.** La pause n'offre que Reprendre, Recommencer et Quitter
        (`src/play.rs`) ; les réglages ne s'ouvrent que depuis l'accueil.
 
+- **La musique de base, le 08/12/2026 à 1 h 10**, ses mots tels quels : « Ok, écoute des bonnes musiques,
+  deep dive dans ça. Avec chacun des instruments que tu proses. Et sois tous les effets, échos, etc qui
+  feront de ces sons des sons épiques et repropose les moi. Slender quand ils sont parfaits. Utilise des
+  sous sessions au besoin »
+  - Suite du point 1 des demandes du 06/12 (une musique simple par défaut).
+  - D'après la session qui coordonne Notoca : il ne choisit pas encore entre le piano feutré, la harpe et
+    le piano électrique. Il veut d'abord, pour chacun, des versions « épiques » (réverbération, échos et
+    autres effets), inspirées de musiques de jeu réputées.
+  - Confié à « Notoca — essais de musique », sur la branche `musique-essai`. Rien n'est publié.
+
