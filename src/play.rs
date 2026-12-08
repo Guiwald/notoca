@@ -448,13 +448,17 @@ impl Play {
             log: PlaceLog::default(),
             trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
             amb: {
-                let music = ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{}:1", univers::UNIVERSES[uk].id));
-                // Ni à Lucifer, ni au tutoriel, ni au Chrono, ni à l'Épreuve ou à la Porte.
-                (music && !lucifer && !tutorial && !chrono && !trial).then(|| {
+                // La musique de l'univers si elle est gagnée, sinon la musique de base (6/12). Ni à Lucifer, ni au
+                // tutoriel, ni au Chrono, ni à l'Épreuve ou à la Porte.
+                let musique = crate::collection::musique_en_partie(ctx, uk).filter(|_| !lucifer && !tutorial && !chrono && !trial);
+                musique.map(|base| {
                     // Le défi du jour : la même graine pour toute la famille (le numéro du jour).
                     let seed = if let PlayKind::Daily(d) = kind { d.wrapping_mul(2_654_435_761).max(1) } else { rand::gen_range(1u32, u32::MAX) };
                     AmbState {
-                        seq: regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
+                        seq: match base {
+                            Some(b) => regions::ambiance::Sequenceur::de_base(b, regions::ambiance::Univers::TOUS[uk.min(3)], seed),
+                            None => regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
+                        },
                         pouls: regions::ambiance::Pouls::new(seed),
                         gain: 0.0,
                         geste: false,
@@ -557,7 +561,7 @@ impl Play {
         a.geste |= any;
         let e = regions::ambiance::etage(a.geste, poses, n * k, elapsed);
         a.gain = regions::ambiance::suivre_gain(a.gain, e, dt);
-        let ready = ctx.audio.ambient.as_ref().map_or(false, |b| b.universe == uni);
+        let ready = ctx.audio.ambient.as_ref().map_or(false, |b| b.universe == uni && b.base == a.seq.base());
         // Le séquenceur part au premier geste, banque chargée : sa première vague tombe juste après.
         if !ready || over || e == 0 {
             return;
@@ -904,7 +908,7 @@ impl Play {
             if let Some(a) = &mut self.amb {
                 a.seq.on_victoire();
                 // Pas en mode vitesse : les étoiles sonnent tout de suite, l'accord frotterait.
-                if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni && !self.speed) {
+                if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni && b.base == a.seq.base() && !self.speed) {
                     let vol = 0.45 * regions::ambiance::GAIN_AMBIANCE * a.gain.max(0.55);
                     for idx in b.bouquet {
                         ctx.audio.ambient_note(idx, vol);

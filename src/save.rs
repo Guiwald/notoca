@@ -246,8 +246,11 @@ pub struct SaveData {
     /// Le mode ombre : combien de fois chaque façon de jouer secrète, encore fermée, s'est vue, par taille
     /// (`regions::secrets::ombre_slot`). Rien ne s'affiche : on le lit dans le code de secours.
     pub ombre: Vec<u32>,
-    /// La musique d'ambiance (une fois gagnée) : 0 éteinte (par défaut), 1 à 3 son volume.
+    /// La musique d'ambiance : 0 éteinte, 1 à 3 son volume (2 par défaut depuis la musique de base, 6/12).
     pub ambient_level: u8,
+    /// La sauvegarde connaît la musique de base (6/12/2026). Absent d'une sauvegarde plus ancienne (faux) : si
+    /// elle n'avait encore aucune musique, son « Ambiance » éteint par défaut s'allume, une fois.
+    pub amb_base: bool,
     /// La sauvegarde connaît la v1.3, où l'Atelier se gagne. Absent d'une sauvegarde plus ancienne (faux) : son
     /// joueur avait l'Atelier dès le début ; il le garde, sans cérémonie de « nouvel univers ».
     pub geo_earned: bool,
@@ -445,7 +448,8 @@ impl Default for SaveData {
             crema_year: 0,
             secrets: Vec::new(),
             ombre: Vec::new(),
-            ambient_level: 0,
+            ambient_level: 2,
+            amb_base: true,
             geo_earned: true,
             lives: false,
             bulbs: 0,
@@ -527,6 +531,16 @@ impl SaveData {
             d.icon = d.icon.min(DATE_ICONS - 1);
         }
         changed |= self.dates.len() != before;
+        // La musique de base (6/12) : « Ambiance » s'allume pour qui n'avait encore aucune musique (il n'a jamais vu
+        // l'interrupteur, éteint par défaut). Qui en avait une garde son réglage : son « éteint » est peut-être un
+        // choix.
+        if !self.amb_base {
+            if self.ambient_level == 0 && !self.owned.iter().any(|o| o.starts_with("mus:")) {
+                self.ambient_level = 2;
+            }
+            self.amb_base = true;
+            changed = true;
+        }
         // v1.3 : l'Atelier se gagne. Qui l'avait déjà (toute sauvegarde plus ancienne) le garde, déjà présenté.
         if !self.geo_earned {
             if self.owned.iter().any(|o| o == "uni:geo") && !self.seen.iter().any(|s| s == "uni:geo") {
@@ -976,6 +990,28 @@ mod tests {
     fn old_saves_keep_full_volume() {
         let s = SaveData::parse(r#"{"lang":"fr","sound":true}"#).unwrap();
         assert_eq!((s.fx_down, s.melody_down), (0, 0));
+    }
+
+    /// La musique de base (6/12) : une ancienne sauvegarde sans musique allume « Ambiance », une fois ; une qui en
+    /// avait une garde son réglage ; une neuve l'a allumée au 2e cran.
+    #[test]
+    fn ambiance_allumee_pour_la_musique_de_base() {
+        let mut s = SaveData::parse(r#"{"lang":"fr","owned":["uni:pre"],"ambient_level":0}"#).unwrap();
+        assert!(!s.amb_base);
+        assert!(s.upgrade());
+        assert_eq!(s.ambient_level, 2);
+        // Éteinte ensuite par le joueur : elle le reste.
+        s.ambient_level = 0;
+        assert!(!s.upgrade());
+        assert_eq!(s.ambient_level, 0);
+        let mut avec = SaveData::parse(r#"{"lang":"fr","owned":["mus:pre:1"],"ambient_level":0}"#).unwrap();
+        avec.upgrade();
+        assert_eq!(avec.ambient_level, 0);
+        let mut fresh = SaveData::default();
+        assert_eq!(fresh.ambient_level, 2);
+        fresh.ambient_level = 0;
+        fresh.upgrade();
+        assert_eq!(fresh.ambient_level, 0);
     }
 
     /// v1.3 : l'Atelier se gagne. Une sauvegarde plus ancienne l'a déjà : elle le garde, déjà présenté (pas de

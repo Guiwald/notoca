@@ -209,6 +209,8 @@ impl Audio {
 pub struct AmbientBank {
     pub universe: usize,
     pub soir: bool,
+    /// La musique de base (accordée sur l'univers), ou rien pour la musique propre de l'univers.
+    pub base: Option<regions::ambiance::Base>,
     /// Les sons de la banque, à leur indice (un son qui n'a pas pu se charger laisse sa place vide).
     pub notes: Vec<Option<Sound>>,
     pub pulse: Option<Sound>,
@@ -219,11 +221,15 @@ pub struct AmbientBank {
     live: Cell<bool>,
 }
 
-/// Synthétise et charge la banque d'ambiance d'un univers, et son pouls (en tâche de fond).
-pub async fn ambient_bank(universe: usize, soir: bool) -> AmbientBank {
+/// Synthétise et charge la banque d'ambiance d'un univers (ou la musique de base `base`, accordée sur lui), et
+/// son pouls (en tâche de fond).
+pub async fn ambient_bank(universe: usize, soir: bool, base: Option<regions::ambiance::Base>) -> AmbientBank {
     use regions::ambiance::{bouquet, figure_pouls, Banque, Univers};
     let u = Univers::TOUS[universe.min(3)];
-    let b = Banque::pour(u, soir);
+    let b = match base {
+        Some(base) => Banque::de_base(base, u),
+        None => Banque::pour(u, soir),
+    };
     let mut notes = Vec::new();
     for e in &b.echantillons {
         notes.push(load_sound_from_bytes(&wav(e)).await.ok());
@@ -232,7 +238,7 @@ pub async fn ambient_bank(universe: usize, soir: bool) -> AmbientBank {
     }
     let pulse = load_sound_from_bytes(&wav(&figure_pouls(b.base_hz))).await.ok();
     let vols = (0..=notes.len()).map(|_| Cell::new(0.0)).collect();
-    AmbientBank { universe, soir, notes, pulse, bouquet: bouquet(&b), vols, live: Cell::new(false) }
+    AmbientBank { universe, soir, base, notes, pulse, bouquet: bouquet(&b), vols, live: Cell::new(false) }
 }
 
 /// Les 15 notes des poses dans le timbre `t` : la gamme pentatonique majeure sur trois octaves (toutes les

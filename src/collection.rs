@@ -528,6 +528,26 @@ pub fn ceremony_rects() -> (Rect, Rect) {
     (a, b)
 }
 
+/// La musique d'une grille de l'univers `k` (retour du 6/12) : rien si « Ambiance » est éteint ;
+/// sinon celle de l'univers si elle est gagnée (`Some(None)`), ou la musique de base (`Some(Some(..))`).
+pub fn musique_en_partie(ctx: &Ctx, k: usize) -> Option<Option<regions::ambiance::Base>> {
+    if ctx.save.ambient_level == 0 {
+        return None;
+    }
+    let gagnee = ctx.save.owns(&format!("mus:{}:1", UNIVERSES[k.min(UNIVERSES.len() - 1)].id));
+    Some((!gagnee).then(base_choisie))
+}
+
+/// La musique de base : `regions::ambiance::BASE_CHOISIE`. Sur l'ordinateur, `NOTOCA_BASE=piano|harpe|electrique`
+/// en essaie une autre.
+pub fn base_choisie() -> regions::ambiance::Base {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(b) = std::env::var("NOTOCA_BASE").ok().and_then(|s| regions::ambiance::Base::depuis_slug(&s)) {
+        return b;
+    }
+    regions::ambiance::BASE_CHOISIE
+}
+
 fn ceremony_card() -> Rect {
     Rect::new(110.0, 380.0, V_W - 220.0, 520.0)
 }

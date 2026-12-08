@@ -32,6 +32,9 @@ use save::SaveData;
 use sfx::{Audio, Sfx};
 use ui::Input;
 
+/// La banque d'ambiance voulue : l'univers, le soir, la musique de base (rien : celle de l'univers).
+type AmbKey = (usize, bool, Option<regions::ambiance::Base>);
+
 pub struct Ctx {
     pub fonts: Fonts,
     pub audio: Audio,
@@ -248,7 +251,7 @@ async fn main() {
     // Le son de pose équipé : la gamme se synthétise en tâche de fond, pour (onde, univers).
     let mut scale_job: Option<((u8, usize), macroquad::experimental::coroutines::Coroutine<Vec<macroquad::audio::Sound>>)> = None;
     // La musique d'ambiance de l'univers en cours, chargée en tâche de fond quand elle est allumée et gagnée.
-    let mut ambient_job: Option<((usize, bool), macroquad::experimental::coroutines::Coroutine<sfx::AmbientBank>)> = None;
+    let mut ambient_job: Option<(AmbKey, macroquad::experimental::coroutines::Coroutine<sfx::AmbientBank>)> = None;
     rand::srand((get_time() * 1000.0) as u64);
     // v0.1 : seul le Pré est ouvert.
     let universe = 0;
@@ -302,10 +305,14 @@ async fn main() {
         }
         if audio_ready {
             ctx.audio.amb = ctx.save.ambient_level.min(3) as f32 / 3.0;
-            let uid = univers::UNIVERSES[ctx.universe].id;
             // La musique d'ambiance de l'univers : une seule banque en mémoire, une seule tâche de chargement à la
             // fois. On attend la fin de celle qui tourne, et on garde son résultat s'il est encore voulu.
-            let want_amb = (ctx.save.sound && ctx.save.ambient_level > 0 && ctx.save.owns(&format!("mus:{uid}:1"))).then_some((ctx.universe, false));
+            // Celle de l'univers si elle est gagnée, ou la musique de base (accordée sur l'univers).
+            let want_amb: Option<AmbKey> = collection::musique_en_partie(&ctx, ctx.universe)
+                // Pas au tutoriel, où elle ne joue jamais : la banque (de 5 à 10 Mo) attend la fin du premier lancement.
+                .filter(|_| !matches!(screen, Screen::Tuto(_)))
+                .map(|b| (ctx.universe, false, b))
+                .filter(|_| ctx.save.sound);
             if ambient_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
                 if let Some((k, job)) = ambient_job.take() {
                     if let Some(b) = job.retrieve().filter(|_| want_amb == Some(k)) {
@@ -313,7 +320,7 @@ async fn main() {
                     }
                 }
             }
-            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir));
+            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir, b.base));
             if want_amb != have_amb {
                 // L'ancienne banque se tait et se libère avant que la suivante se charge (pas deux en mémoire).
                 if have_amb.is_some() {
@@ -321,7 +328,7 @@ async fn main() {
                     ctx.audio.ambient = None;
                 }
                 if let (Some(key), None) = (want_amb, &ambient_job) {
-                    ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1))));
+                    ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1, key.2))));
                 }
             }
             // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin).
@@ -1300,10 +1307,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         if s.sound {
             v.push((T::VolEffects, None, false, 10));
             v.push((T::VolMelody, None, false, 11));
-            // L'ambiance, une fois une musique gagnée : éteinte par défaut, un seul interrupteur.
-            if s.owned.iter().any(|o| o.starts_with("mus:")) {
-                v.push((T::VolAmbient, None, false, 13));
-            }
+            // L'ambiance : toujours là (la musique de base, puis celles des univers gagnées), un seul interrupteur.
+            v.push((T::VolAmbient, None, false, 13));
         }
         v.extend([
             (T::AutoCross, Some(T::AutoCrossDesc), s.auto_cross, 1),

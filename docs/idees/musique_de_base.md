@@ -42,6 +42,26 @@ code, comme les ambiances des univers : rien n'est sous licence, elle se publie 
 - L'épique laisse un peu moins de place aux poses que l'avant : pour la harpe, le pire moment après une pose
   passe de +10,4 à +6,8 dB au-dessus de la musique (+12,4 dB en médiane).
 
+## Dans le jeu
+
+- **Dans une grille** : la musique de l'univers si elle est gagnée (10 grilles, le Pré compris), sinon la
+  musique de base, accordée sur l'univers. Toujours rien au tutoriel, au Chrono, en Lucifer, à l'Épreuve ni à
+  la Porte. La banque ne se charge pas pendant le tutoriel.
+- **« Ambiance »** : toujours visible dans les réglages, allumée au 2e cran pour une sauvegarde neuve. Une
+  ancienne sauvegarde sans aucune musique l'allume une fois (`amb_base`). Une qui en avait une garde son
+  réglage. Un test couvre ces trois cas.
+- **Sur l'ordinateur**, `NOTOCA_BASE=piano|harpe|electrique` essaie une autre candidate.
+- **Pas vérifié** :
+  - une vraie grille jouée avec la musique de base (le séquenceur de `Play` suit la même règle, lue dans le code) ;
+  - le téléphone et le web, mémoire comprise : la banque (de 5 à 10 Mo décodée, 17 Mo en épique dans
+    l'application) est désormais chargée pour tout le monde, sauf au tutoriel. Avant, le réglage par défaut ne
+    coûtait rien.
+- **Questions ouvertes** :
+  - la musique au tutoriel (aujourd'hui, rien) ;
+  - le toucher d'une musique dans la Vitrine. Il éteint « Ambiance » s'il est allumé, ce qui est maintenant le
+    cas par défaut. Le premier toucher coupe donc toute la musique, celle de base comprise. « Essayer » à la
+    cérémonie ne fait plus rien pour une musique, puisque « Ambiance » est déjà allumé.
+
 ## Écouter
 
 - `cargo run --release --example audition_bases -- <dossier>` rend en WAV une partie simulée de 37 s et chaque
