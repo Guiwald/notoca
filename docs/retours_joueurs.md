@@ -275,4 +275,9 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     le piano électrique. Il veut d'abord, pour chacun, des versions « épiques » (réverbération, échos et
     autres effets), inspirées de musiques de jeu réputées.
   - Confié à « Notoca — essais de musique », sur la branche `musique-essai`. Rien n'est publié.
+  - « Slender » se lisait mal ; le propriétaire a précisé : « Send, pas slender » (envoie-les quand ils sont
+    parfaits).
+  - **Choisi le 08/12/2026**, après avoir écouté les trois candidates habillées (avant, retenue, épique) :
+    « Harpe épique ». Fait sur la branche `musique-essai` (`07823f2`, `4900184`), pas encore fusionné dans
+    `main`, rien n'est publié.
 
