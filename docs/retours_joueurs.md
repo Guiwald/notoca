@@ -280,4 +280,10 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
   - **Choisi le 08/12/2026**, après avoir écouté les trois candidates habillées (avant, retenue, épique) :
     « Harpe épique ». Fait sur la branche `musique-essai` (`07823f2`, `4900184`), pas encore fusionné dans
     `main`, rien n'est publié.
+  - **Le figé au chargement, le 08/12/2026 vers 3 h.** Sur `musique-essai`, la musique de base ne fige plus
+    le jeu à son chargement : sa banque se fabrique un son par image (`31a96f6`). À la question « Faut-il
+    aussi supprimer le figé des musiques gagnées : oui ou non ? » (les banques d'univers), le propriétaire
+    a répondu : « Oui, aussi ». Confié à « Notoca — musique de base épique », sur la même branche. Rien
+    n'est publié.
+  - **Reste sans réponse** : l'essai des musiques sous licence, à part, ou après l'APK d'essai.
 
