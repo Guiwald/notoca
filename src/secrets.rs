@@ -79,6 +79,16 @@ impl Trace {
         self.pending = 0;
     }
 
+    /// Un toucher a enlevé la croix de `cell`. Si c'est la croix qui attend de devenir une pièce, c'est peut-être
+    /// le premier toucher d'un double toucher sur elle (il la remet, puis pose la pièce) : rien n'est perdu. Si
+    /// aucun second toucher ne suit, le geste d'après perd le secret ([`Trace::crossed`], [`Trace::placed`]).
+    /// Une autre croix enlevée : un autre geste.
+    pub fn uncrossed(&mut self, cell: usize) {
+        if self.pending != cell as u8 + 1 {
+            self.other();
+        }
+    }
+
     /// Un autre geste qui change la grille : un glissé qui change une case, une pose refusée.
     pub fn other(&mut self) {
         self.crossed_left = true;
@@ -147,6 +157,32 @@ mod tests {
             t.placed(c);
         }
         t
+    }
+
+    /// Le double toucher sur la croix qui attend (une croix, puis plus tard deux touchers vite sur elle) : le
+    /// premier toucher l'enlève, le second la remet et pose la pièce. « Sans croix » tient ; une croix enlevée
+    /// pour de bon, ou une autre croix enlevée, le perd.
+    #[test]
+    fn sans_croix_et_double_toucher() {
+        let order: Vec<usize> = (0..9).map(|r| r * 9 + (r * 2) % 9).collect();
+        let mut t = Trace::new();
+        for &c in &order {
+            t.crossed(c);
+            t.uncrossed(c);
+            t.placed(c);
+        }
+        assert_eq!(found(&won(9, &order, &t)), vec![Secret::Gamme, Secret::SansCroix]);
+        // La croix enlevée, et c'est une autre case qu'on barre ensuite.
+        let mut t = Trace::new();
+        t.crossed(order[0]);
+        t.uncrossed(order[0]);
+        t.crossed(order[1]);
+        assert!(t.crossed_left);
+        // Une autre croix que celle qui attend.
+        let mut t = Trace::new();
+        t.crossed(order[0]);
+        t.uncrossed(order[1]);
+        assert!(t.crossed_left);
     }
 
     #[test]

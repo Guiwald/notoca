@@ -627,7 +627,7 @@ impl Play {
                 ctx.audio.play(Sfx::Cross);
             }
             Tap::Uncrossed => {
-                self.trace.other();
+                self.trace.uncrossed(i);
                 ctx.audio.play(Sfx::Erase);
             }
             Tap::Placed => {
@@ -1417,7 +1417,12 @@ impl Play {
                         self.handle_tap(c, true, ctx);
                     } else {
                         let r = self.handle_tap(d.start, false, ctx);
-                        self.last_tap = Some(LastTap { cell: d.start, t: self.t, pos: inp.pos, uncrossed: r == Tap::Uncrossed });
+                        // Seul un toucher qui a changé la case attend un second toucher : après un toucher sans
+                        // effet (une pièce, une case refusée), un toucher vite à côté, sur une grande grille, ne
+                        // doit pas être pris pour son double (relecture de Gemini, 9/12/2026).
+                        if matches!(r, Tap::Crossed | Tap::Uncrossed) {
+                            self.last_tap = Some(LastTap { cell: d.start, t: self.t, pos: inp.pos, uncrossed: r == Tap::Uncrossed });
+                        }
                     }
                 }
             }
