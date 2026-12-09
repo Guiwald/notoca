@@ -309,4 +309,13 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     build web passent, et clippy est revenu à la liste d'avant. L'essai sous licence reste hors de
     `main`. Rien n'est poussé : le push, la version, le CHANGELOG et la release attendent le go du
     propriétaire.
+  - **Poussé le 09/12/2026 vers 17 h**, sur le feu vert du propriétaire, mot pour mot : « ok, push! ».
+    `main` est en ligne à `195e35b` (vérifié : `origin/main` = `195e35b`). Sont en ligne la musique de
+    base (la harpe épique), l'aperçu des musiques gagnées et les banques fabriquées un son par image.
+    D'après la session qui coordonne Notoca, le web est redéployé et vérifié, et l'APK Android de
+    développement est construit, sans release.
+    - Pas de nouvelle version ni de tag : `Cargo.toml` reste en 1.3.0, le dernier tag est `v1.3.0`. Le
+      plan met le correctif du plantage au démarrage et le double toucher dans la v1.4.0 ; la question
+      est posée au propriétaire.
+    - Tout nouveau push attend un nouveau feu vert du propriétaire.
 
