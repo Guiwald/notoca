@@ -318,7 +318,54 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     sont signées avec la clé de debug et ne sont construites que pour arm64. Vérifié sur l'émulateur : le
     toucher, le double toucher, le refus et ses messages ; avec un même écart de 0,6 s, la variante 0,3 s
     donne deux touchers simples et la 0,7 s pose la pièce. Attend que le propriétaire choisisse son délai.
-  - Reste : régler `DOUBLE_TAP` sur son choix, une relecture, la fusion des deux branches dans main, puis la
-    publication.
+  - **Délai choisi** par le propriétaire après avoir réessayé les trois applis (9/12) : « 0.5 est bien ».
+    `DOUBLE_TAP` valait déjà 0,5 s : rien à régler.
+- **v1.4.0 prête en local** (9/12/2026 ; ni poussée ni taguée, la publication attend le feu vert du
+  propriétaire). `Cargo.toml` passe en 1.4.0. Contenu :
+  - **La musique de base** (`b517990`, `66f0801`) : la harpe en habillage épique, retenue à l'écoute le 8/12,
+    accordée sur l'univers. Dans une grille, la musique de l'univers si elle est gagnée, sinon celle-ci ;
+    jamais au tutoriel, au Chrono, en Lucifer, à l'Épreuve ni à la Porte. « Ambiance » toujours visible,
+    allumée au 2e cran pour une sauvegarde neuve ; une ancienne sauvegarde sans aucune musique l'allume une
+    fois (champ `amb_base`, migration testée).
+  - **L'aperçu d'une musique gagnée** (`d63806d`) : le ▶ sur la croche de la cérémonie fait entendre la
+    montée de l'univers à plein pendant 12 s ; allumer une musique dans la Vitrine lance son aperçu. Rien
+    n'est sauvegardé.
+  - **Les banques fabriquées un son par image** (`9d18351`) : la musique de base et les musiques gagnées ne se
+    synthétisent plus d'un bloc (pire image en wasm : harpe épique 148 → 18 ms ; Flotte 47 ms, Atelier 30 ms,
+    les autres sous 16 ms). La musique démarre environ 13 images plus tard. Deux tests comparent les banques,
+    au bit près, à l'ancienne synthèse.
+  - **Le double toucher** (branche `double-toucher`, fusionnée en `e03e2cc`) : voir plus haut ; délai 0,5 s.
+  - **Le correctif du plantage au démarrage** (branche `plantage-demarrage`, fusionnée en `a515eff`) :
+    - quad-snd 0.2.8 copié dans `vendor/` et corrigé (`vendor/quad-snd/NOTOCA.md`) : sans sortie audio, le jeu
+      démarre sans son au lieu d'un SIGSEGV ;
+    - l'activité Android recréée dans le même processus (mode sombre, langue…) relance l'appli dans un
+      processus neuf, au lieu d'une double libération dans macroquad.
+  - La branche `retours` (le bouton Retours) reste à part tant que sa page n'est pas en ligne.
+  - **Relue** : le double toucher et le correctif du plantage (`vendor/quad-snd` compris), par Claude et par
+    Gemini (par `agy-perso`, sur le code seul). Corrigé (`460b42b`) : « Sans croix » tient quand on touche deux
+    fois, vite, la croix qui attend (le premier toucher l'enlevait et perdait le secret) ; un toucher sans effet
+    n'attend plus de second toucher (sur une grande grille, un toucher vite sur la case voisine était perdu).
+    Écarté ou laissé pour plus tard, avec la raison :
+    - la relance en processus neuf pourrait être bloquée sur certains Android (lancement d'activité en
+      arrière-plan) ou prise pour une boucle de plantage : pas vu sur l'émulateur Android 17 (bascules répétées,
+      jeu en arrière-plan) ; Android 8 à 16 non vérifiés. La vraie parade (déclarer `uiMode`, `locale`… dans
+      `configChanges`) demande que cargo-quad-apk le permette ;
+    - la partie en cours au moment de la relance : la sauvegarde s'écrit par fichier temporaire puis
+      `rename`, elle ne peut pas être tronquée ; le dernier geste non sauvegardé peut se perdre (avant : un
+      plantage) ;
+    - le délai du double toucher compte en temps de jeu (`self.t`, 0,1 s au plus par image) : après un gel
+      d'image entre 0,5 et 1,5 s, deux touchers peuvent faire un double toucher. Rare ; à revoir avec l'horloge
+      réelle, sans casser la main du tutoriel ;
+    - sur une grande grille, un second toucher qui déborde sur la voisine puis revient sur la case peut devenir
+      un glissé ; la pause ne lâche pas un appui en cours (comme avant le double toucher) ;
+    - quad-snd : si la lecture ne démarre pas alors que le lecteur s'est ouvert, les messages du mixeur
+      s'accumulent ; un interblocage possible à la destruction du lecteur ; quelques sons d'attente rejoués à la
+      reprise. Non vus ; le correctif reste celui de Bouchon !, déjà éprouvé.
+  - **Vérifié** sur main fusionné : `cargo test --release` (101 + 49), le build wasm, `cargo check` arm64 et
+    armv7 ; clippy `--all-targets` donne la même liste qu'avant les fusions (99 avertissements, 0 erreur,
+    comparés sans les numéros de ligne). Non vérifié sur cette fusion : un APK sur l'émulateur ou sur un
+    vrai téléphone (les APK d'essai du 6/12 avaient les deux branches, sans la musique de base), une grande
+    grille (loupe), la musique à l'oreille sur Android.
+  - Reste : le feu vert du propriétaire, puis pousser, taguer `v1.4.0` et vérifier la release.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
