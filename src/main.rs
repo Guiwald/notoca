@@ -534,7 +534,10 @@ async fn main() {
             let f = &ctx.fonts.main;
             let size = fit_size(f, msg, 28.0, V_W - 120.0);
             let w = text_size(f, msg, size).x + 60.0;
-            let r = Rect::new(V_W * 0.5 - w * 0.5, view.bottom() - 170.0, w, 70.0);
+            // Au tutoriel, en haut, entre le bouton « passer » et la grille : en bas, il couvrirait la phrase
+            // de l'écran sur un téléphone 16:9.
+            let y = if matches!(screen, Screen::Tuto(_)) { 128.0 } else { view.bottom() - 170.0 };
+            let r = Rect::new(V_W * 0.5 - w * 0.5, y, w, 70.0);
             rrect(r.x, r.y, r.w, r.h, 35.0, Color::new(0.1, 0.11, 0.16, 0.88 * a));
             text_c(f, msg, V_W * 0.5, r.center().y - 3.0, size, alpha(WHITE, a));
             if *age > 2.6 {

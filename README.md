@@ -12,8 +12,9 @@ touchent jamais, même en diagonale. *No toca* : « ne touche pas ».
 
 ## Règles
 
-- Touche une case : une croix (« pas de pièce ici »). Touche-la encore : une pièce. Glisse le doigt pour poser
-  des croix en série, ou pour les effacer si tu pars d'une croix.
+- Touche une case : une croix (« pas de pièce ici ») ; touche-la encore : la croix s'en va. Touche une case
+  deux fois, vite : une pièce. Glisse le doigt pour poser des croix en série, ou pour les effacer si tu pars
+  d'une croix.
 - Une pièce mal placée est refusée et compte une erreur.
 - Chaque grille a une seule solution, trouvable par la seule logique.
 - Trois étoiles par grille : finie, sans erreur, sous le temps cible. Médailles de temps bronze, argent, or.

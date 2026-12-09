@@ -102,6 +102,37 @@ struct Drag {
     last: usize,
     /// Cases changées pendant ce glissé (le tic monte d'un cran à chacune).
     count: usize,
+    /// Cet appui suit de près un toucher : s'il reste un toucher rapide, il fait le double toucher sur cette
+    /// case (celle du premier toucher).
+    double: Option<usize>,
+    /// La loupe s'est ouverte pendant cet appui : ce n'est plus un toucher rapide.
+    looked: bool,
+}
+
+/// Le double toucher pose une pièce (demande du propriétaire, 06/12/2026 : « appuyer 2 fois par exemple en
+/// moins de 0.5 ou 0.7 secondes, à tester/régler au mieux »). Le second appui doit venir au plus tard
+/// `DOUBLE_TAP` secondes après que le doigt s'est levé du premier toucher (Android compte 0,3 s ; un peu plus
+/// large ici, pour les doigts lents).
+const DOUBLE_TAP: f32 = 0.5;
+/// Un second appui tenu plus longtemps (ou qui ouvre la loupe) n'est plus un toucher rapide : c'est un
+/// toucher simple.
+const QUICK_PRESS: f32 = 0.5;
+/// Sur les grandes grilles (10×10 et plus, petites cases), un second toucher qui déborde sur une case voisine
+/// compte pour la case du premier s'il tombe à moins de cette fraction de case de lui. Deux cases voisines
+/// touchées l'une après l'autre en leur milieu sont à une case d'écart : elles restent deux touchers. Pas sur
+/// les petites grilles : leurs cases sont assez grandes, et un faux double toucher coûte une erreur.
+const DOUBLE_SLOP: f32 = 0.3;
+
+/// Le dernier toucher simple, en attente d'un éventuel second toucher.
+#[derive(Clone, Copy)]
+struct LastTap {
+    cell: usize,
+    /// Instant où le doigt s'est levé.
+    t: f32,
+    pos: Vec2,
+    /// Ce toucher a enlevé une croix (si aucun second toucher ne suit, le jeu dit une fois comment on pose
+    /// une pièce).
+    uncrossed: bool,
 }
 
 /// Un son programmé : une note de ligne, ou un effet.
@@ -259,6 +290,7 @@ pub struct Play {
     /// Case refusée qui tremble, et depuis quand.
     refusal: Option<Refusal>,
     drag: Option<Drag>,
+    last_tap: Option<LastTap>,
     hint: Option<(Hint, f32)>,
     /// Étape de l'indice affiché : 1 la zone et le nom, 2 la phrase, 3 les marques qui en découlent.
     hint_stage: u8,
@@ -419,6 +451,7 @@ impl Play {
             placed_at: vec![-1.0; n * n],
             refusal: None,
             drag: None,
+            last_tap: None,
             hint: None,
             hint_stage: 0,
             loupe: false,
@@ -585,11 +618,17 @@ impl Play {
         }
     }
 
-    fn handle_tap(&mut self, i: usize, ctx: &mut Ctx) {
-        match self.board.tap(i) {
+    /// Un toucher simple (`double` faux) ou un double toucher sur la case `i`. Rend ce qu'il a produit.
+    fn handle_tap(&mut self, i: usize, double: bool, ctx: &mut Ctx) -> Tap {
+        let r = if double { self.board.double_tap(i) } else { self.board.tap(i) };
+        match r {
             Tap::Crossed => {
                 self.trace.crossed(i);
                 ctx.audio.play(Sfx::Cross);
+            }
+            Tap::Uncrossed => {
+                self.trace.other();
+                ctx.audio.play(Sfx::Erase);
             }
             Tap::Placed => {
                 self.trace.placed(i);
@@ -624,19 +663,21 @@ impl Play {
             }
             Tap::Wrong => {
                 self.trace.other();
-                // On a touché une croix pour l'enlever, et c'est une pièce qui a été tentée : une fois, dire comment
-                // on efface une croix.
+                // Deux touchers vite ont tenté une pièce : peut-être voulait-on seulement enlever une croix tout
+                // juste posée. Une fois, dire comment on l'enlève.
                 // Pas quand ce refus fait perdre la grille (Épreuve, Porte, dernier cœur ou dernière flamme) : le
                 // message passerait sur la carte de fin.
                 let ends = self.sudden_death || self.lives == Some(1);
-                if !matches!(self.kind, PlayKind::Tutorial(_)) && !ends && !ctx.save.tip_seen("long_erase") {
-                    ctx.save.mark_tip("long_erase");
-                    ctx.toast = Some((tr(ctx.lang, T::LongPressErase).to_string(), 0.0));
+                if !matches!(self.kind, PlayKind::Tutorial(_)) && !ends && !ctx.save.tip_seen("tap_once") {
+                    ctx.save.mark_tip("tap_once");
+                    ctx.toast = Some((tr(ctx.lang, T::TapOnce).to_string(), 0.0));
                 }
                 if matches!(self.kind, PlayKind::Tutorial(_)) {
-                    // Le tutoriel ne compte pas d'erreur, et la case n'est pas barrée.
+                    // Le tutoriel ne compte pas d'erreur, et la case n'est pas barrée de rouge : elle garde une
+                    // croix, « pas de hérisson ici ».
                     self.board.errors = 0;
                     self.board.wrong &= !bit(i);
+                    self.board.crosses |= bit(i);
                 }
                 let (conflict, zone) = self.conflict_with(i);
                 self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
@@ -644,7 +685,7 @@ impl Play {
                 // Les vies : une pièce refusée coûte un cœur, même quand l'indice de Facile s'ouvre de lui-même.
                 if self.hearts && self.lose_heart(ctx) {
                     self.hint = None;
-                    return;
+                    return r;
                 }
                 // Pas de conflit visible : la pose respectait les règles, mais n'est pas la solution. En
                 // Facile, l'indice se propose de lui-même.
@@ -658,7 +699,7 @@ impl Play {
                         }
                         self.hint = Some((h, self.t));
                         self.hint_stage = 1;
-                        return;
+                        return r;
                     }
                 }
                 if let (false, Some(l)) = (self.hearts, &mut self.lives) {
@@ -677,6 +718,22 @@ impl Play {
             Tap::Nothing => {}
         }
         self.hint = None;
+        r
+    }
+
+    /// Un toucher a enlevé une croix, et aucun second toucher n'a suivi : peut-être voulait-on poser une pièce.
+    /// Le dire une fois (au tutoriel, chaque fois, mais seulement aux écrans où l'on pose une pièce : ailleurs,
+    /// on y barre des cases, et enlever une croix n'a rien d'une pièce manquée).
+    fn tip_tap_twice(&mut self, ctx: &mut Ctx) {
+        let tuto = match self.kind {
+            PlayKind::Tutorial(k) if !crate::tuto::places_a_piece(k) => return,
+            PlayKind::Tutorial(_) => true,
+            _ => false,
+        };
+        if tuto || !ctx.save.tip_seen("tap_twice") {
+            ctx.save.mark_tip("tap_twice");
+            ctx.toast = Some((tr(ctx.lang, T::TapTwice).to_string(), 0.0));
+        }
     }
 
     /// Les vies : un cœur s'éteint (le plus à droite d'abord), avec le « pff » des flammes de Lucifer. Vrai si
@@ -1158,6 +1215,8 @@ impl Play {
             if self.curtain.is_some() {
                 self.curtain = Some(None);
             }
+            // La pause coupe un double toucher.
+            self.last_tap = None;
             return self.update_pause(ctx, inp);
         }
         if let Some(t0) = self.lesson {
@@ -1265,9 +1324,24 @@ impl Play {
         }
 
         // Gestes sur le plateau.
+        // Le délai du double toucher passé sans second appui : le toucher reste simple.
+        if let Some(l) = self.last_tap.filter(|l| self.t - l.t > DOUBLE_TAP) {
+            self.last_tap = None;
+            if l.uncrossed {
+                self.tip_tap_twice(ctx);
+            }
+        }
         if inp.pressed {
+            // Tout appui prend le toucher en attente : il en fait un double toucher, ou il l'oublie (un outil, la
+            // pause, une autre case).
+            let last = self.last_tap.take();
             if let Some(i) = self.cell_at(inp.pos) {
-                self.drag = Some(Drag { start: i, t0: self.t, cancelled: false, erase: self.board.is_cross(i), moved: false, last: i, count: 0 });
+                let n = self.board.n();
+                let slop = if n >= 10 { DOUBLE_SLOP * board_rect().w / n as f32 } else { 0.0 };
+                let double = last
+                    .filter(|l| !self.draft && self.t - l.t <= DOUBLE_TAP && (l.cell == i || l.pos.distance(inp.pos) <= slop))
+                    .map(|l| l.cell);
+                self.drag = Some(Drag { start: i, t0: self.t, cancelled: false, erase: self.board.is_cross(i), moved: false, last: i, count: 0, double, looked: false });
                 self.loupe = false;
             }
         }
@@ -1282,14 +1356,13 @@ impl Play {
                     self.loupe = false;
                 }
                 // Une croix qu'un appui long peut effacer (pas une croix rouge, pas en Brouillon, pas au tutoriel où
-                // l'on apprend à toucher deux fois). Le seuil est celui d'Android (0,5 s) : une touche lente pose
-                // encore la pièce. Sur les grandes grilles, la loupe s'ouvre d'abord (0,3 s), et l'effacement
-                // attend 0,9 s.
+                // l'on apprend à toucher deux fois). Le seuil est celui d'Android (0,5 s). Sur les grandes grilles,
+                // la loupe s'ouvre d'abord (0,3 s), et l'effacement attend 0,9 s. Depuis le double toucher, un
+                // toucher simple enlève aussi une croix : l'appui long reste, pour qui l'a appris en v1.3.
                 let erasable = self.board.is_cross(d.start) && !self.board.is_wrong(d.start) && !self.draft && !matches!(self.kind, PlayKind::Tutorial(_));
                 let hold = if big { 0.9 } else { 0.5 };
                 if !d.moved && !d.cancelled && here == Some(d.start) && erasable && self.t - d.t0 > hold {
-                    // Un appui long sur une croix l'efface : le geste qu'on essaie d'abord (toucher la croix
-                    // une deuxième fois tente une pièce). Retour d'une joueuse, 30/11/2026. Le doigt qui bouge
+                    // Un appui long sur une croix l'efface (retour d'une joueuse, 30/11/2026). Le doigt qui bouge
                     // ensuite continue d'effacer, comme un glissé parti de cette croix.
                     if self.board.paint(d.start, true) {
                         d.moved = true;
@@ -1301,6 +1374,7 @@ impl Play {
                     self.loupe = false;
                 } else if !d.moved && !d.cancelled && big && here == Some(d.start) && self.t - d.t0 > 0.3 {
                     self.loupe = true;
+                    d.looked = true;
                 } else if let Some(i) = here {
                     if i != d.last && !d.cancelled {
                         if !d.moved {
@@ -1338,8 +1412,12 @@ impl Play {
                     if self.draft && !self.board.is_star(d.start) {
                         self.ghosts ^= bit(d.start);
                         ctx.audio.tick(0);
+                    } else if let Some(c) = d.double.filter(|_| !d.looked && self.t - d.t0 < QUICK_PRESS) {
+                        // Le second toucher, rapide : la pièce est tentée.
+                        self.handle_tap(c, true, ctx);
                     } else {
-                        self.handle_tap(d.start, ctx);
+                        let r = self.handle_tap(d.start, false, ctx);
+                        self.last_tap = Some(LastTap { cell: d.start, t: self.t, pos: inp.pos, uncrossed: r == Tap::Uncrossed });
                     }
                 }
             }
