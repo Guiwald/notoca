@@ -237,6 +237,13 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     son téléphone pour régler le délai, puis le double toucher en v1.4.0. Elles divergent sur le correctif
     du plantage au démarrage : seul en v1.3.1 d'abord, ou dans la v1.4.0. **La v1.3.1 est à confirmer** :
     la question lui est reposée.
+  - **Le délai, choisi le 09/12/2026 vers 18 h**, après avoir réessayé les trois applis d'essai. Ses mots
+    exacts : « 0.5 est bien ». C'était déjà la valeur de la branche (`DOUBLE_TAP = 0.5`, `src/play.rs`).
+  - **La v1.4.0 préparée le 09/12/2026 vers 20 h, en local** par `notoca-v1` : fusion de `double-toucher`
+    (`e03e2cc`) et de `plantage-demarrage` (`a515eff`), une retouche du double toucher après relecture
+    (`460b42b`), puis la version (`f2ff745`, `Cargo.toml` en 1.4.0). Elle contient aussi la musique de
+    base, l'aperçu et les banques fabriquées un son par image. Le correctif du plantage y est donc, sans
+    v1.3.1 à part. Rien n'est poussé ni tagué : la publication attend le feu vert du propriétaire.
 
 - **Quatre demandes du 06/12/2026**, ses mots tels quels : « Au niveau de la musique dans le jeu, je pense
   qu'il faut en mettre une, simple, par défault. Puis gagner les suivantes. OK, je pense que il va falloir
