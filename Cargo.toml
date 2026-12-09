@@ -17,6 +17,11 @@ path = "src/main.rs"
 macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
 nanoserde = "0.2"
 
+# quad-snd (le son de macroquad) : copie corrigée de la 0.2.8 dans vendor/quad-snd (voir NOTOCA.md). Sous
+# Android, la 0.2.8 plantait au lancement quand la sortie audio ne s'ouvrait pas.
+[patch.crates-io]
+quad-snd = { path = "vendor/quad-snd" }
+
 [profile.release]
 opt-level = 3
 lto = true
