@@ -320,8 +320,8 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     donne deux touchers simples et la 0,7 s pose la pièce. Attend que le propriétaire choisisse son délai.
   - **Délai choisi** par le propriétaire après avoir réessayé les trois applis (9/12) : « 0.5 est bien ».
     `DOUBLE_TAP` valait déjà 0,5 s : rien à régler.
-- **v1.4.0 prête en local** (9/12/2026 ; ni poussée ni taguée, la publication attend le feu vert du
-  propriétaire). `Cargo.toml` passe en 1.4.0. Contenu :
+- **v1.4.0** (publication en cours, 11/12/2026 ; feu vert du propriétaire : « Publie »). `Cargo.toml` passe en
+  1.4.0. Contenu :
   - **La musique de base** (`b517990`, `66f0801`) : la harpe en habillage épique, retenue à l'écoute le 8/12,
     accordée sur l'univers. Dans une grille, la musique de l'univers si elle est gagnée, sinon celle-ci ;
     jamais au tutoriel, au Chrono, en Lucifer, à l'Épreuve ni à la Porte. « Ambiance » toujours visible,
@@ -363,9 +363,13 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
       reprise. Non vus ; le correctif reste celui de Bouchon !, déjà éprouvé.
   - **Vérifié** sur main fusionné : `cargo test --release` (101 + 49), le build wasm, `cargo check` arm64 et
     armv7 ; clippy `--all-targets` donne la même liste qu'avant les fusions (99 avertissements, 0 erreur,
-    comparés sans les numéros de ligne). Non vérifié sur cette fusion : un APK sur l'émulateur ou sur un
-    vrai téléphone (les APK d'essai du 6/12 avaient les deux branches, sans la musique de base), une grande
-    grille (loupe), la musique à l'oreille sur Android.
-  - Reste : le feu vert du propriétaire, puis pousser, taguer `v1.4.0` et vérifier la release.
+    comparés sans les numéros de ligne). Essai de `c141faa` sur l'émulateur (10/12, Android 17, APK release
+    arm64) : les 7 étapes passent (démarrage avec la musique de base, tutoriel, double toucher dans un niveau,
+    grille 10×10 avec loupe et débord, mode sombre et langue du système changés pendant une partie : le jeu
+    se relance sans plantage, sauvegarde intacte ; une musique gagnée allumée dans la Vitrine). L'à-coup à l'entrée de la
+    première grille après un démarrage à froid existait déjà en v1.3.0 (167 à 185 ms contre 167 à 184 ms, même
+    émulateur, sauvegarde neuve). Non vérifié : la musique à l'oreille sur Android, un vrai téléphone, un APK
+    armv7.
+  - Reste : pousser, taguer `v1.4.0` et vérifier la release.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
