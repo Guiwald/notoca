@@ -320,8 +320,9 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     donne deux touchers simples et la 0,7 s pose la pièce. Attend que le propriétaire choisisse son délai.
   - **Délai choisi** par le propriétaire après avoir réessayé les trois applis (9/12) : « 0.5 est bien ».
     `DOUBLE_TAP` valait déjà 0,5 s : rien à régler.
-- **v1.4.0** (publication en cours, 11/12/2026 ; feu vert du propriétaire : « Publie »). `Cargo.toml` passe en
-  1.4.0. Contenu :
+- **v1.4.0 publiée et vérifiée** (11/12/2026, tag `v1.4.0` sur `5d8f0f1`, versionCode 35,
+  https://github.com/Guiwald/notoca/releases/tag/v1.4.0 ; feu vert du propriétaire : « Publie »). `Cargo.toml`
+  passe en 1.4.0. Contenu :
   - **La musique de base** (`b517990`, `66f0801`) : la harpe en habillage épique, retenue à l'écoute le 8/12,
     accordée sur l'univers. Dans une grille, la musique de l'univers si elle est gagnée, sinon celle-ci ;
     jamais au tutoriel, au Chrono, en Lucifer, à l'Épreuve ni à la Porte. « Ambiance » toujours visible,
@@ -370,6 +371,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     première grille après un démarrage à froid existait déjà en v1.3.0 (167 à 185 ms contre 167 à 184 ms, même
     émulateur, sauvegarde neuve). Non vérifié : la musique à l'oreille sur Android, un vrai téléphone, un APK
     armv7.
-  - Reste : pousser, taguer `v1.4.0` et vérifier la release.
+  - **Publiée** le 11/12 : main poussé à `5d8f0f1`, runs Web et Android au vert, site redéployé ; tag annoté
+    `v1.4.0`, run Android du tag au vert (APK et Release). Release marquée Latest : `notoca-v1.4.0.apk`
+    (2 624 525 octets, `fr.guiwald.regions`, versionCode 35, versionName 1.4.0, arm64-v8a et armeabi-v7a,
+    alignement LOAD arm64 0x10000), signée avec la clé de release, même certificat que la v1.3.0 : elle
+    s'installe par-dessus. Non vérifié : la musique à l'oreille, un vrai téléphone.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
