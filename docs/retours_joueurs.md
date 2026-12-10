@@ -244,6 +244,14 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     (`460b42b`), puis la version (`f2ff745`, `Cargo.toml` en 1.4.0). Elle contient aussi la musique de
     base, l'aperçu et les banques fabriquées un son par image. Le correctif du plantage y est donc, sans
     v1.3.1 à part. Rien n'est poussé ni tagué : la publication attend le feu vert du propriétaire.
+  - **La v1.4.0 publiée le 11/12/2026**, sur le feu vert du propriétaire, mot pour mot : « Publie ».
+    - Vérifié au guichet : `origin/main` est à `5d8f0f1`, le tag `v1.4.0` pointe sur `5d8f0f1`, et la
+      release « Notoca v1.4.0 » contient `notoca-v1.4.0.apk`.
+    - D'après la session qui coordonne Notoca : le site est redéployé, l'APK porte le versionCode 35
+      (arm64 et armv7), et il est signé avec la même clé que la v1.3.0, donc il s'installe par-dessus.
+    - Elle contient la musique de base (la harpe épique), l'aperçu des musiques gagnées, le double
+      toucher (0,5 s) et le correctif du plantage au démarrage.
+    - Pas vérifié : la musique à l'oreille, et un vrai téléphone.
 
 - **Quatre demandes du 06/12/2026**, ses mots tels quels : « Au niveau de la musique dans le jeu, je pense
   qu'il faut en mettre une, simple, par défault. Puis gagner les suivantes. OK, je pense que il va falloir
