@@ -160,6 +160,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      Sa proposition change ce geste de base.
    - La v1.3 a choisi l'appui long pour effacer une croix (point 4).
    - **Devenue une demande du propriétaire le 06/12/2026** : le même geste, voir §5.
+   - **Publié en v1.4.0** (11/12/2026) : un toucher met ou enlève une croix, deux touchers rapides (0,5 s)
+     posent la pièce. L'appui long et le glissé effacent toujours.
 9. **La Porte** (elle l'a essayée pour aller tout de suite à Lucifer) : « elle est super dure donc c'est
    bien, mais le problème c'est que c'est répétitif, et je suis même pas sûre qu'il soit possible sans déjà
    connaître des réponses, ou en tout cas visuellement j'ai du mal à voir où j'ai mis une croix ou pas ».
@@ -172,6 +174,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      On peut tester une hypothèse sans risque. Aucun texte ne l'explique.
    - Le piège du point 4 joue ici aussi : toucher une croix pour l'enlever tente une pièce, donc rate
      l'essai.
+     - Depuis la v1.4.0 (11/12/2026), un seul toucher enlève la croix. Le piège devient le double toucher :
+       deux touchers rapides sur une croix tentent la pièce, et une pièce fausse rate l'essai.
    - « j'ai du mal à voir où j'ai mis une croix » : la lisibilité revient une troisième fois, sur une grille
      11×11.
 
@@ -192,7 +196,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 - **La Porte** (point 9) : une erreur fait tout recommencer sur une autre grille ; le Brouillon, qui aiderait,
   n'est pas expliqué.
 - **Les gestes** (point 8) : taper pour mettre et enlever une croix, double toucher pour la pièce. Devenu
-  une demande du propriétaire le 06/12/2026 (§5) : il n'est plus à étudier.
+  une demande du propriétaire le 06/12/2026 (§5) : il n'est plus à étudier. **Publié en v1.4.0**
+  (11/12/2026).
 - **Choisir ses récompenses sans monnaie** (point 6).
 - **Des grilles plus dures de temps en temps, avec moins de vies** (point 5).
 - **Les tailles** (point 7), selon sa réponse.
@@ -216,6 +221,7 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     - le message « Un appui long sur une croix l'efface » (`LongPressErase`) et l'indice d'une croix mal
       placée (`HintBadCross`, « Glisse depuis la croix pour l'effacer ») décrivent l'effacement actuel.
   - **Transmis à `notoca-v1`** le 06/12/2026, avec le délai à régler entre 0,5 et 0,7 s.
+  - **Publié en v1.4.0** (11/12/2026), avec le délai de 0,5 s choisi par le propriétaire (voir plus bas).
   - **Fait le 06/12/2026 sur la branche `double-toucher`** (`40f349d`, `2f7de46`), pas encore dans une
     version : le propriétaire choisit entre une v1.4.0 après un essai sur son téléphone, et la prochaine
     version avec le correctif du plantage.
@@ -237,6 +243,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     son téléphone pour régler le délai, puis le double toucher en v1.4.0. Elles divergent sur le correctif
     du plantage au démarrage : seul en v1.3.1 d'abord, ou dans la v1.4.0. **La v1.3.1 est à confirmer** :
     la question lui est reposée.
+    - Dans les faits, le correctif du plantage est parti dans la v1.4.0, publiée le 11/12/2026. Il n'y a
+      pas eu de v1.3.1.
   - **Le délai, choisi le 09/12/2026 vers 18 h**, après avoir réessayé les trois applis d'essai. Ses mots
     exacts : « 0.5 est bien ». C'était déjà la valeur de la branche (`DOUBLE_TAP = 0.5`, `src/play.rs`).
   - **La v1.4.0 préparée le 09/12/2026 vers 20 h, en local** par `notoca-v1` : fusion de `double-toucher`
@@ -271,6 +279,10 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
        (`try_on`, `src/collection.rs`). C'était un choix du brief de la musique : « pas de musique par
        défaut ; les ambiances sont des cadeaux qu'on allume » (`docs/idees/musique_evolutive/brief.md`).
        La demande le change.
+       - **Publié en v1.4.0** (11/12/2026 ; sur le web depuis le 09/12) : la musique de base, une harpe,
+         joue dès le départ là où la musique de l'univers n'est pas gagnée. Ni à Lucifer, ni au tutoriel,
+         ni au Chrono, ni à l'Épreuve ou à la Porte. « Ambiance » est toujours dans les réglages ; une
+         sauvegarde sans musique gagnée l'allume, une sauvegarde qui en avait une garde son réglage.
     2. **Des récompenses plus claires** (à quoi elles servent, comment les obtenir). La Vitrine a six
        onglets : Univers, Effets, Insignes, Carnet, Colliers, Almanach. Toucher un objet verrouillé dit
        comment il se gagne (`condition_text`, `src/collection.rs`) : un nombre d'étoiles sur le Sentier, un
