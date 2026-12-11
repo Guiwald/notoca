@@ -202,6 +202,12 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 - **Des grilles plus dures de temps en temps, avec moins de vies** (point 5).
 - **Les tailles** (point 7), selon sa réponse.
 
+### La réponse
+
+- La réponse rédigée pour la v1.3.0 ne lui a jamais été envoyée (le propriétaire, le 11/12/2026 : « Non,
+  jamais »). Une seule réponse, rédigée le 11/12/2026, part avec l'APK de la v1.4.0. Elle couvre les vies, la
+  grille plus lisible, les gestes et la musique. C'est le propriétaire qui l'envoie.
+
 ## 5. Le propriétaire (06/12/2026, en essayant le jeu)
 
 - **Le double toucher pour la pièce** : « Pour enlever une croix, il faut faire autrement. Je pense que le
@@ -260,6 +266,19 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
     - Elle contient la musique de base (la harpe épique), l'aperçu des musiques gagnées, le double
       toucher (0,5 s) et le correctif du plantage au démarrage.
     - Pas vérifié : la musique à l'oreille, et un vrai téléphone.
+    - **La montée depuis la v1.3.0 essayée le 11/12/2026** par `notoca-v1`, sur l'émulateur (Android 17),
+      avec les deux APK des releases, sans rien reconstruire. La v1.4.0 est installée par-dessus une
+      v1.3.0 jouée, sans désinstaller. Toute la progression est gardée : étoiles et médailles, grille en
+      cours, réglages, défi du jour et série, Vitrine. « Ambiance », absente en v1.3.0, s'allume au 2e
+      cran. Une musique régulière joue dans une grille (mesurée sur la sortie son, pas écoutée).
+      - L'historique d'annulation de la grille en cours n'est pas gardé, mais la sauvegarde ne l'a jamais
+        gardé : ce n'est pas dû à la montée.
+      - Pas essayé : un vrai téléphone, armv7, une v1.3.0 qui avait déjà gagné une musique, une montée
+        depuis une version plus ancienne.
+      - Une piste pour un joueur qui dirait « le jeu se ferme tout de suite » : sur l'émulateur, avec le
+        rendu logiciel, le jeu s'arrête au lancement avant la première image (aucune configuration
+        graphique ne répond à sa demande d'anticrénelage). Le même code est dans la v1.3.0 et la v1.4.0.
+        Rare sur un vrai téléphone ; cause probable, pas prouvée.
 
 - **Quatre demandes du 06/12/2026**, ses mots tels quels : « Au niveau de la musique dans le jeu, je pense
   qu'il faut en mettre une, simple, par défault. Puis gagner les suivantes. OK, je pense que il va falloir
