@@ -297,8 +297,11 @@ async fn main() {
     let mut press_pos = Vec2::ZERO;
     let mut t = 0.0f32;
     let mut last_mouse_y: Option<f32> = None;
+    // Le rang de l'image depuis le lancement (pour le préchauffage des glyphes, à la deuxième).
+    let mut image = 0u32;
 
     loop {
+        image = image.saturating_add(1);
         if !audio_ready && loader.is_done() {
             if let Some(mut a) = loader.retrieve() {
                 a.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
@@ -386,6 +389,10 @@ async fn main() {
         t += get_frame_time().clamp(0.0, 0.1);
 
         let u = current_look(&ctx);
+        // À la deuxième image de l'accueil : les glyphes de la grille que « Jouer » ouvrira (voir `prechauffer_grille`).
+        if image == 2 && matches!(screen, Screen::Home) {
+            prechauffer_grille(&ctx, view);
+        }
         let next = match &mut screen {
             Screen::Play(p) => {
                 let action = p.update(&mut ctx, &inp);
@@ -546,6 +553,27 @@ async fn main() {
         }
         next_frame().await;
     }
+}
+
+/// L'à-coup à l'entrée de la première grille. macroquad renvoie au GPU l'atlas entier de la police à chaque texte
+/// dessiné après des glyphes neufs ; sur l'écran 1080×2400 de l'émulateur, l'atlas fait 4096×4096 (64 Mo), et la
+/// première grille, avec ses tailles de texte jamais vues, en demandait 9 d'un coup. Ici, la grille que « Jouer »
+/// ouvrira est dessinée une fois en préchauffage (textes seulement mesurés, voir `gfx::prechauffe`), puis effacée :
+/// ses glyphes sont dans l'atlas, qui part en un seul envoi à l'image suivante de l'accueil.
+fn prechauffer_grille(ctx: &Ctx, view: Rect) {
+    let sk = ctx.save.sk();
+    let levels = &ctx.campaigns[sk.index()];
+    if levels.is_empty() {
+        return;
+    }
+    let i = ctx.save.next_level(sk, levels.len());
+    let p = Play::new(levels[i].clone(), PlayKind::Campaign(sk, i), ctx);
+    let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: false, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
+    gfx::prechauffe(true);
+    p.draw(ctx, &none, view);
+    gfx::prechauffe(false);
+    // Ce qu'elle a dessiné (fonds, cases) n'est pas montré : l'accueil se dessine par-dessus un écran vidé.
+    clear_background(BLACK);
 }
 
 fn back_button(ctx: &Ctx, inp: &Input, u: &univers::Universe) -> bool {

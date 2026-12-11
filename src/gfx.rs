@@ -262,6 +262,29 @@ pub struct Fonts {
     pub main: Font,
 }
 
+thread_local! {
+    /// Préchauffage des glyphes (voir `prechauffer_grille` dans main.rs) : les textes sont seulement mesurés, ce qui
+    /// rastérise leurs glyphes dans l'atlas de la police sans l'envoyer au GPU. L'atlas modifié part en une fois,
+    /// au premier vrai texte dessiné ensuite.
+    static PRECHAUFFE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Allume ou éteint le préchauffage des glyphes (voir `PRECHAUFFE`).
+pub fn prechauffe(on: bool) {
+    PRECHAUFFE.with(|p| p.set(on));
+}
+
+/// Pendant le préchauffage : mesure le texte, et les chiffres à la même taille (le chrono et les compteurs les
+/// demandent un à un, chacun au prix d'un envoi de l'atlas entier). Renvoie vrai si le texte ne doit pas être dessiné.
+fn prechauffer(font: &Font, text: &str, fs: u16, sc: f32) -> bool {
+    if !PRECHAUFFE.with(|p| p.get()) {
+        return false;
+    }
+    measure_text(text, Some(font), fs, sc);
+    measure_text("0123456789:", Some(font), fs, sc);
+    true
+}
+
 /// Mesure d'un texte à une taille « monde » donnée.
 pub fn text_size(font: &Font, text: &str, size: f32) -> Vec2 {
     let (fs, sc, _) = camera_font_scale(size);
@@ -272,6 +295,9 @@ pub fn text_size(font: &Font, text: &str, size: f32) -> Vec2 {
 /// Texte centré sur `(x, y)`.
 pub fn text_c(font: &Font, text: &str, x: f32, y: f32, size: f32, color: Color) {
     let (fs, sc, asp) = camera_font_scale(size);
+    if prechauffer(font, text, fs, sc) {
+        return;
+    }
     let d = measure_text(text, Some(font), fs, sc);
     draw_text_ex(
         text,
@@ -516,6 +542,9 @@ pub fn text_wrap_c(font: &Font, text: &str, x: f32, y_top: f32, size: f32, max_w
 /// Texte aligné à gauche, centré verticalement sur `y`.
 pub fn draw_text_left(font: &Font, text: &str, x: f32, y: f32, size: f32, color: Color) {
     let (fs, sc, asp) = camera_font_scale(size);
+    if prechauffer(font, text, fs, sc) {
+        return;
+    }
     draw_text_ex(text, x, y + size * 0.36, TextParams { font: Some(font), font_size: fs, font_scale: sc, font_scale_aspect: asp, rotation: 0.0, color });
 }
 

@@ -376,5 +376,34 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     (2 624 525 octets, `fr.guiwald.regions`, versionCode 35, versionName 1.4.0, arm64-v8a et armeabi-v7a,
     alignement LOAD arm64 0x10000), signée avec la clé de release, même certificat que la v1.3.0 : elle
     s'installe par-dessus. Non vérifié : la musique à l'oreille, un vrai téléphone.
+- **Prochaine version (pas encore numérotée)** :
+  - **L'à-coup à l'entrée de la première grille est corrigé** (11/12/2026 ; feu vert du propriétaire pour la
+    prendre dans la prochaine version : « Oui, prends-la »). Rien n'est publié pour autant.
+    - **La cause.** macroquad garde les glyphes de la police dans un atlas, et le renvoie **en entier** au GPU
+      (`texture_update`) chaque fois qu'un texte est dessiné après l'arrivée de glyphes neufs. Sur l'écran
+      1080×2400 de l'émulateur, l'atlas fait 4096×4096 (64 Mo) : il double trois fois dès la première image de
+      l'accueil, à cause des grands titres. La première grille affiche des textes à des tailles jamais vues
+      (titre, chrono, erreurs, boutons) et déclenchait **9 envois complets dans la même image**. Ensuite, chaque
+      nouveau chiffre du chrono en déclenchait un de plus, une fois par seconde. Aux entrées suivantes, tout est
+      déjà dans l'atlas : c'est pourquoi l'à-coup ne venait qu'une fois, avec ou sans ambiance, déjà en v1.3.0.
+    - **La correction** (`prechauffer_grille` dans `main.rs`, mode `gfx::prechauffe`). À la 2e image de
+      l'accueil, la grille que « Jouer » ouvrira est dessinée une fois en préchauffage, puis l'écran est vidé.
+      Les textes sont seulement *mesurés* (`measure_text`), et les chiffres aussi, à chaque taille : leurs
+      glyphes entrent dans l'atlas sans rien envoyer. L'atlas part alors en un seul envoi, sur l'accueil, juste
+      après l'écran de démarrage.
+    - **La mesure.** Elle a été faite sur l'émulateur, avec une branche locale de mesure (jamais publiée) : le jeu
+      y était instrumenté, avec des compteurs d'envois ajoutés dans une copie de macroquad. Sur 4 démarrages à
+      froid par variante, en alternance : l'image d'entrée dans la grille passe de **224–449 ms (9 envois
+      complets) à 8–18 ms (0 envoi)**. La rastérisation des glyphes ne pesait que 0,2 ms, `Play::new` et le son
+      moins de 0,1 ms. Le préchauffage coûte un envoi sur la 2e image de l'accueil, environ 20 ms. Le Mac était
+      très chargé : les temps sont bruités, mais les nombres d'envois sont exacts.
+    - **Non vérifié** :
+      - un vrai téléphone, et le web ;
+      - l'effacement à l'œil sur l'émulateur (une seule image) ;
+      - la première carte de victoire et les autres écrans vus pour la première fois (liste des niveaux,
+        réglages, défi) : même mécanisme, non mesurés et non couverts ;
+      - le tutoriel du tout premier lancement, dont la grille vient avant l'accueil : non couvert.
+
+      Une piste plus large, non essayée : corriger macroquad pour qu'il n'envoie que la zone modifiée de l'atlas.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
