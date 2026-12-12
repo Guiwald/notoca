@@ -380,3 +380,47 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
       est posée au propriétaire.
     - Tout nouveau push attend un nouveau feu vert du propriétaire.
 
+- **Quatre remarques du 12/12/2026, en v1.4.1**, ses mots tels quels : « Le bruit quand on met une croix
+  n'est vraiment pas satisfaisant en fait. La musique par défaut n'est pas assez forte aussi par rapport au
+  bruit des croix. OK, je peux besser effets sonores, mais au max, mélodie, on l'entend pas vraiment. Il
+  faut mettre le système de vies par défault. Il faudra rajouter d'autres univers aussi. »
+  - **Réparties le même jour par la session qui coordonne Notoca** : le son (points 1 et 2) et les vies
+    (point 3) sont transmis à `notoca-v1`. Les univers (point 4) sont à étudier.
+  - Vérifié dans le code du tag `v1.4.1` :
+    1. **Le bruit de la croix.** C'est un froissement de 40 ms : du bruit entre 2 et 4 kHz, gain 1,6
+       (`Sfx::Cross`, `synth_rustle`, `src/sfx.rs`).
+       - Depuis la v1.4.0, on l'entend aussi avant chaque pièce posée sur une case vide. Le premier
+         toucher y met une croix, avec ce son (`handle_tap`, `src/play.rs`), puis le second l'annule et pose
+         la pièce (`double_tap`, `src/game.rs`).
+       - Sur une case qui avait déjà une croix, le premier toucher l'enlève : on entend alors le son
+         d'effacement (`Sfx::Erase`), pas le froissement.
+    2. **La musique trop faible.** Les réglages ont trois volumes :
+       - « Effets sonores » : la croix et les autres bruitages ;
+       - « Mélodie » : la note jouée à chaque pièce posée (`place`, `src/sfx.rs`) ;
+       - « Ambiance » : la musique, c'est-à-dire la harpe.
+
+       Au départ, « Effets sonores » et « Mélodie » sont au maximum, et « Ambiance » à 2 crans sur 3
+       (`src/save.rs`).
+       - La musique est aussi plafonnée par un gain de 0,40 (`GAIN_AMBIANCE`, `src/ambiance.rs`). Le
+         commentaire du code dit : « au moins 6 dB sous les poses ».
+       - Au 2e cran, elle joue à 2/3 × 0,40 ; au 3e cran, à 0,40 (`src/main.rs`). Monter « Ambiance » au
+         maximum ne la rend donc qu'une fois et demie plus forte.
+       - Pas encore tranché : a-t-il monté « Mélodie » en croyant monter la musique ? La session qui
+         coordonne Notoca lui pose la question.
+    3. **Les vies par défaut.** Le réglage « Vies » existe depuis la v1.3.0, éteint au départ
+       (`lives: false`, `src/save.rs`).
+       - C'était un choix de la conception des vies, décidée avec le propriétaire le 30/11/2026
+         (`docs/idees/vies.md`) : les vies seulement pour qui allume le réglage. Sa demande rouvre ce choix.
+       - Deux joueuses avaient demandé des vies : une joueuse habituée du genre (§2) et la joueuse rapide
+         (§4, point 1). C'est maintenant aussi une demande du propriétaire.
+       - Reste à trancher : les vies allumées seulement pour les nouvelles sauvegardes, ou aussi pour les
+         joueurs qui jouent déjà sans.
+    4. **D'autres univers.** Il y en a quatre aujourd'hui : Le Pré, Atelier, Flotte et Jardin (`src/i18n.rs`).
+       - Le verdict de game design en prévoit déjà deux de plus, marqués « plus tard »
+         (`docs/idees/verdict.md`, §3.0) :
+         - **Faïence** (azulejos) : 7 défis du jour finis, ou 150 ★ ;
+         - **Lanternes** (lac de nuit) : 270 ★, ou finir le chapitre E1 d'Expert.
+       - Les deux ont déjà leur borne sur le Sentier, à 150 ★ et 270 ★, « dès sa sortie ».
+       - À étudier : savoir s'il pense à ces deux-là ou à d'autres, avant tout nouveau circuit de game design.
+         « Il faudra » : c'est un vœu pour plus tard, rien n'est lancé.
+
