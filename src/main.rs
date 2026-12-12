@@ -297,11 +297,12 @@ async fn main() {
     let mut press_pos = Vec2::ZERO;
     let mut t = 0.0f32;
     let mut last_mouse_y: Option<f32> = None;
-    // Le rang de l'image depuis le lancement (pour le préchauffage des glyphes, à la deuxième).
-    let mut image = 0u32;
+    // Les images de l'accueil depuis le lancement, comptées jusqu'au préchauffage des glyphes (à la deuxième). Pas
+    // le rang de l'image depuis le lancement : au premier lancement, les premières images sont celles du tutoriel,
+    // et le préchauffage n'avait jamais lieu (12/12/2026 : 8 envois de l'atlas à l'entrée de la première grille).
+    let mut images_accueil = 0u32;
 
     loop {
-        image = image.saturating_add(1);
         if !audio_ready && loader.is_done() {
             if let Some(mut a) = loader.retrieve() {
                 a.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
@@ -389,9 +390,13 @@ async fn main() {
         t += get_frame_time().clamp(0.0, 0.1);
 
         let u = current_look(&ctx);
-        // À la deuxième image de l'accueil : les glyphes de la grille que « Jouer » ouvrira (voir `prechauffer_grille`).
-        if image == 2 && matches!(screen, Screen::Home) {
-            prechauffer_grille(&ctx, view);
+        // À la deuxième image de l'accueil (au démarrage, ou à la sortie du tutoriel au premier lancement) : les
+        // glyphes de la grille que « Jouer » ouvrira (voir `prechauffer_grille`). Une fois par lancement.
+        if images_accueil < 2 && matches!(screen, Screen::Home) {
+            images_accueil += 1;
+            if images_accueil == 2 {
+                prechauffer_grille(&ctx, view);
+            }
         }
         let next = match &mut screen {
             Screen::Play(p) => {
@@ -559,7 +564,8 @@ async fn main() {
 /// dessiné après des glyphes neufs ; sur l'écran 1080×2400 de l'émulateur, l'atlas fait 4096×4096 (64 Mo), et la
 /// première grille, avec ses tailles de texte jamais vues, en demandait 9 d'un coup. Ici, la grille que « Jouer »
 /// ouvrira est dessinée une fois en préchauffage (textes seulement mesurés, voir `gfx::prechauffe`), puis effacée :
-/// ses glyphes sont dans l'atlas, qui part en un seul envoi à l'image suivante de l'accueil.
+/// ses glyphes sont dans l'atlas, qui part en un seul envoi à l'image suivante de l'accueil. Appelée une fois par
+/// lancement, à la deuxième image de l'accueil (au premier lancement, après le tutoriel).
 fn prechauffer_grille(ctx: &Ctx, view: Rect) {
     let sk = ctx.save.sk();
     let levels = &ctx.campaigns[sk.index()];
