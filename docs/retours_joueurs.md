@@ -207,6 +207,8 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
 - La réponse rédigée pour la v1.3.0 ne lui a jamais été envoyée (le propriétaire, le 11/12/2026 : « Non,
   jamais »). Une seule réponse, rédigée le 11/12/2026, part avec l'APK de la v1.4.0. Elle couvre les vies, la
   grille plus lisible, les gestes et la musique. C'est le propriétaire qui l'envoie.
+- Depuis le 12/12/2026, le propriétaire peut joindre l'APK de la v1.4.1 au lieu de celui de la v1.4.0. Le
+  message ne change pas : il ne cite pas de numéro de version.
 
 ## 5. Le propriétaire (06/12/2026, en essayant le jeu)
 
@@ -279,6 +281,19 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
         rendu logiciel, le jeu s'arrête au lancement avant la première image (aucune configuration
         graphique ne répond à sa demande d'anticrénelage). Le même code est dans la v1.3.0 et la v1.4.0.
         Rare sur un vrai téléphone ; cause probable, pas prouvée.
+  - **La v1.4.1 publiée le 12/12/2026**, sur le feu vert du propriétaire, mot pour mot : « ok vasy ».
+    - **Ce qu'elle change dans le jeu** : seulement l'à-coup à l'entrée de la première grille, corrigé
+      (`e00a177`). Le propriétaire avait accepté de la prendre dans la version suivante le 11/12/2026 : « Oui,
+      prends-la ». La police n'est plus renvoyée 9 fois à la carte graphique. Sur l'émulateur, l'entrée dans
+      la grille passe de 0,2–0,45 s à moins de 0,02 s.
+    - **Vérifié au guichet** :
+      - `origin/main` et le tag `v1.4.1` sont à `13a38f1` ;
+      - la release « Notoca v1.4.1 » contient `notoca-v1.4.1.apk` ;
+      - entre `v1.4.0` et `v1.4.1`, en dehors de `docs/`, seuls `src/gfx.rs`, `src/main.rs` et le numéro de
+        version changent.
+    - **D'après la session qui coordonne Notoca** : le site est redéployé, l'APK porte le versionCode 37
+      (arm64 et armv7), et il a la même clé que la v1.4.0, donc il s'installe par-dessus.
+    - **Pas vérifié** : un vrai téléphone, et le gain sur le web.
 
 - **Quatre demandes du 06/12/2026**, ses mots tels quels : « Au niveau de la musique dans le jeu, je pense
   qu'il faut en mettre une, simple, par défault. Puis gagner les suivantes. OK, je pense que il va falloir
