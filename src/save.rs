@@ -255,11 +255,14 @@ pub struct SaveData {
     /// joueur avait l'Atelier dès le début ; il le garde, sans cérémonie de « nouvel univers ».
     pub geo_earned: bool,
     /// Le réglage « Vies » (`docs/idees/vies.md`) : trois cœurs par grille, là où les erreurs sont seulement
-    /// comptées. Éteint par défaut.
+    /// comptées. Allumé pour une sauvegarde neuve (demande du propriétaire, 12/12/2026). Absent d'une sauvegarde
+    /// plus ancienne : faux (nanoserde prend alors le défaut du type, pas celui de `SaveData`), son joueur garde
+    /// les vies éteintes.
     pub lives: bool,
     /// Les ampoules en réserve (0 à `vies::BULBS_MAX`) : un indice payé par une ampoule ne coûte pas de cœur.
     pub bulbs: u8,
-    /// Les trois ampoules offertes la première fois qu'on allume les vies, déjà données.
+    /// Les trois ampoules offertes la première fois qu'on allume les vies, déjà données. Une sauvegarde neuve
+    /// les reçoit d'emblée, avec les vies allumées.
     pub bulbs_given: bool,
     /// Réglages de la v1 : Mode vitesse, animations réduites, rejeu accéléré, gaucher, repères de « Deux par
     /// ligne ». `motion_asked` : la préférence du système a déjà été lue (premier lancement).
@@ -451,9 +454,11 @@ impl Default for SaveData {
             ambient_level: 2,
             amb_base: true,
             geo_earned: true,
-            lives: false,
-            bulbs: 0,
-            bulbs_given: false,
+            // Les vies, allumées d'emblée (12/12/2026), avec leurs trois ampoules : les éteindre puis les
+            // rallumer n'en redonne pas.
+            lives: true,
+            bulbs: crate::vies::BULBS_MAX,
+            bulbs_given: true,
             speed: false,
             reduce_motion: false,
             motion_asked: false,
@@ -1089,7 +1094,7 @@ mod tests {
     }
 
     /// Les vies : une sauvegarde d'avant le réglage se relit sans vies ni ampoules, et sa grille en cours
-    /// reste sans vies ; ce qu'on écrit se relit.
+    /// reste sans vies ; une sauvegarde neuve les a, avec ses trois ampoules ; ce qu'on écrit se relit.
     #[test]
     fn lives_fields_default_and_round_trip() {
         let mut s = SaveData::parse(V011).unwrap();
@@ -1099,7 +1104,17 @@ mod tests {
         let r = s.current.as_ref().unwrap();
         assert!(!r.lives);
         assert_eq!(r.bulb_hints, 0);
-        assert!(!SaveData::default().lives);
+        let fresh = SaveData::default();
+        assert!(fresh.lives);
+        assert_eq!((fresh.bulbs, fresh.bulbs_given), (crate::vies::BULBS_MAX, true));
+        // Une sauvegarde neuve, écrite puis relue, garde ses vies.
+        assert!(SaveData::parse(&fresh.to_json()).unwrap().lives);
+        // Un joueur de la v1.3 ou de la v1.4 qui n'avait pas allumé les vies : le champ écrit à faux reste faux.
+        let off = SaveData::parse(r#"{"lang":"fr","lives":false,"bulbs":0,"bulbs_given":false,"tips":["tuto_done"]}"#).unwrap();
+        assert_eq!((off.lives, off.bulbs, off.bulbs_given), (false, 0, false));
+        // Sans aucun des trois champs (d'avant la v1.3) : rien ne s'allume.
+        let old = SaveData::parse(r#"{"lang":"fr","tips":["tuto_done"]}"#).unwrap();
+        assert_eq!((old.lives, old.bulbs, old.bulbs_given), (false, 0, false));
         s.lives = true;
         s.bulbs = 2;
         s.bulbs_given = true;

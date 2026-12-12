@@ -3,6 +3,10 @@
 Conception décidée avec le propriétaire le 30/11/2026, par un grill en huit questions. Elle rouvre une
 décision du brief (« erreurs comptées, sans vies »), mais seulement pour qui allume le réglage.
 
+Le 12/12/2026, le propriétaire a demandé les vies par défaut (« Il faut mettre le système de vies par
+défault. ») : le réglage est allumé pour une sauvegarde neuve (règle 1). Les sauvegardes existantes ne
+changent pas ; la question de les allumer aussi lui est posée.
+
 ## D'où ça vient
 
 Une joueuse habituée du genre (retour n° 2 de `docs/retours_joueurs.md`) préfère jouer avec des vies. Sans
@@ -31,8 +35,15 @@ Deviner ne coûte donc presque rien : seule la 2e étoile y perd.
 
 ## Les règles
 
-1. **Un réglage « Vies »,** éteint au départ, dans les Réglages, sous « Croix automatiques ». Allumé, un
-   petit cœur s'affiche en haut de la liste des niveaux (un témoin, pas un bouton).
+1. **Un réglage « Vies »,** dans les Réglages, sous « Croix automatiques ». Allumé, un petit cœur s'affiche
+   en haut de la liste des niveaux (un témoin, pas un bouton).
+   - Éteint au départ jusqu'au 12/12/2026 ; **allumé** depuis pour une sauvegarde neuve. Une sauvegarde plus
+     ancienne garde son réglage : celle qui n'a pas le champ (d'avant la v1.3) se relit sans vies, car un champ
+     absent prend le défaut de son type (faux), pas celui de la sauvegarde neuve (test
+     `lives_fields_default_and_round_trip`).
+   - À la première grille avec des cœurs, une phrase les présente une fois, avant toute erreur : « Une erreur
+     coûte un cœur. Tu en as trois. » (le texte du réglage). Un nouveau joueur sait ce que sont les cœurs
+     avant de pouvoir perdre une grille.
 2. **Où il s'applique :** la campagne de Facile à Expert, la réserve libre et les cartes postales de
    l'Almanach, c'est-à-dire là où les erreurs sont seulement comptées. **Pas** au défi du jour (son « ❌ »
    partagé est déjà une sanction publique, et la série ne doit pas casser sur un pari), ni au Chrono (une
@@ -51,7 +62,8 @@ Deviner ne coûte donc presque rien : seule la 2e étoile y perd.
    - On gagne une ampoule par grille gagnée avec les vies, **sans erreur, sans indice et sans croix
      automatiques** (la grille « sans faute » de l'insigne « Sans faute 50 »), même rejouée. Le plafond de 3
      empêche les stocks.
-   - On en reçoit 3 la première fois qu'on allume les vies, et seulement cette fois-là.
+   - On en reçoit 3 la première fois qu'on allume les vies, et seulement cette fois-là. Une sauvegarde
+     neuve les reçoit d'emblée, avec les vies allumées : les éteindre puis les rallumer n'en redonne pas.
 6. **À zéro cœur,** la grille est perdue et se vide (pièces, croix, cases barrées). « Réessayer » la relance
    tout de suite, vide, avec trois cœurs. Rien d'autre n'est perdu ni noté : ni les étoiles déjà gagnées, ni
    la campagne, ni les ampoules en réserve. Les ampoules dépensées dans la grille perdue ne reviennent pas.
@@ -86,10 +98,11 @@ Deviner ne coûte donc presque rien : seule la 2e étoile y perd.
 
 ## Dans le code
 
-- `src/save.rs` : `SaveData.lives` (le réglage), `bulbs` (0 à 3), `bulbs_given` (les 3 offertes) ;
-  `Resume.lives` et `Resume.bulb_hints` (les indices payés par une ampoule).
+- `src/save.rs` : `SaveData.lives` (le réglage, vrai dans `SaveData::default()`), `bulbs` (0 à 3),
+  `bulbs_given` (les 3 offertes) ; `Resume.lives` et `Resume.bulb_hints` (les indices payés par une ampoule).
 - `src/play.rs` : `hearts` (la règle de cette grille) ; les cœurs reprennent `lives` et `flames_out` de
-  Lucifer. Cœurs perdus = erreurs + indices qui n'étaient ni gratuits ni payés par une ampoule.
+  Lucifer. Cœurs perdus = erreurs + indices qui n'étaient ni gratuits ni payés par une ampoule. La phrase de
+  la première grille avec des cœurs est un conseil (`tips`, « hearts ») donné dans `Play::update`.
 - `src/vies.rs` : le dessin du cœur et le compte des cœurs (testé).
 - `src/main.rs` : la ligne de réglage (id 14) et le témoin de la liste des niveaux.
 - `src/i18n.rs` : cinq textes, six langues.

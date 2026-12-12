@@ -1229,6 +1229,14 @@ impl Play {
             }
             return PlayAction::None;
         }
+        // Les vies, allumées d'emblée pour un nouveau joueur (12/12/2026) : à sa première grille avec des cœurs,
+        // une phrase dit ce qu'ils sont, avant toute erreur (au premier refus, la place est au « Un seul toucher
+        // enlève une croix »). Ici, pas dans `Play::new` : le préchauffage de l'accueil en construit une.
+        if self.hearts && !ctx.save.tip_seen("hearts") {
+            ctx.save.mark_tip("hearts");
+            ctx.save.store();
+            ctx.toast = Some((tr(ctx.lang, T::LivesDesc).to_string(), 0.0));
+        }
         // En-tête : retour au menu, en un toucher (la grille en cours reste enregistrée et se reprend).
         if !matches!(self.kind, PlayKind::Tutorial(_)) && ui::round_button_clicked(inp, HOME_BUTTON, 40.0) {
             ctx.audio.play(Sfx::Click);

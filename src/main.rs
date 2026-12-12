@@ -539,7 +539,7 @@ async fn main() {
             *age += get_frame_time().clamp(0.0, 0.1);
             let a = (1.0 - (*age - 2.2).max(0.0) / 0.4).clamp(0.0, 1.0);
             let f = &ctx.fonts.main;
-            let size = fit_size(f, msg, 28.0, V_W - 120.0);
+            let size = toast_size(f, msg);
             let w = text_size(f, msg, size).x + 60.0;
             // Au tutoriel, en haut, entre le bouton « passer » et la grille : en bas, il couvrirait la phrase
             // de l'écran sur un téléphone 16:9.
@@ -571,9 +571,19 @@ fn prechauffer_grille(ctx: &Ctx, view: Rect) {
     let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: false, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
     gfx::prechauffe(true);
     p.draw(ctx, &none, view);
+    // La phrase des cœurs, en message court à l'entrée de la première grille avec des vies (`Play::update`).
+    if ctx.save.lives && vies::applies(PlayKind::Campaign(sk, i)) && !ctx.save.tip_seen("hearts") {
+        let msg = tr(ctx.lang, T::LivesDesc);
+        text_c(&ctx.fonts.main, msg, V_W * 0.5, 0.0, toast_size(&ctx.fonts.main, msg), WHITE);
+    }
     gfx::prechauffe(false);
     // Ce qu'elle a dessiné (fonds, cases) n'est pas montré : l'accueil se dessine par-dessus un écran vidé.
     clear_background(BLACK);
+}
+
+/// La taille du texte d'un message court.
+fn toast_size(f: &Font, msg: &str) -> f32 {
+    fit_size(f, msg, 28.0, V_W - 120.0)
 }
 
 fn back_button(ctx: &Ctx, inp: &Input, u: &univers::Universe) -> bool {
