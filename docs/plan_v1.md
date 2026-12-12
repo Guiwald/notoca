@@ -376,8 +376,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     (2 624 525 octets, `fr.guiwald.regions`, versionCode 35, versionName 1.4.0, arm64-v8a et armeabi-v7a,
     alignement LOAD arm64 0x10000), signée avec la clé de release, même certificat que la v1.3.0 : elle
     s'installe par-dessus. Non vérifié : la musique à l'oreille, un vrai téléphone.
-- **v1.4.1** (publication en cours, 12/12/2026 ; feu vert du propriétaire : « ok vasy »). `Cargo.toml` passe en
-  1.4.1. Contenu : main tel qu'il était après la v1.4.0, plus la correction de l'à-coup (`e00a177`), rien d'autre.
+- **v1.4.1 publiée et vérifiée** (12/12/2026, tag `v1.4.1` sur `13a38f1`, versionCode 37,
+  https://github.com/Guiwald/notoca/releases/tag/v1.4.1 ; feu vert du propriétaire : « ok vasy »). `Cargo.toml`
+  passe en 1.4.1. Contenu : main tel qu'il était après la v1.4.0, plus la correction de l'à-coup (`e00a177`),
+  rien d'autre.
   - **L'à-coup à l'entrée de la première grille est corrigé** (11/12/2026 ; feu vert du propriétaire pour la
     prendre dans la prochaine version : « Oui, prends-la »).
     - **La cause.** macroquad garde les glyphes de la police dans un atlas, et le renvoie **en entier** au GPU
@@ -415,6 +417,12 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
       - le tutoriel du tout premier lancement, dont la grille vient avant l'accueil : non couvert.
 
       Une piste plus large, non essayée : corriger macroquad pour qu'il n'envoie que la zone modifiée de l'atlas.
-  - Reste : pousser, taguer `v1.4.1` et vérifier la release.
+  - **Publiée** le 12/12 : main poussé à `13a38f1`, runs Web et Android au vert, site redéployé (cache du
+    service worker en 1.4.1). L'APK du push (1.4.1-dev.36, clé de release) essayé sur l'émulateur : le
+    tutoriel s'ouvre ; après un démarrage à froid, l'accueil, et « Jouer » ouvre Facile 1 avec tous ses
+    textes ; aucun plantage. Tag annoté `v1.4.1`, run Android du tag au vert (APK et Release). Release marquée
+    Latest : `notoca-v1.4.1.apk` (2 628 621 octets, `fr.guiwald.regions`, versionCode 37, versionName 1.4.1,
+    arm64-v8a et armeabi-v7a), signée avec la clé de release, même certificat que la v1.3.0 et la v1.4.0 :
+    elle s'installe par-dessus. Non vérifié : un vrai téléphone, le gain sur le web.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
