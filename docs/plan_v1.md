@@ -376,9 +376,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     (2 624 525 octets, `fr.guiwald.regions`, versionCode 35, versionName 1.4.0, arm64-v8a et armeabi-v7a,
     alignement LOAD arm64 0x10000), signée avec la clé de release, même certificat que la v1.3.0 : elle
     s'installe par-dessus. Non vérifié : la musique à l'oreille, un vrai téléphone.
-- **Prochaine version (pas encore numérotée)** :
+- **v1.4.1** (publication en cours, 12/12/2026 ; feu vert du propriétaire : « ok vasy »). `Cargo.toml` passe en
+  1.4.1. Contenu : main tel qu'il était après la v1.4.0, plus la correction de l'à-coup (`e00a177`), rien d'autre.
   - **L'à-coup à l'entrée de la première grille est corrigé** (11/12/2026 ; feu vert du propriétaire pour la
-    prendre dans la prochaine version : « Oui, prends-la »). Rien n'est publié pour autant.
+    prendre dans la prochaine version : « Oui, prends-la »).
     - **La cause.** macroquad garde les glyphes de la police dans un atlas, et le renvoie **en entier** au GPU
       (`texture_update`) chaque fois qu'un texte est dessiné après l'arrivée de glyphes neufs. Sur l'écran
       1080×2400 de l'émulateur, l'atlas fait 4096×4096 (64 Mo) : il double trois fois dès la première image de
@@ -397,13 +398,23 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
       complets) à 8–18 ms (0 envoi)**. La rastérisation des glyphes ne pesait que 0,2 ms, `Play::new` et le son
       moins de 0,1 ms. Le préchauffage coûte un envoi sur la 2e image de l'accueil, environ 20 ms. Le Mac était
       très chargé : les temps sont bruités, mais les nombres d'envois sont exacts.
+    - **Vérifié** sur `e00a177` : `cargo test --release` (101 + 49), le build wasm, `cargo check` arm64 et
+      armv7 ; clippy `--all-targets` donne la même liste qu'avant (99 avertissements, 0 erreur). Sur
+      l'émulateur (11/12), le code exact de `e00a177` avec seulement des compteurs ajoutés : 0 envoi à l'entrée
+      de la grille et sous le chrono, contre 9 puis 1 par chiffre neuf avant. L'effacement ne se voit pas : une
+      variante d'essai qui préchauffe à chaque image de l'accueil montre un accueil normal, et un enregistrement
+      d'écran d'un démarrage à froid n'a aucune image d'accueil plus sombre.
     - **Non vérifié** :
-      - un vrai téléphone, et le web ;
-      - l'effacement à l'œil sur l'émulateur (une seule image) ;
+      - un vrai téléphone ;
+      - le gain sur le web. Le web a été essayé en local sur `e00a177` (12/12) : avec une sauvegarde neuve, le
+        tutoriel démarre ; après un rechargement sur l'accueil, l'accueil est normal ; « Jouer » ouvre Facile 1
+        avec tous ses textes et le chrono qui tourne ; dans la console, seulement l'erreur `register_plugin`
+        déjà connue ;
       - la première carte de victoire et les autres écrans vus pour la première fois (liste des niveaux,
         réglages, défi) : même mécanisme, non mesurés et non couverts ;
       - le tutoriel du tout premier lancement, dont la grille vient avant l'accueil : non couvert.
 
       Une piste plus large, non essayée : corriger macroquad pour qu'il n'envoie que la zone modifiée de l'atlas.
+  - Reste : pousser, taguer `v1.4.1` et vérifier la release.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
