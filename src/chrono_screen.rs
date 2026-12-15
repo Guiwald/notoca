@@ -203,6 +203,7 @@ impl Run {
             ctx.save.store();
             self.ceremony = crate::collection::next_ceremony(ctx).into_iter().next().map(|id| (id, self.t + 1.2, 0.0, false));
             ctx.audio.play(Sfx::Lose);
+            ctx.save.vibre_double(50, 70);
         }
         // Sous 15 s, un pouls grave discret, une fois par seconde.
         if self.over.is_none() && self.left < 15.0 && (self.left + dt).floor() != self.left.floor() {
@@ -304,6 +305,7 @@ impl Run {
             if !*sounded {
                 *sounded = true;
                 ctx.audio.play(Sfx::Unlock);
+                ctx.save.vibre(25);
             }
             crate::collection::draw_ceremony(ctx, &u, id, age, view);
             match crate::collection::ceremony_input(inp, age, crate::collection::ceremony_rects()) {

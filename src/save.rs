@@ -1014,6 +1014,18 @@ mod tests {
         assert_eq!((s.fx_down, s.melody_down), (0, 0));
     }
 
+    /// Les vibrations : actives dans une sauvegarde d'avant le réglage (champ absent), comme dans une neuve ;
+    /// coupées, elles le restent après une relecture.
+    #[test]
+    fn old_saves_vibrate() {
+        let s = SaveData::parse(r#"{"lang":"fr","sound":true}"#).unwrap();
+        assert!(!s.no_vibrate);
+        assert!(!SaveData::default().no_vibrate);
+        let mut off = SaveData::default();
+        off.no_vibrate = true;
+        assert!(SaveData::parse(&off.serialize_json()).unwrap().no_vibrate);
+    }
+
     /// La musique de base (6/12) : une ancienne sauvegarde sans musique allume « Ambiance », une fois ; une qui en
     /// avait une garde son réglage ; une neuve l'a allumée au 2e cran.
     #[test]

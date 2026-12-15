@@ -910,6 +910,7 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) -> 
                         g.won = Some(t);
                         solved_now = true;
                         ctx.audio.play(Sfx::Secret);
+                        ctx.save.vibre(25);
                     }
                 } else {
                     // Une pièce fausse tremble, puis s'en va : pas de compteur, c'est un jouet.
