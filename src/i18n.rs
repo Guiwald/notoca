@@ -313,6 +313,7 @@ table! {
     ReducedMotionDesc => ["Moins de mouvement à l'écran.", "Less movement on screen.", "Meno movimento sullo schermo.", "Menos movimiento en pantalla.", "Menys moviment en la pantalla.", "Níos lú gluaiseachta ar an scáileán."],
     QuickReplay => ["Rejeu accéléré", "Quick replay", "Replay veloce", "Repetición rápida", "Repetició ràpida", "Athsheinm thapa"],
     QuickReplayDesc => ["À la fin, ta partie se rejoue en 3 secondes.", "At the end, your game replays in 3 seconds.", "Alla fine, la tua partita si rivede in 3 secondi.", "Al final, vuelves a ver tu partida en 3 segundos.", "Al final, tornes a veure la teua partida en 3 segons.", "Ag an deireadh, athsheinntear do chluiche i 3 shoicind."],
+    Vibrations => ["Vibrations", "Vibration", "Vibrazione", "Vibración", "Vibració", "Crith"],
     LeftHanded => ["Gaucher", "Left-handed", "Mancino", "Zurdo", "Esquerrà", "Ciotóg"],
     LeftHandedDesc => ["Les outils sous la grille changent de côté.", "The tools under the grid swap sides.", "Gli strumenti sotto la griglia cambiano lato.", "Las herramientas bajo el tablero cambian de lado.", "Les eines davall de la graella canvien de costat.", "Aistrítear na huirlisí faoin ngreille go dtí an taobh eile."],
     PairDots => ["Repères « Deux par ligne »", "“Two per line” markers", "Segni «Due per linea»", "Marcas «Dos por línea»", "Marques «Dos per línia»", "Marcóirí “Dhá cheann i ngach líne”"],

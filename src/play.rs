@@ -640,6 +640,7 @@ impl Play {
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
                 ctx.audio.place(self.uni, i / self.board.n());
+                ctx.save.vibre(10);
                 self.burst(i, 8, ctx);
             }
             Tap::Won => {
@@ -651,6 +652,8 @@ impl Play {
                 self.placed_at[i] = self.t;
                 self.log.placed(i, self.board.errors, self.board.hints);
                 ctx.audio.place(self.uni, i / self.board.n());
+                // La grille est résolue : un coup franc (puis un petit à chaque étoile).
+                ctx.save.vibre(35);
                 if matches!(self.kind, PlayKind::Tutorial(k) if k + 1 < crate::tuto::STEPS) {
                     self.tutorial_won = true;
                 } else if matches!(self.kind, PlayKind::Chrono(..)) {
@@ -682,6 +685,12 @@ impl Play {
                 let (conflict, zone) = self.conflict_with(i);
                 self.refusal = Some(Refusal { cell: i, t: self.t, conflict, zone });
                 ctx.audio.play(Sfx::Wrong);
+                // Une pièce refusée : un coup appuyé ; deux quand elle coûte un cœur.
+                if self.hearts {
+                    ctx.save.vibre_double(50, 70);
+                } else {
+                    ctx.save.vibre(40);
+                }
                 // Les vies : une pièce refusée coûte un cœur, même quand l'indice de Facile s'ouvre de lui-même.
                 if self.hearts && self.lose_heart(ctx) {
                     self.hint = None;
@@ -1165,6 +1174,7 @@ impl Play {
             }
         } else {
             ctx.audio.play(Sfx::Lose);
+            ctx.save.vibre_double(50, 70);
             if let Some((m, _, l)) = self.kind.resume_key() {
                 ctx.save.set_resume(m, l as u32, None);
             }
@@ -1610,6 +1620,7 @@ impl Play {
             while self.stars_rung < o.stars && self.t >= start + self.stars_rung as f32 * 0.3 {
                 self.stars_rung += 1;
                 ctx.audio.play(Sfx::Star);
+                ctx.save.vibre(15);
             }
         }
         if self.t - o_t < self.outcome_delay(won) {
@@ -1629,6 +1640,7 @@ impl Play {
             if !c.sounded {
                 c.sounded = true;
                 ctx.audio.play(Sfx::Unlock);
+                ctx.save.vibre(25);
             }
             // Toucher la croche d'une musique nouvelle : son aperçu (ou l'arrêter).
             if c.ids.len() == 1 && age >= 1.5 {

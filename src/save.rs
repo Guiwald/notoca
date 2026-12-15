@@ -272,6 +272,8 @@ pub struct SaveData {
     pub quick_replay: bool,
     pub left_handed: bool,
     pub pair_dots: bool,
+    /// Vibrations coupées (elles sont actives par défaut, et marchent même son coupé).
+    pub no_vibrate: bool,
 }
 
 /// Le texte est un JSON bien formé, d'au plus 64 niveaux d'imbrication. nanoserde 0.2 panique (`{"x":}`), tourne
@@ -465,6 +467,7 @@ impl Default for SaveData {
             quick_replay: false,
             left_handed: false,
             pair_dots: false,
+            no_vibrate: false,
         }
     }
 }
@@ -479,6 +482,20 @@ pub const EXPERT_AFTER: usize = 30;
 pub const LUCIFER_AFTER: usize = 20;
 
 impl SaveData {
+    /// Un coup de vibration de `ms` millisecondes, si le joueur ne les a pas coupées.
+    pub fn vibre(&self, ms: u32) {
+        if !self.no_vibrate {
+            crate::haptique::coup(ms);
+        }
+    }
+
+    /// Deux coups de vibration, si le joueur ne les a pas coupées.
+    pub fn vibre_double(&self, ms: u32, pause: u32) {
+        if !self.no_vibrate {
+            crate::haptique::double(ms, pause);
+        }
+    }
+
     pub fn load() -> SaveData {
         let text = backend::read(KEY);
         let mut s = match text.as_deref().map(SaveData::parse) {

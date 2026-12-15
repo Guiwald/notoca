@@ -59,6 +59,15 @@
         importObject.env.regions_tz_offset_min = function () {
             return -new Date().getTimezoneOffset();
         };
+        // Vibrations (src/haptique.rs) : Chrome sur Android les connaît, Safari sur iPhone non.
+        importObject.env.regions_vibrate_ok = function () {
+            return (typeof navigator.vibrate === "function") ? 1 : 0;
+        };
+        importObject.env.regions_vibrate = function (a, b, c, d, e) {
+            var m = [a, b, c, d, e];
+            while (m.length > 1 && m[m.length - 1] === 0) m.pop();
+            try { if (navigator.vibrate) navigator.vibrate(m); } catch (x) { }
+        };
     }
     miniquad_add_plugin({ register_plugin: register_plugin, name: "regions_storage", version: 1 });
 })();

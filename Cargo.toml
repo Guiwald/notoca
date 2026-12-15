@@ -49,6 +49,10 @@ min_sdk_version = 26
 android_version = 36
 target_sdk_version = 36
 
+# Vibrations (permission ordinaire, accordée à l'installation).
+[[package.metadata.android.permission]]
+name = "android.permission.VIBRATE"
+
 [package.metadata.android.application_attributes]
 "android:roundIcon" = "@mipmap/ic_launcher_round"
 

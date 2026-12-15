@@ -9,6 +9,7 @@ mod effects;
 mod fetes;
 mod fetes_lot2;
 mod gfx;
+mod haptique;
 mod illustrations;
 mod i18n;
 mod lucifer;
@@ -1368,6 +1369,10 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             // L'ambiance : toujours là (la musique de base, puis celles des univers gagnées), un seul interrupteur.
             v.push((T::VolAmbient, None, false, 13));
         }
+        // Les vibrations : seulement là où le téléphone ou le navigateur sait vibrer.
+        if haptique::possible() {
+            v.push((T::Vibrations, None, !s.no_vibrate, 15));
+        }
         v.extend([
             (T::AutoCross, Some(T::AutoCrossDesc), s.auto_cross, 1),
             // Les vies (docs/idees/vies.md).
@@ -1439,6 +1444,10 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                 6 => s.reduce_motion = !s.reduce_motion,
                 7 => s.quick_replay = !s.quick_replay,
                 8 => s.left_handed = !s.left_handed,
+                15 => {
+                    s.no_vibrate = !s.no_vibrate;
+                    s.vibre(30);
+                }
                 _ => s.pair_dots = !s.pair_dots,
             }
             ctx.save.store();
