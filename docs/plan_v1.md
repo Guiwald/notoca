@@ -424,5 +424,24 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     Latest : `notoca-v1.4.1.apk` (2 628 621 octets, `fr.guiwald.regions`, versionCode 37, versionName 1.4.1,
     arm64-v8a et armeabi-v7a), signée avec la clé de release, même certificat que la v1.3.0 et la v1.4.0 :
     elle s'installe par-dessus. Non vérifié : un vrai téléphone, le gain sur le web.
+- **v1.4.2** (publication en cours, 20/12/2026 ; feu vert du propriétaire : « Publie »). `Cargo.toml` passe en
+  1.4.2. Contenu : main tel qu'il était après la v1.4.1, plus les trois changements ci-dessous, rien d'autre.
+  - **Les vies sont allumées pour une sauvegarde neuve** (`e2bda00`, demande du propriétaire du 12/12 : « Il faut
+    mettre le système de vies par défault. »). Trois ampoules d'emblée ; à la première grille avec des cœurs, la
+    phrase « Une erreur coûte un cœur. Tu en as trois. » passe une fois. Une sauvegarde existante garde son
+    réglage. Règles dans `docs/idees/vies.md`.
+  - **L'à-coup du tout premier lancement est corrigé** (`29f57d2`). Le préchauffage des glyphes de la v1.4.1
+    n'avait pas lieu quand le jeu s'ouvre sur le tutoriel : c'est le chemin de tout nouveau joueur. Il attend
+    maintenant la deuxième image de l'accueil, une fois par lancement. Mesuré sur l'émulateur, sauvegarde
+    neuve : à l'entrée de la première grille après le tutoriel, 8 envois de l'atlas avant la correction, 0
+    après ; le démarrage sur l'accueil ne change pas.
+  - **Les vibrations** (`cc4f8f4`, `6b17131`) : poser une pièce ; une pièce refusée (deux coups quand elle coûte
+    un cœur) ; une partie perdue ou le temps écoulé au contre-la-montre ; une grille résolue, puis un coup par
+    étoile ; un déblocage ; le secret de l'accueil. Sur Android (permission VIBRATE, accordée à
+    l'installation) et dans un navigateur qui sait vibrer (pas sur iPhone).
+    - **Elles se coupent dans les réglages** : « Vibrations », actif par défaut, sauvegardé, indépendant du son.
+      Une sauvegarde d'avant ce réglage garde les vibrations.
+    - **Essayées sur émulateur seulement**, pas encore sur un vrai téléphone.
+  - Reste : pousser, taguer `v1.4.2` et vérifier la release.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
