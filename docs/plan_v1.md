@@ -424,8 +424,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     Latest : `notoca-v1.4.1.apk` (2 628 621 octets, `fr.guiwald.regions`, versionCode 37, versionName 1.4.1,
     arm64-v8a et armeabi-v7a), signée avec la clé de release, même certificat que la v1.3.0 et la v1.4.0 :
     elle s'installe par-dessus. Non vérifié : un vrai téléphone, le gain sur le web.
-- **v1.4.2** (publication en cours, 20/12/2026 ; feu vert du propriétaire : « Publie »). `Cargo.toml` passe en
-  1.4.2. Contenu : main tel qu'il était après la v1.4.1, plus les trois changements ci-dessous, rien d'autre.
+- **v1.4.2 publiée et vérifiée** (20/12/2026, tag `v1.4.2` sur `aa13a4a`, versionCode 39,
+  https://github.com/Guiwald/notoca/releases/tag/v1.4.2 ; feu vert du propriétaire : « Publie »). `Cargo.toml`
+  passe en 1.4.2. Contenu : main tel qu'il était après la v1.4.1, plus les trois changements ci-dessous, rien
+  d'autre.
   - **Les vies sont allumées pour une sauvegarde neuve** (`e2bda00`, demande du propriétaire du 12/12 : « Il faut
     mettre le système de vies par défault. »). Trois ampoules d'emblée ; à la première grille avec des cœurs, la
     phrase « Une erreur coûte un cœur. Tu en as trois. » passe une fois. Une sauvegarde existante garde son
@@ -442,6 +444,15 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     - **Elles se coupent dans les réglages** : « Vibrations », actif par défaut, sauvegardé, indépendant du son.
       Une sauvegarde d'avant ce réglage garde les vibrations.
     - **Essayées sur émulateur seulement**, pas encore sur un vrai téléphone.
-  - Reste : pousser, taguer `v1.4.2` et vérifier la release.
+  - **Publiée** le 20/12 : main poussé à `aa13a4a`, runs Web et Android au vert, site redéployé (cache du
+    service worker en 1.4.2). L'APK du push (1.4.2-dev.38, clé de release) installée sur l'émulateur par-dessus
+    la v1.4.1 publiée : la sauvegarde est gardée (grilles et étoiles), les vies restent éteintes pour cette
+    sauvegarde, « Vibrations » est actif ; poser une pièce vibre (10 ms), rallumer le réglage aussi (30 ms), et
+    réglage éteint, une pièce refusée ne vibre pas ; aucun plantage. Tag annoté `v1.4.2`, run Android du tag
+    au vert (APK et Release). Release marquée Latest, avec ses notes : `notoca-v1.4.2.apk` (2 636 813 octets,
+    `fr.guiwald.regions`, versionCode 39, versionName 1.4.2, arm64-v8a et armeabi-v7a, permission VIBRATE),
+    signée avec la clé de release, même certificat que la v1.4.1 : elle s'installe par-dessus et garde la
+    sauvegarde. Non vérifié : un vrai téléphone ; sur Android, la vibration d'une pièce refusée réglage
+    allumé et celle d'une grille résolue (vue seulement dans le navigateur).
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
