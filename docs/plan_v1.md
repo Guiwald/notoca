@@ -115,7 +115,7 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
 ### Versions publiées pendant la v1
 
 - **v0.2.0** (29/11/2026) : Expert et ses deux variantes, Épreuve d'entrée, leçon muette, bouton « maison »
-  en jeu (demande de Guillaume), sauvegarde blindée. Vérifiée : APK (signature, versionName 0.2.0), mise à jour
+  en jeu (demande du propriétaire), sauvegarde blindée. Vérifiée : APK (signature, versionName 0.2.0), mise à jour
   par-dessus la v0.1.1 sur l'émulateur (progression gardée), web (Épreuve, leçon, variante cavalier).
 - **v0.3.0** (29/11/2026) : Lucifer (mise en scène de l'étoile du matin, Livre des aurores, la Porte), défi du
   jour (Rideau, archive, message partagé, série, Collier), Brouillon, Chrono (Échelle, pénalités, Fantôme), et le
@@ -147,7 +147,7 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   Vérifié sur l'émulateur : défilement des réglages, envoi du code (feuille de partage), copie, collage,
   confirmation et restauration, volumes, langue du système lue en UTF-16. Sur le web : la cérémonie (toucher ignoré pendant l'attente, `seen` écrit à la
   fermeture, patine, Carnet, `flawless`).
-- **v1.0.0** (en préparation, 29/11/2026) : après un premier test avec une débutante (retours de Guillaume) :
+- **v1.0.0** (en préparation, 29/11/2026) : après un premier test avec une débutante (retours du propriétaire) :
   - **Tutoriel refait** (`tuto.rs`) : neuf écrans, une règle par écran, avec une phrase (six langues) et la zone
     concernée allumée (liseré qui bat) ; le joueur fait le geste, l'écran suivant vient seul. Toucher (croix,
     puis hérisson), un par ligne, un par colonne, jamais collés, un par couleur (que rien ne disait avant), la
