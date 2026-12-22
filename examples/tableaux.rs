@@ -145,6 +145,7 @@ async fn main() {
                 continue;
             };
             let mut e = Etat::new([0; 10], v(1), v(23) > 0.0);
+            e.premier = scene as usize % 5 * 10;
             for i in 0..10 {
                 e.boites[i] = v(3 + i as i32) as u8;
                 e.depuis[i] = v(13 + i as i32);
@@ -186,13 +187,17 @@ async fn main() {
                 let b = std::array::from_fn(|i| if j == 4 { [3, 0, 2, 1, 3, 2, 0, 3, 1, 2][i] } else { j as u8 });
                 e = Etat::new(b, e.t, false);
                 e.depuis = [0.0; 10];
+                e.premier = k % 5 * 10;
             }
         }
         // Les vingt places, une ligne par campagne ; les tableaux à venir restent pâles.
         for (j, s2) in TABLEAUX.iter().enumerate() {
             let r = Rect::new(36.0 + 131.0 * (j % 5) as f32, 1104.0 + 44.0 * (j / 5) as f32, 122.0, 38.0);
             match s2 {
-                Some(s2) if bouton(&f, r, s2.nom, j == k) => k = j,
+                Some(s2) if bouton(&f, r, s2.nom, j == k) => {
+                    k = j;
+                    e.premier = k % 5 * 10;
+                }
                 Some(_) => {}
                 None => rrect(r.x, r.y, r.w, r.h, 19.0, alpha(WHITE, 0.4)),
             }

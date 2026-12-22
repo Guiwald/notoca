@@ -104,6 +104,8 @@ pub struct Etat {
     pub depuis: [f32; 10],
     /// Animations réduites.
     pub calme: bool,
+    /// Combien de niveaux de la campagne précèdent ce tableau : ses silhouettes comptent à partir du suivant.
+    pub premier: usize,
 }
 
 /// Le décalage de l'horloge de l'objet `i` : ils ne bougent pas tous ensemble.
@@ -115,7 +117,7 @@ const LONGTEMPS: f32 = 1000.0;
 
 impl Etat {
     pub fn new(boites: [u8; 10], t: f32, calme: bool) -> Etat {
-        Etat { t, boites, avant: boites, depuis: [LONGTEMPS; 10], calme }
+        Etat { t, boites, avant: boites, depuis: [LONGTEMPS; 10], calme, premier: 0 }
     }
 
     pub fn gagne(&mut self, i: usize, n: u8) {
@@ -203,10 +205,16 @@ pub fn dessine_objet(f: &Font, o: &Objet, i: usize, pied: Vec2, g: f32, boites: 
     let plume = |mode: Mode| outils::plume(pied, g, mode, s.encre).plie(Vec2::ZERO, 0.0, 1.0 + 0.5 * rebond, 1.0 - rebond);
     if boites == 0 {
         let (fond, bord) = s.vide[(o.pose == Pose::Air) as usize];
-        let e = 7.0 * g / o.g;
-        (o.dessin)(&plume(Mode::Contour { ep: e, col: hex(bord), tirets: true }), None);
+        let ep = 7.0 * g / o.g;
+        (o.dessin)(&plume(Mode::Contour { ep, col: hex(bord), tirets: true }), None);
         (o.dessin)(&plume(Mode::Aplat(hex(fond))), None);
-        text_c(f, &(i + 1).to_string(), pied.x + o.numero.0 * g, pied.y + o.numero.1 * g, 34.0 * g / o.g, hex(bord));
+        // Le numéro du niveau, cerné du fond pour rester lisible sur une forme étroite.
+        let (n, m, u) = ((e.premier + i + 1).to_string(), pied + vec2(o.numero.0, o.numero.1) * g, g / o.g);
+        for k in 0..12 {
+            let d = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 12.0) * 3.2 * u;
+            text_c(f, &n, m.x + d.x, m.y + d.y, 33.0 * u, hex(fond));
+        }
+        text_c(f, &n, m.x, m.y, 33.0 * u, hex(bord));
         return;
     }
     if o.pose == Pose::Sol {
