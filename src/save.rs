@@ -1110,6 +1110,21 @@ mod tests {
         assert_eq!((c.skill, c.level, c.version), (0, 5, 1), "la corsée en cours se reprend");
     }
 
+    /// Une partie neuve n'a rien à convertir : les boîtes gagnées ensuite restent aux lancements suivants.
+    #[test]
+    fn une_partie_neuve_garde_ses_boites() {
+        // Comme à l'ouverture du jeu sans sauvegarde.
+        let mut s = SaveData::default();
+        s.upgrade();
+        s.version_won(Skill::Medium, 0, 2, 3, 80, true);
+        s.version_won(Skill::Easy, 11, 1, 2, 60, true);
+        for _ in 0..2 {
+            s = SaveData::parse(&s.to_json()).unwrap();
+            s.upgrade();
+        }
+        assert_eq!((s.level_stars(Skill::Medium, 0), s.level_stars(Skill::Easy, 11)), (3, 2));
+    }
+
     /// Une grille en cours d'un niveau qui n'avait pas de boîtes est sa version normale.
     #[test]
     fn une_grille_en_cours_devient_la_normale() {
