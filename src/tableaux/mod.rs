@@ -8,6 +8,7 @@
 pub mod bivouac;
 pub mod coffre;
 pub mod ferme;
+pub mod fete;
 pub mod gouter;
 pub mod outils;
 pub mod petit_moulin;
@@ -39,7 +40,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&recif::SCENE),
     Some(&sous_bois::SCENE),
     None,
-    None,
+    Some(&fete::SCENE),
     // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
     None,
     None,
