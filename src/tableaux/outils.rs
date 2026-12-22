@@ -5,12 +5,48 @@ use macroquad::prelude::*;
 
 use crate::gfx::{alpha, mix, rgb};
 use crate::plume::*;
+/// La courbe fermée avec tous ses points, six par point donné : pour qui les prend par leur rang.
+pub use crate::plume::lisse as lisse_fine;
 
 pub const PI: f32 = std::f32::consts::PI;
 pub const TAU: f32 = std::f32::consts::TAU;
 
 /// Le trait d'une esquisse, comme dans `plume.rs`.
 const TRAIT_PALE: Color = rgb(170, 157, 143);
+
+/// Les rangs des points d'un contour qui comptent : ceux qui s'en écartent de moins de `tol` sont presque alignés, l'œil ne
+/// les voit pas, et le téléphone dessine d'autant moins.
+pub fn epure(q: &[Vec2], tol: f32) -> Vec<usize> {
+    let mut g = Vec::with_capacity(q.len());
+    let mut k = 0;
+    for i in 0..q.len() {
+        if i > 0 && i + 1 < q.len() {
+            let d = (q[i + 1] - q[k]).normalize_or_zero();
+            if d.dot(q[i] - q[k]) >= 0.0 && (k + 1..=i).all(|j| d.perp_dot(q[j] - q[k]).abs() < tol) {
+                continue;
+            }
+        }
+        g.push(i);
+        k = i;
+    }
+    g
+}
+
+/// Un contour fermé sans ses points presque alignés, à une fraction de pixel près.
+fn allege(q: Vec<Vec2>) -> Vec<Vec2> {
+    let (lo, hi) = q.iter().fold((Vec2::MAX, Vec2::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+    epure(&q, (0.004 * (hi - lo).max_element()).min(0.12)).into_iter().map(|i| q[i]).collect()
+}
+
+/// La courbe fermée de `plume.rs`, allégée : chaque forme se dessine jusqu'à quatre fois (sa lueur, son trait, son fond).
+pub fn lisse(p: &[(f32, f32)]) -> Vec<Vec2> {
+    allege(lisse_fine(p))
+}
+
+/// Le nuage de `plume.rs`, allégé de même.
+pub fn bosses(cx: f32, cy: f32, rx: f32, ry: f32, n: usize, creux: f32, phase: f32) -> Vec<Vec2> {
+    allege(crate::plume::bosses(cx, cy, rx, ry, n, creux, phase))
+}
 
 /// Une oscillation de -1 à 1, ou 0 quand l'objet pose.
 pub fn onde(vie: Option<f32>, periode: f32, phase: f32) -> f32 {

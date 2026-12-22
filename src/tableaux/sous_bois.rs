@@ -62,6 +62,7 @@ impl Lot<'_> {
 
     /// Un trait de crayon d'épaisseur `ep`, qui se referme ou non.
     fn trace(&mut self, q: &[Vec2], ep: f32, ferme: bool) {
+        let q = &epure(q, 0.16).into_iter().map(|i| q[i]).collect::<Vec<_>>()[..];
         let (n, m) = (q.len(), q.len() + ferme as usize);
         let Mode::Peint(k) = self.p.mode else { return };
         if self.i.len() + m * 6 > 4800 {
@@ -112,6 +113,9 @@ impl Lot<'_> {
 
     /// Une petite forme pleine, en éventail.
     fn plein(&mut self, q: &[Vec2], haut: Color, bas: Color) {
+        // Jusqu'à huit points, ce sont des feuilles, des gouttes et des plaques, toutes bombées : pas besoin de centre.
+        let bombe = q.len() <= 8;
+        let q = &epure(q, 0.16).into_iter().map(|i| q[i]).collect::<Vec<_>>()[..];
         let n = q.len();
         if self.i.len() + n * 3 > 4800 {
             self.verse();
@@ -120,6 +124,15 @@ impl Lot<'_> {
         let c = |v: Vec2| mix4(haut, bas, (v.y - lo) / (hi - lo).max(0.01));
         let m = q.iter().copied().sum::<Vec2>() / n as f32;
         let k = self.v.len() as u16;
+        if bombe {
+            for (i, &v) in q.iter().enumerate() {
+                self.sommet(v, c(v));
+                if i > 1 {
+                    self.i.extend([k, k + i as u16 - 1, k + i as u16]);
+                }
+            }
+            return;
+        }
         self.sommet(m, c(m));
         for (i, &v) in q.iter().enumerate() {
             self.sommet(v, c(v));
@@ -129,8 +142,9 @@ impl Lot<'_> {
 
     /// Un fil qui s'amincit de `a` à `b`.
     fn fil(&mut self, q: &[Vec2], a: f32, b: f32, c: Color) {
-        let n = q.len();
-        self.grille(n, 2, |i, j| {
+        let (n, g) = (q.len(), epure(q, 0.16));
+        self.grille(g.len(), 2, |i, j| {
+            let i = g[i];
             let d = (q[(i + 1).min(n - 1)] - q[i.saturating_sub(1)]).normalize_or_zero();
             let e = (a + (b - a) * i as f32 / (n - 1) as f32) * (j as f32 - 0.5);
             (q[i] + vec2(-d.y, d.x) * e, c)
@@ -165,14 +179,14 @@ fn oeil(p: &Plume, x: f32, y: f32, r: f32, vie: Option<f32>, per: f32) {
 /// Une feuille de chêne, de longueur `l`, posée par son pied à l'origine et couchée vers la droite.
 fn chene(l: f32, e: f32) -> Vec<Vec2> {
     let w = |u: f32| e * (PI * u.powf(0.72)).sin().max(0.0).powf(0.7) * (0.56 + 0.44 * (u * PI * 3.5 + 0.2).sin().abs());
-    let n = 34;
+    let n = 24;
     (0..=n).map(|i| i as f32 / n as f32).map(|u| vec2(u * l, -w(u))).chain((1..n).rev().map(|i| i as f32 / n as f32).map(|u| vec2(u * l, w(u)))).collect()
 }
 
 /// Une amande : une petite feuille simple, de longueur `l`, posée par son pied en (x, y).
-fn amande(x: f32, y: f32, l: f32, e: f32, a: f32) -> [Vec2; 8] {
+fn amande(x: f32, y: f32, l: f32, e: f32, a: f32) -> [Vec2; 6] {
     let r = Vec2::from_angle(a);
-    [(0.0, 0.0), (0.2, -0.36), (0.45, -0.5), (0.72, -0.36), (1.0, 0.0), (0.72, 0.36), (0.45, 0.5), (0.2, 0.36)].map(|(u, v)| vec2(x, y) + r.rotate(vec2(u * l, v * e)))
+    [(0.0, 0.0), (0.27, -0.47), (0.66, -0.45), (1.0, 0.0), (0.66, 0.45), (0.27, 0.47)].map(|(u, v)| vec2(x, y) + r.rotate(vec2(u * l, v * e)))
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -195,7 +209,7 @@ fn axe(x: f32, y: f32, d: f32, penche: f32, k: f32) -> (Vec2, f32) {
 /// s'évase et se perd dans la brume.
 #[allow(clippy::too_many_arguments)]
 fn tronc(l: &mut Lot, x: f32, y: f32, d: f32, penche: f32, s: f32, c: [u32; 3], brume: f32) {
-    const N: usize = 15;
+    const N: usize = 10;
     l.grille(N, 6, |i, j| {
         let k = (i as f32 / (N - 1) as f32).powf(1.6);
         let (m, e) = axe(x, y, d, penche, k);
@@ -365,7 +379,7 @@ fn futaie(p: &Plume, t: f32) {
     voute(p, 1, t);
     // Des buissons pâles, au pied.
     for (k, (x, y, rx, ry)) in [(20.0f32, 398.0f32, 70.0f32, 24.0f32), (150.0, 402.0, 60.0, 18.0), (240.0, 400.0, 36.0, 12.0), (440.0, 402.0, 44.0, 15.0), (540.0, 398.0, 70.0, 22.0), (640.0, 396.0, 60.0, 30.0)].into_iter().enumerate() {
-        feuillage(p, x, y, rx, ry, [[0xFBE7BC, 0xF4D6A4, 0xF3DDB8], [0xEDE3B4, 0xDFD3A2, 0xEADFBA]][k % 2], 26, 7.0, t);
+        feuillage(p, x, y, rx, ry, [[0xFBE7BC, 0xF4D6A4, 0xF3DDB8], [0xEDE3B4, 0xDFD3A2, 0xEADFBA]][k % 2], 18, 8.4, t);
     }
     lueur(p, CLAIR.x, CLAIR.y + 40.0, 360.0, 90.0, voile(BRUME, 0.75));
     lot(p, |l| {
@@ -383,7 +397,7 @@ fn voute(p: &Plume, rang: u32, t: f32) {
         let x = (k as f32 + 0.5) / n as f32 * (L + 80.0) - 40.0;
         let haut = (x - CLAIR.x).abs() / 340.0;
         let y = if rang == 0 { 66.0 } else { 22.0 } + 46.0 * haut * haut + 16.0 * des(k, 60 + rang);
-        feuillage(p, x, y - 20.0, 62.0, 40.0 + 10.0 * des(k, 62 + rang), c, 40, 12.0 + 3.0 * rang as f32, t);
+        feuillage(p, x, y - 20.0, 62.0, 40.0 + 10.0 * des(k, 62 + rang), c, 28, 14.0 + 3.0 * rang as f32, t);
     }
 }
 
@@ -430,8 +444,8 @@ fn clairiere(p: &Plume, t: f32) {
     ruisseau(p, t);
     // Les feuilles tombées : petites et serrées au loin, larges devant.
     lot(p, |l| {
-        for k in 0..380u32 {
-            let u = (k as f32 + des(k, 71)) / 380.0;
+        for k in 0..280u32 {
+            let u = (k as f32 + des(k, 71)) / 280.0;
             let y = 408.0 + 392.0 * u.powf(1.15);
             let x = des(k, 72) * (L + 20.0) - 10.0;
             let g = 3.4 + 11.0 * u * (0.7 + 0.6 * des(k, 73));
@@ -439,7 +453,9 @@ fn clairiere(p: &Plume, t: f32) {
             let c = hex(ROUX[(des(k, 75) * 6.99) as usize]);
             let f = 0.4 + 0.55 * u;
             let q = amande(0.0, 0.0, g, g * 0.6, a).map(|v| vec2(x + v.x, y + v.y * 0.55));
-            l.plein(&q.map(|v| v + vec2(0.5, 1.4)), voile(0x7A4A4A, 0.22 * f), voile(0x7A4A4A, 0.22 * f));
+            if u > 0.3 {
+                l.plein(&q.map(|v| v + vec2(0.5, 1.4)), voile(0x7A4A4A, 0.22 * f), voile(0x7A4A4A, 0.22 * f));
+            }
             l.plein(&q, alpha(c, f), alpha(c, f));
         }
     });
@@ -517,18 +533,18 @@ fn tourbillon(p: &Plume, t: f32, fini: f32) {
     // Le souffle d'or : vif quand il passe devant, voilé quand il passe derrière.
     lot(p, |l| {
         for brin in 0..3 {
-            l.grille(80, 7, |i, j| {
-                let s = i as f32 / 79.0;
+            l.grille(46, 5, |i, j| {
+                let s = i as f32 / 45.0;
                 let (v, a) = vis(s, brin as f32);
-                let e = (4.0 + 15.0 * s) * (1.0 + 0.4 * a.sin()) * [-1.0, -0.6, -0.24, 0.0, 0.24, 0.6, 1.0][j];
+                let e = (4.0 + 15.0 * s) * (1.0 + 0.4 * a.sin()) * [-1.0, -0.5, 0.0, 0.5, 1.0][j];
                 let f = fini * (0.56 + 0.4 * a.sin()) * (s * PI).sin().max(0.0).powf(0.5);
-                let c = [0xFFAE34, 0xFFB93E, 0xFFDE7C, 0xFFFBE2, 0xFFDE7C, 0xFFB93E, 0xFFAE34][j];
-                (v + vec2(0.0, e), voile(c, f * [0.0, 0.55, 0.85, 1.0, 0.85, 0.55, 0.0][j]))
+                let c = [0xFFAE34, 0xFFC352, 0xFFFBE2, 0xFFC352, 0xFFAE34][j];
+                (v + vec2(0.0, e), voile(c, f * [0.0, 0.66, 1.0, 0.66, 0.0][j]))
             });
         }
     });
     lot(p, |l| {
-        const N: u32 = 190;
+        const N: u32 = 140;
         // D'abord les feuilles de derrière.
         for devant in [false, true] {
             for k in 0..N {
@@ -548,14 +564,14 @@ fn tourbillon(p: &Plume, t: f32, fini: f32) {
                 if (a.sin() > 0.0) != devant {
                     continue;
                 }
-                let g = (19.0 + 5.0 * a.sin()) * (0.8 + 0.45 * des(k, 124)) * (0.6 + 0.55 * u.min(0.74));
+                let g = (20.5 + 5.0 * a.sin()) * (0.8 + 0.45 * des(k, 124)) * (0.6 + 0.55 * u.min(0.74));
                 let r = a + 1.2 + t * 0.6 + 4.0 * des(k, 125);
                 let e = g * (0.32 + 0.34 * (t * 1.1 + k as f32 * 1.7).sin().abs());
                 let c = [0xFFC232u32, 0xFF9E2C, 0xFFD860, 0xF27C2C, 0xFFCB45][(des(k, 126) * 4.99) as usize];
                 let f = fini * f * (0.86 + 0.14 * a.sin());
                 let q = amande(v.x, v.y, g, e, r).map(|w| w - Vec2::from_angle(r) * g * 0.5);
                 l.plein(&q, alpha(mix(hex(c), WHITE, 0.22), f), alpha(hex(c), f));
-                l.fil(&[q[0], q[4]], 1.6, 0.6, voile(0xB9561E, 0.7 * f));
+                l.fil(&[q[0], q[3]], 1.6, 0.6, voile(0xB9561E, 0.7 * f));
             }
         }
         // Des étincelles, dans le tourbillon.
@@ -653,7 +669,7 @@ for (x, y, h, r, s) in [(43.0f32, 350.0f32, 84.0f32, 8.0f32, 1.0f32), (606.0, 33
         }
     });
     for (x, y, rx, ry, c) in [(604.0, 2.0, 92.0, 54.0, 1), (40.0, -2.0, 98.0, 56.0, 0), (184.0, -18.0, 92.0, 42.0, 1), (474.0, -20.0, 80.0, 40.0, 0)] {
-        feuillage(p, x, y, rx, ry, [[0xF5B467, 0xDD8A55, 0xBD6A4E], [0xF7C272, 0xE39C5A, 0xC67A54]][c], 70, 17.0, t);
+        feuillage(p, x, y, rx, ry, [[0xF5B467, 0xDD8A55, 0xBD6A4E], [0xF7C272, 0xE39C5A, 0xC67A54]][c], 52, 19.0, t);
     }
 }
 
@@ -661,7 +677,7 @@ for (x, y, h, r, s) in [(43.0f32, 350.0f32, 84.0f32, 8.0f32, 1.0f32), (606.0, 33
 fn devant(p: &Plume, e: &Etat) {
     let t = e.heure();
     lot(p, |l| {
-        for (dx, dy, a) in [(-2.2, 0.6, 0.3), (2.0, -1.2, 0.3), (0.0, 0.0, 0.72)] {
+        for (dx, dy, a) in [(-1.8, 0.8, 0.42), (0.0, 0.0, 0.74)] {
             fougere(l, -4.0 + dx, 812.0 + dy, 92.0, &[-0.3, 0.02, 0.3], [0x8E4F46, 0xDE955C], a, t);
             fougere(l, 8.0 + dx, 826.0 + dy, 72.0, &[0.5, 0.95], [0x8E4F46, 0xE3A263], a, t);
             fougere(l, 650.0 + dx, 814.0 + dy, 112.0, &[0.2, -0.08, -0.34], [0x8E4F46, 0xDE955C], a, t);
@@ -784,10 +800,15 @@ fn erable(p: &Plume, vie: Option<f32>) {
 }
 
 /// Une écaille de pomme de pin, posée par son pied à l'origine : large, pointue, sa lèvre claire.
-fn ecaille(p: &Plume, g: f32, k: f32) {
+fn ecaille(p: &Plume, g: f32, k: f32, saillie: bool) {
     let v = |pts: &[(f32, f32)]| -> Vec<Vec2> { lisse(pts).into_iter().map(|v| v * g).collect() };
-    p.forme(&v(&[(-15.0, 5.0), (-19.0, -4.0), (-12.0, -12.0), (-3.0, -16.0), (0.0, -20.0), (3.0, -16.0), (12.0, -12.0), (19.0, -4.0), (15.0, 5.0), (0.0, 9.0)]), mele(0xD99E6C, 0xB4764F, k), mele(0x8E5640, 0x6B3C32, k));
+    let bord = v(&[(-15.0, 5.0), (-19.0, -4.0), (-12.0, -12.0), (-3.0, -16.0), (0.0, -20.0), (3.0, -16.0), (12.0, -12.0), (19.0, -4.0), (15.0, 5.0), (0.0, 9.0)]);
+    // Seules les écailles du bord dépassent du fruit : les autres ne comptent pas dans la silhouette ni dans la lueur.
+    if saillie && !matches!(p.mode, Mode::Peint(_)) {
+        p.forme(&bord, WHITE, WHITE);
+    }
     lot(p, |l| {
+        l.cerne(&bord, p.ep, mele(0xD99E6C, 0xB4764F, k), mele(0x8E5640, 0x6B3C32, k));
         l.plein(&v(&[(-16.4, -4.4), (-11.0, -10.4), (0.0, -15.6), (11.0, -10.4), (16.4, -4.4), (9.0, -6.6), (0.0, -9.6), (-9.0, -6.6)]), mele(0xFFEBC8, 0xEDC598, k), mele(0xF7D2A2, 0xD9A67A, k));
         l.fil(&[vec2(0.0, -7.6) * g, vec2(0.0, 1.0) * g], 2.6, 1.0, voile(0x5A2E26, 0.5));
     });
@@ -808,7 +829,7 @@ fn pomme(p: &Plume, vie: Option<f32>) {
             let u = if n == 1 { 0.0 } else { 2.0 * i as f32 / (n - 1) as f32 - 1.0 };
             let libre = if r == 4 && i == n - 1 { ouvre } else { 0.0 };
             let e = q.va(u * w, y + 3.4 * (1.0 - u * u)).plie(Vec2::ZERO, u * (0.62 + 0.04 * r as f32) + 0.55 * libre, 1.0 - 0.14 * u.abs(), 1.0 + 0.2 * libre).trait_de(3.0);
-            ecaille(&e, g, (0.34 + 0.4 * u + 0.03 * r as f32).clamp(0.0, 1.0));
+            ecaille(&e, g, (0.34 + 0.4 * u + 0.03 * r as f32).clamp(0.0, 1.0), u.abs() > 0.9 || n < 3);
         }
     }
     // La goutte de résine : elle s'étire, brille.
@@ -928,7 +949,7 @@ fn panier(p: &Plume, vie: Option<f32>) {
                     continue;
                 }
                 let a = (i as f32 + 0.5) * pas - PI * 0.5;
-                let brin: Vec<Vec2> = (0..14).map(|j| { let f = j as f32 / 14.0 * TAU; pt((a + 1.04 * pas * f.cos()).clamp(-1.52, 1.52), v + 0.064 * f.sin() * (1.0 - 0.25 * f.cos().powi(4))) }).collect();
+                let brin: Vec<Vec2> = (0..8).map(|j| { let f = (j as f32 + 0.5) / 8.0 * TAU; pt((a + 1.04 * pas * f.cos()).clamp(-1.52, 1.52), v + 0.068 * f.sin() * (1.0 - 0.25 * f.cos().powi(4))) }).collect();
                 let k = (0.62 - 0.5 * a.sin() - 0.12 * v).clamp(0.0, 1.0);
                 l.cerne(&brin, 1.9, mele(0xCF9658, 0xFFE3AC, k), mele(0xA86C3C, 0xE3AC6A, k));
             }
@@ -943,7 +964,7 @@ fn panier(p: &Plume, vie: Option<f32>) {
             let a = -PI * 0.5 + PI * (i as f32 + 0.5) / 19.0;
             let m = pt(a, 0.0);
             let e = 3.0 + 4.4 * a.cos();
-            l.cerne(&ellipse(m.x, m.y, e + 2.4, 4.2, -0.5 - 0.5 * a.sin(), 12), 1.9, mele(0xF0C083, 0xFFEBBE, 0.5 - 0.5 * a.sin()), mele(0xBD8048, 0xE0A562, 0.5 - 0.5 * a.sin()));
+            l.cerne(&ellipse(m.x, m.y, e + 2.5, 4.4, -0.5 - 0.5 * a.sin(), 8), 1.9, mele(0xF0C083, 0xFFEBBE, 0.5 - 0.5 * a.sin()), mele(0xBD8048, 0xE0A562, 0.5 - 0.5 * a.sin()));
         }
     });
     // Une châtaigne a roulé.
@@ -1204,7 +1225,7 @@ fn rateau(p: &Plume, vie: Option<f32>) {
             let c = hex([0xF7C564u32, 0xE9764A, 0xF2A24C, 0xDB5B44, 0xFADB8A, 0xC96A44][(des(k, 235) * 5.99) as usize]);
             let q = amande(x, y - 7.0, g, g * 0.66, a);
             l.cerne(&q, 1.9, mix(c, WHITE, 0.3), mix(c, WHITE, 0.04));
-            l.fil(&[q[0], q[0].lerp(q[4], 0.8)], 1.7, 0.8, voile(0x8A4030, 0.6));
+            l.fil(&[q[0], q[0].lerp(q[3], 0.8)], 1.7, 0.8, voile(0x8A4030, 0.6));
         }
     });
     for (x, y, g, a, c, s) in [(-30.0f32, -24.0f32, 32.0f32, 2.6f32, 0xF2A24Cu32, 0usize), (14.0, -34.0, 31.0, 0.5, 0xDB5B44, 1), (34.0, -14.0, 31.0, 0.24, 0xF6C764, 0), (-24.0, -10.0, 28.0, 2.9, 0xE9764A, 1)] {
@@ -1425,13 +1446,13 @@ fn cabane(p: &Plume, vie: Option<f32>) {
         }
     });
     lot(p, |l| {
-        for k in 0..150u32 {
+        for k in 0..100u32 {
             let (x, y, rx, ry) = touffes[(k % 5) as usize];
             let (a, r) = (des(k, 251) * TAU, 0.88 * des(k, 252).sqrt());
             let (px, py) = (x + vent((k % 5) as f32) + rx * r * a.cos(), y + ry * r * a.sin());
             let u = (0.5 - 0.42 * r * a.sin() + 0.4 * (des(k, 253) - 0.5)).clamp(0.0, 1.0);
             let c = if u > 0.5 { mele(0xF2A24E, 0xFFE79C, u * 2.0 - 1.0) } else { mele(0xC65A38, 0xF2A24E, u * 2.0) };
-            let q = amande(px, py, 13.0, 8.0, 0.5 + 2.2 * des(k, 254) + 0.08 * onde(vie, 2.1, k as f32));
+            let q = amande(px, py, 15.0, 9.4, 0.5 + 2.2 * des(k, 254) + 0.08 * onde(vie, 2.1, k as f32));
             l.plein(&q, c, c);
         }
     });

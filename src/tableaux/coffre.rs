@@ -809,7 +809,7 @@ fn poupee(p: &Plume, x: f32, y: f32, h: f32, a: f32, c: [(u32, u32); 3], mine: u
     let perles: Vec<_> = (0..7).map(|k| { let u = -0.84 + 0.28 * k as f32; (u * (large(-10.0) - 2.0), -7.6 + 4.0 * (1.0 - u * u), 2.3) }).collect();
     pois(&q, &perles, hex(0xFFF3D0));
     // Le tablier crème, son feston, ses fleurs.
-    let tablier = lisse(&[(0.0, -13.0), (17.0, -17.0), (26.0, -31.0), (25.0, -48.0), (14.0, -60.0), (0.0, -63.0), (-14.0, -60.0), (-25.0, -48.0), (-26.0, -31.0), (-17.0, -17.0)]);
+    let tablier = lisse_fine(&[(0.0, -13.0), (17.0, -17.0), (26.0, -31.0), (25.0, -48.0), (14.0, -60.0), (0.0, -63.0), (-14.0, -60.0), (-25.0, -48.0), (-26.0, -31.0), (-17.0, -17.0)]);
     semis(&q, tablier.iter().step_by(3).map(|v| (ellipse(v.x, v.y, 4.4, 4.4, 0.0, 10), mele(fa, 0xFFFFFF, 0.55), mele(fa, 0xFFFFFF, 0.45))));
     q.plein(&tablier, hex(0xFFFAEC), hex(0xF9E5CC));
     for s in [-1.0f32, 1.0] {

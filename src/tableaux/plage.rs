@@ -245,7 +245,7 @@ fn dauphin(p: &Plume, u: f32, a: f32) {
     // Du corps droit (`s` le long, `h` en travers) au corps cambré.
     let c = |pts: &[(f32, f32)]| -> Vec<Vec2> {
         const R: f32 = 128.0;
-        lisse(pts).into_iter().map(|v| vec2((R + v.y) * (v.x / R).sin(), R - (R + v.y) * (v.x / R).cos())).collect()
+        lisse_fine(pts).into_iter().map(|v| vec2((R + v.y) * (v.x / R).sin(), R - (R + v.y) * (v.x / R).cos())).collect()
     };
     let (dos, flanc, ventre) = (voile(0x5F8DBC, a), voile(0x86B4D4, a), voile(0xEAF4F6, a));
     for pts in [

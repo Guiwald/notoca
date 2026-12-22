@@ -21,7 +21,7 @@ use macroquad::prelude::*;
 
 use crate::anim::{part, ressort, sort};
 use crate::gfx::*;
-use crate::plume::*;
+use crate::plume::{arrondi, arrondi4, courbe, eclat, ellipse, hex, poly, remplis, ruban, terrain, Mode, Plume};
 
 /// La scène va de (0, 0) à (L, H), dans son propre repère.
 pub const L: f32 = 648.0;
