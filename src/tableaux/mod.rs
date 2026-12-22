@@ -6,12 +6,15 @@
 //! couleurs. Boîte dorée : il s'anime et brille. Trente boîtes : une surprise, que rien n'annonce.
 
 pub mod bivouac;
+pub mod coffre;
 pub mod ferme;
+pub mod fete;
 pub mod gouter;
 pub mod outils;
 pub mod petit_moulin;
 pub mod plage;
 pub mod recif;
+pub mod sous_bois;
 
 use macroquad::prelude::*;
 
@@ -31,13 +34,13 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&gouter::SCENE),
     Some(&plage::SCENE),
     Some(&ferme::SCENE),
-    None,
+    Some(&coffre::SCENE),
     // Moyen : Le Bivouac, Le Récif, Le Sous-bois, L'Hiver au chalet, La Fête foraine.
     Some(&bivouac::SCENE),
     Some(&recif::SCENE),
+    Some(&sous_bois::SCENE),
     None,
-    None,
-    None,
+    Some(&fete::SCENE),
     // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
     None,
     None,
