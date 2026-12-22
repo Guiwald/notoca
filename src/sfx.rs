@@ -59,11 +59,18 @@ pub struct Audio {
     /// Les volumes séparés (verdict §9.6), de 0 à 1 : les effets (et les tics), la mélodie (les notes).
     pub fx: f32,
     pub melody: f32,
+    /// L'essai du son de la croix : le choix et ses sons.
+    #[cfg(feature = "croix-essai")]
+    pub essai: crate::croix_choix::Sons,
 }
 
 impl Audio {
     pub fn silent() -> Audio {
-        Audio { sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0, melody: 1.0 }
+        Audio {
+            #[cfg(feature = "croix-essai")]
+            essai: Default::default(),
+            sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0, melody: 1.0,
+        }
     }
 
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
@@ -98,7 +105,11 @@ impl Audio {
                 ticks.push(snd);
             }
         }
-        Audio { sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0, melody: 1.0 }
+        Audio {
+            #[cfg(feature = "croix-essai")]
+            essai: crate::croix_choix::charger().await,
+            sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0, melody: 1.0,
+        }
     }
 
     /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
@@ -117,8 +128,21 @@ impl Audio {
         !self.sounds.is_empty()
     }
 
+    /// Une croix enlevée : l'effacement (dans l'essai du son de la croix, celui qui va avec le son choisi).
+    pub fn uncross(&self) {
+        #[cfg(feature = "croix-essai")]
+        if self.enabled && self.fx > 0.0 && self.essai.jouer(false, self.fx) {
+            return;
+        }
+        self.play(Sfx::Erase);
+    }
+
     pub fn play_vol(&self, kind: Sfx, volume: f32) {
         if !self.enabled || self.fx <= 0.0 {
+            return;
+        }
+        #[cfg(feature = "croix-essai")]
+        if kind == Sfx::Cross && self.essai.jouer(true, volume * self.fx) {
             return;
         }
         if let Some((_, s)) = self.sounds.iter().find(|(k, _)| *k == kind) {
@@ -273,7 +297,7 @@ pub async fn scale(t: Timbre) -> Vec<Sound> {
 // Synthèse
 // ---------------------------------------------------------------------------------------------------
 
-fn wav(samples: &[f32]) -> Vec<u8> {
+pub fn wav(samples: &[f32]) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data_len as usize);
     out.extend_from_slice(b"RIFF");

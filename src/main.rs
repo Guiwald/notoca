@@ -3,6 +3,8 @@
 mod android;
 mod apercu;
 mod chrono_screen;
+#[cfg(feature = "croix-essai")]
+mod croix_choix;
 mod collection;
 mod daily_screen;
 mod effects;

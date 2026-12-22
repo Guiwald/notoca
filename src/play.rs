@@ -628,7 +628,7 @@ impl Play {
             }
             Tap::Uncrossed => {
                 self.trace.uncrossed(i);
-                ctx.audio.play(Sfx::Erase);
+                ctx.audio.uncross();
             }
             Tap::Placed => {
                 self.trace.placed(i);
@@ -1278,6 +1278,10 @@ impl Play {
             }
             return PlayAction::None;
         }
+        #[cfg(feature = "croix-essai")]
+        if !matches!(self.kind, PlayKind::Tutorial(_)) {
+            crate::croix_choix::toucher(inp, ctx);
+        }
         self.elapsed += dt;
         let before = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints);
         // Outils du bas : Annuler, Refaire, Brouillon, Indice (pas dans le tutoriel, où ils sont cachés).
@@ -1416,7 +1420,7 @@ impl Play {
                 self.hint = None;
             }
             if erased {
-                ctx.audio.play(Sfx::Erase);
+                ctx.audio.uncross();
                 self.trace.other();
                 self.hint = None;
             }
@@ -1790,6 +1794,10 @@ impl Play {
         }
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             self.draw_tools(ctx, u, inp);
+            #[cfg(feature = "croix-essai")]
+            if self.outcome.is_none() {
+                crate::croix_choix::dessiner(inp, ctx, u);
+            }
         }
         self.draw_hint_text(ctx, u);
         if self.loupe {
