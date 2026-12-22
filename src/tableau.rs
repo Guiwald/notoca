@@ -176,11 +176,11 @@ struct Cle {
 }
 
 struct Gardee {
-    /// Deux fois plus grande que l'image : quatre points pour un, qui se fondent à la recopie. C'est le lissage des
-    /// bords, que les textures n'ont pas d'elles-mêmes dans un navigateur.
-    cible: RenderTarget,
-    /// Recopie sans mélange : là où la scène a peint en transparence, la texture n'est pas tout à fait opaque.
-    copie: Material,
+    /// La texture, deux fois plus grande que l'image : quatre points pour un, qui se fondent à la recopie (c'est le
+    /// lissage des bords, que les textures n'ont pas d'elles-mêmes dans un navigateur). Et sa recopie sans mélange : là
+    /// où la scène a peint en transparence, la texture n'est pas tout à fait opaque.
+    /// Rien si le téléphone refuse cette recopie : l'image se dessine alors à chaque fois, comme les autres.
+    rendu: Option<(RenderTarget, Material)>,
     cle: Cle,
     /// Combien de fois la redessiner encore. Deux fois après un changement : à la première, une lettre nouvelle peut
     /// déplacer les autres dans l'atlas de la police.
@@ -221,21 +221,22 @@ fn petite_image(ctx: &Ctx, skill: Skill, d: usize, e: &Etat, view: Rect) {
     GARDEE.with_borrow_mut(|g| {
         if g.as_ref().map_or(true, |g| g.cle.px != cle.px) {
             let source = ShaderSource::Glsl { vertex: COPIE_SOMMET, fragment: COPIE_POINT };
-            *g = load_material(source, MaterialParams::default()).ok().map(|copie| {
+            let rendu = load_material(source, MaterialParams::default()).ok().map(|copie| {
                 let cible = render_target(2 * cle.px.0, 2 * cle.px.1);
                 cible.texture.set_filter(FilterMode::Linear);
-                Gardee { cible, copie, cle: cle.clone(), reste: 2 }
+                (cible, copie)
             });
+            *g = Some(Gardee { rendu, cle: cle.clone(), reste: 2 });
         }
-        let Some(g) = g else {
+        let Some(Gardee { rendu: Some((cible, copie)), cle: vue, reste }) = g else {
             return scene_seule(ctx, skill, d, PETIT_COIN, PETIT, e, view);
         };
-        if g.cle != cle || get_frame_time() > LONGUE_IMAGE {
-            g.cle = cle;
-            g.reste = 2;
+        if *vue != cle || get_frame_time() > LONGUE_IMAGE {
+            *vue = cle;
+            *reste = 2;
         }
-        if g.reste > 0 {
-            g.reste -= 1;
+        if *reste > 0 {
+            *reste -= 1;
             push_camera_state();
             // La caméra garde les proportions de l'écran et déborde de la texture : les textes se mesurent sur
             // l'écran, et s'étireraient dans un autre cadre.
@@ -244,7 +245,7 @@ fn petite_image(ctx: &Ctx, skill: Skill, d: usize, e: &Etat, view: Rect) {
             let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, large / (2.0 * k), haut / (2.0 * k)));
             cam.zoom.y = -cam.zoom.y;
             cam.viewport = Some((0, 0, large as i32, haut as i32));
-            cam.render_target = Some(g.cible.clone());
+            cam.render_target = Some(cible.clone());
             set_camera(&cam);
             clear_background(WHITE);
             // (Cette vue ne sert qu'à découper : un peu plus que la texture entière.)
@@ -255,8 +256,8 @@ fn petite_image(ctx: &Ctx, skill: Skill, d: usize, e: &Etat, view: Rect) {
         // Calée sur les pixels de l'écran, pour ne rien brouiller.
         let c = PETIT_COIN - view.point();
         let c = vec2(px(c.x), px(c.y)) / k + view.point();
-        gl_use_material(&g.copie);
-        draw_texture_ex(&g.cible.texture, c.x, c.y, WHITE, DrawTextureParams { dest_size: Some(vec2(l, h) / k), ..Default::default() });
+        gl_use_material(copie);
+        draw_texture_ex(&cible.texture, c.x, c.y, WHITE, DrawTextureParams { dest_size: Some(vec2(l, h) / k), ..Default::default() });
         gl_use_default_material();
     });
     tableaux::coins(PETIT_COIN, PETIT);
