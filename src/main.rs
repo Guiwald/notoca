@@ -3,6 +3,7 @@
 mod android;
 mod anim;
 mod apercu;
+mod boites;
 mod chrono_screen;
 #[cfg(feature = "croix-essai")]
 mod croix_choix;
@@ -16,9 +17,12 @@ mod haptique;
 mod illustrations;
 mod i18n;
 mod lucifer;
+mod objets;
 mod platform;
 mod play;
+mod plume;
 mod save;
+mod tableau;
 mod tuto;
 mod sfx;
 mod ui;
@@ -47,6 +51,8 @@ pub struct Ctx {
     pub lang: Lang,
     /// Une campagne par difficulté (indice de `Skill`).
     pub campaigns: Vec<Vec<Level>>,
+    /// Les versions corsée et ardue des niveaux à boîtes (Facile 1 à 10).
+    pub versions: Vec<[Level; 2]>,
     /// La réserve de l'Épreuve d'entrée d'Expert.
     pub trial: Vec<Level>,
     /// La réserve de la Porte de Lucifer.
@@ -136,6 +142,10 @@ enum Screen {
     ChronoRun(Box<chrono_screen::Run>),
     Play(Box<Play>),
     Tuto(Box<tuto::Tuto>),
+    /// Les trois versions d'un niveau à boîtes (Facile), et le tableau qu'elles remplissent ; `de` : le niveau d'où
+    /// l'on vient (sinon, la liste).
+    Versions(usize),
+    Tableau { tableau: tableau::Tableau, de: Option<usize> },
 }
 
 fn window_conf() -> Conf {
@@ -167,6 +177,18 @@ fn start_level(ctx: &mut Ctx, skill: Skill, i: usize) -> Screen {
     let level = levels[i].clone();
     // (Lucifer : la tentative est comptée au premier geste, dans `Play`.)
     Screen::Play(Box::new(Play::new(level, PlayKind::Campaign(skill, i), ctx)))
+}
+
+/// Ouvre un niveau : une grille, ou le choix de sa version s'il a trois boîtes. `reprend` : la version en cours de ce
+/// niveau se rouvre directement.
+fn ouvre_niveau(ctx: &mut Ctx, skill: Skill, i: usize, reprend: bool) -> Screen {
+    if !boites::concerne(skill, i) {
+        return start_level(ctx, skill, i);
+    }
+    match boites::en_cours(ctx, i).filter(|_| reprend) {
+        Some(v) => Screen::Play(Box::new(Play::version(i, v, ctx))),
+        None => Screen::Versions(i),
+    }
 }
 
 /// Un essai de la Porte : comme l'Épreuve, la grille en cours, sinon la suivante de la réserve.
@@ -261,13 +283,14 @@ async fn main() {
     // v0.1 : seul le Pré est ouvert.
     let universe = 0;
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
+    let versions = if boites::ACTIF { regions::versions::load() } else { Vec::new() };
     let trial = campaign::load_trial();
     let gate = campaign::load_gate();
     let daily = regions::daily::load();
     let chrono = regions::chrono::load();
     let reserve = campaign::load_reserve();
     let postcards = regions::cartes::load();
-    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, trial, gate, daily, chrono, reserve, postcards, universe, toast: None };
+    let mut ctx = Ctx { fonts: Fonts { main: font }, audio: Audio::silent(), save, lang, campaigns, versions, trial, gate, daily, chrono, reserve, postcards, universe, toast: None };
     // Ce que le joueur a mérité (Atelier dès le début, les clés des autres univers…), et son univers.
     collection::grant(&mut ctx);
     // La version d'essai (« Notoca test », construite avec NOTOCA_ESSAI) : les quatre univers et leurs musiques
@@ -294,8 +317,8 @@ async fn main() {
         ctx.save.reduce_motion = platform::prefers_reduced_motion();
         ctx.save.store();
     }
-    // Premier lancement : le tutoriel.
-    let mut screen = if ctx.save.tip_seen("tuto_done") { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
+    // Premier lancement : le tutoriel (pas dans l'essai des boîtes : il reste dans les réglages).
+    let mut screen = if ctx.save.tip_seen("tuto_done") || boites::ACTIF { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
     // Après l'écran de départ : le tutoriel ouvre une grille, qui arrêterait l'aperçu.
     apercu::verification_demandee();
     let mut press_pos = Vec2::ZERO;
@@ -417,18 +440,23 @@ async fn main() {
                     },
                     PlayAction::Menu => Some(Screen::Home),
                     PlayAction::Book => Some(Screen::Book { page: 0 }),
+                    PlayAction::Version(v) => match p.kind {
+                        PlayKind::Campaign(_, i) => Some(Screen::Play(Box::new(Play::version(i, v, &ctx)))),
+                        _ => Some(Screen::Home),
+                    },
+                    PlayAction::Tableau(vu) => Some(Screen::Tableau { tableau: tableau::Tableau::new(vu), de: None }),
                     PlayAction::Replay => match p.kind {
                         PlayKind::Campaign(s, i) => {
                             // N'efface que la grille en cours si c'est bien celle-ci (une autre grille commencée
                             // ailleurs reste à reprendre).
                             if let Some((m, sk, l)) = p.kind.resume_key() {
-                                let mine = ctx.save.resume_of(m, l as u32).map_or(false, |r| r.mode == p.kind.mode() && r.skill as usize == sk.index() && r.level as usize == l);
+                                let mine = ctx.save.resume_of(m, l as u32).map_or(false, |r| r.mode == p.kind.mode() && r.skill as usize == sk.index() && r.level as usize == l && r.version == p.version);
                                 if mine {
                                     ctx.save.set_resume(m, l as u32, None);
                                     ctx.save.store();
                                 }
                             }
-                            Some(start_level(&mut ctx, s, i))
+                            Some(if p.version > 0 { Screen::Play(Box::new(Play::version(i, p.version, &ctx))) } else { start_level(&mut ctx, s, i) })
                         }
                         PlayKind::Trial(_) => {
                             // Un nouvel essai : la grille suivante de la réserve.
@@ -450,7 +478,7 @@ async fn main() {
                         PlayKind::Postcard(k) => start_postcard(&mut ctx, k),
                     },
                     PlayAction::Next => match p.kind {
-                        PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(start_level(&mut ctx, s, i + 1)),
+                        PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(ouvre_niveau(&mut ctx, s, i + 1, false)),
                         PlayKind::Campaign(s, _) if ctx.save.reserve_open(s) => start_reserve(&mut ctx, s),
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
                         PlayKind::Trial(_) if ctx.save.skill_open(Skill::Expert) => {
@@ -506,6 +534,20 @@ async fn main() {
                     None
                 }
             }
+            Screen::Versions(i) => {
+                let i = *i;
+                match boites::choix(&mut ctx, &inp, view, t, &u, i) {
+                    None => None,
+                    Some(boites::Choix::Retour) => Some(Screen::Levels { skill: Skill::Easy, page: i / 25 }),
+                    Some(boites::Choix::Jouer(v)) => Some(Screen::Play(Box::new(Play::version(i, v, &ctx)))),
+                    Some(boites::Choix::Tableau) => Some(Screen::Tableau { tableau: tableau::Tableau::new(None), de: Some(i) }),
+                }
+            }
+            Screen::Tableau { tableau, de } => match tableau.ecran(&mut ctx, &inp, view, &u) {
+                tableau::Action::None => None,
+                tableau::Action::Retour => Some(de.map_or(Screen::Levels { skill: Skill::Easy, page: 0 }, Screen::Versions)),
+                tableau::Action::Niveau(i) => Some(Screen::Versions(i)),
+            },
             Screen::Trial => trial_card(&mut ctx, &inp, view, t, &u),
             Screen::Gate => gate_card(&mut ctx, &inp, view, t, &u),
             Screen::Daily(h) => match daily_screen::hub(&mut ctx, &inp, view, t, &u, h) {
@@ -1137,7 +1179,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     };
     if ui::text_button(inp, ctx, play, &label, if sk == Skill::Lucifer { rgb(150, 24, 40) } else { u.accent }, if sk == Skill::Lucifer { WHITE } else { u.on_accent }) {
         ctx.audio.play(Sfx::Click);
-        next = if free { start_reserve(ctx, sk) } else { Some(start_level(ctx, sk, nl)) };
+        next = if free { start_reserve(ctx, sk) } else { Some(ouvre_niveau(ctx, sk, nl, true)) };
     }
     let bw = (V_W - 48.0 - 2.0 * 14.0) / 3.0;
     let row = [T::Campaign, T::Universes, T::Settings];
@@ -1192,8 +1234,18 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
     text_c(f, title, V_W * 0.5, 70.0, 56.0, u.ink);
     let stars = ctx.save.skill_stars(skill);
     let count = ctx.campaigns[skill.index()].len();
-    icon_star(vec2(V_W * 0.5 - 50.0, 140.0), 20.0, rgb(255, 196, 40));
-    draw_text_left(f, &format!("{} / {}", stars, 3 * count), V_W * 0.5 - 22.0, 140.0, 32.0, u.ink);
+    let a_boites = (0..count).filter(|&i| boites::concerne(skill, i)).count();
+    if a_boites > 0 {
+        // Les niveaux à boîtes comptent leurs boîtes, les autres leurs étoiles.
+        let n: u32 = (0..a_boites).map(|i| ctx.save.level_stars(skill, i) as u32).sum();
+        boites::icone(3, vec2(V_W * 0.5 - 182.0, 158.0), 38.0, true, u.bg_top, u.ink);
+        draw_text_left(f, &format!("{} / {}", n, 3 * a_boites), V_W * 0.5 - 150.0, 140.0, 32.0, u.ink);
+        icon_star(vec2(V_W * 0.5 + 50.0, 140.0), 20.0, rgb(255, 196, 40));
+        draw_text_left(f, &format!("{} / {}", stars - n, 3 * (count - a_boites)), V_W * 0.5 + 78.0, 140.0, 32.0, u.ink);
+    } else {
+        icon_star(vec2(V_W * 0.5 - 50.0, 140.0), 20.0, rgb(255, 196, 40));
+        draw_text_left(f, &format!("{} / {}", stars, 3 * count), V_W * 0.5 - 22.0, 140.0, 32.0, u.ink);
+    }
     // Les vies allumées : un petit cœur témoin (pas en Lucifer, qui a ses flammes).
     if ctx.save.lives && skill != Skill::Lucifer {
         vies::draw_heart(vec2(V_W - 64.0, 70.0), 18.0, vies::HEART);
@@ -1211,7 +1263,9 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
             break;
         }
         let r = Rect::new(x0 + (k % 5) as f32 * (cell + gap), y0 + (k / 5) as f32 * (cell + gap + 26.0), cell, cell);
-        let open = ctx.save.level_open(skill, i);
+        // (Dans l'essai, les niveaux à boîtes sont ouverts d'emblée.)
+        let a_boites = boites::concerne(skill, i);
+        let open = ctx.save.level_open(skill, i) || a_boites;
         let st = ctx.save.level_stars(skill, i);
         let done = ctx.save.level_done(skill, i);
         let col = if !open { shade(u.panel, 0.85) } else if done { u.panel } else { u.accent };
@@ -1245,10 +1299,14 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         // Médaille de temps du meilleur temps.
         let best = ctx.save.level_best(skill, i);
         let medal = if best > 0 { ctx.campaigns[skill.index()][i].medal(best) } else { 0 };
-        if open && medal > 0 {
+        if open && medal > 0 && !a_boites {
             icon_medal(vec2(r.right() - 16.0, r.y + 22.0), 13.0, medal);
         }
-        if st == 0 && done {
+        if a_boites {
+            for b in 1..=3u8 {
+                boites::icone(b, vec2(r.center().x + (b as f32 - 2.0) * 39.0, r.bottom() + 29.5), 25.0, b <= st, u.bg_top, u.ink);
+            }
+        } else if st == 0 && done {
             // Finie seulement avec les croix automatiques : la baguette, pas d'étoiles.
             icon_wand(vec2(r.center().x, r.bottom() + 16.0), 13.0, alpha(u.ink, 0.6));
         } else {
@@ -1259,7 +1317,14 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
         }
         if open && ui::clicked(inp, r) {
             ctx.audio.play(Sfx::Click);
-            next = Some(start_level(ctx, skill, i));
+            next = Some(ouvre_niveau(ctx, skill, i, false));
+        }
+    }
+    if *page == 0 && boites::concerne(skill, 0) {
+        let r = Rect::new(150.0, 1008.0, V_W - 300.0, 76.0);
+        if ui::text_button(inp, ctx, r, tr(ctx.lang, T::Tableau), u.panel, u.ink) {
+            ctx.audio.play(Sfx::Click);
+            next = Some(Screen::Tableau { tableau: tableau::Tableau::new(None), de: None });
         }
     }
     // Pages.
@@ -1376,6 +1441,11 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             // L'ambiance : toujours là (la musique de base, puis celles des univers gagnées), un seul interrupteur.
             v.push((T::VolAmbient, None, false, 13));
         }
+        #[cfg(feature = "boites-essai")]
+        if s.sound {
+            // L'essai du son de la croix : ici plutôt que sous la grille.
+            v.push((T::SonCroix, None, false, 16));
+        }
         // Les vibrations : seulement là où le téléphone ou le navigateur sait vibrer.
         if haptique::possible() {
             v.push((T::Vibrations, None, !s.no_vibrate, 15));
@@ -1407,6 +1477,12 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             volume_row(ctx, inp, u, y, tr(ctx.lang, label), level)
         } else if id == 13 {
             volume_row(ctx, inp, u, y, tr(ctx.lang, label), ctx.save.ambient_level.min(3))
+        } else if id == 16 {
+            #[cfg(feature = "boites-essai")]
+            let hit = choice_row(ctx, inp, u, y, tr(ctx.lang, label), "", croix_choix::nom(ctx));
+            #[cfg(not(feature = "boites-essai"))]
+            let hit = false;
+            hit
         } else if id == 3 {
             let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
             choice_row(ctx, inp, u, y, tr(ctx.lang, label), tr(ctx.lang, T::PatternsDesc), level)
@@ -1451,6 +1527,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                 6 => s.reduce_motion = !s.reduce_motion,
                 7 => s.quick_replay = !s.quick_replay,
                 8 => s.left_handed = !s.left_handed,
+                #[cfg(feature = "boites-essai")]
+                16 => croix_choix::suivant(ctx),
                 15 => {
                     s.no_vibrate = !s.no_vibrate;
                     s.vibre(30);

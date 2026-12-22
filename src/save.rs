@@ -131,6 +131,8 @@ pub struct Resume {
     /// Les vies : l'indice payé n'a pas encore servi (la grille n'a pas changé depuis) ; le redemander ne le
     /// paie pas une deuxième fois, même après la fermeture du jeu.
     pub hint_paid: bool,
+    /// La version de la grille (les boîtes, Facile 1 à 10) : 0 normale, 1 corsée, 2 ardue.
+    pub version: u8,
 }
 
 /// Un secret trouvé, et le jour où il l'a été.
@@ -232,6 +234,9 @@ pub struct SaveData {
     /// Meilleurs temps des grilles de campagne gagnées avec les croix automatiques (🪄), par difficulté : un
     /// tableau à part, jamais mêlé aux records ni aux étoiles des parties à la main.
     pub auto_best: Vec<Vec<u32>>,
+    /// Les boîtes (Facile 1 à 10) : le meilleur temps de la version corsée, puis de l'ardue, par niveau (0 : jamais
+    /// finie). Vide dans une sauvegarde d'avant.
+    pub boites_best: Vec<Vec<u32>>,
     /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
     pub vitrine_seen: u32,
     /// La réserve libre (après la dernière grille de chaque campagne) : grilles déjà gagnées, par difficulté,
@@ -447,6 +452,7 @@ impl Default for SaveData {
             carnet_open: 0,
             flawless: Vec::new(),
             auto_best: Vec::new(),
+            boites_best: Vec::new(),
             vitrine_seen: 0,
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
@@ -718,6 +724,47 @@ impl SaveData {
         record
     }
 
+    /// Le meilleur temps à la main d'une version (0 normale, 1 corsée, 2 ardue) d'un niveau à boîtes, 0 s'il n'y en a
+    /// pas.
+    pub fn version_best(&self, i: usize, version: u8) -> u32 {
+        match version {
+            0 => self.level_best(Skill::Easy, i),
+            v => self.boites_best.get(v as usize - 1).and_then(|b| b.get(i)).copied().unwrap_or(0),
+        }
+    }
+
+    /// Une version d'un niveau à boîtes finie à la main. Les boîtes tiennent dans le compte des étoiles (0 à 3), qui
+    /// ne baisse jamais.
+    pub fn version_won(&mut self, i: usize, version: u8, boites: u8, secs: u32, perfect: bool) {
+        if version == 0 {
+            self.campaign_won(Skill::Easy, i, boites, secs, perfect);
+            return;
+        }
+        let sk = Skill::Easy.index();
+        if self.stars[sk].len() <= i {
+            self.stars[sk].resize(i + 1, 0);
+            self.best[sk].resize(i + 1, 0);
+        }
+        let old = self.stars[sk][i];
+        self.stars[sk][i] = old.max(boites);
+        self.stars_total += boites.saturating_sub(old) as u32;
+        let v = version as usize - 1;
+        if self.boites_best.len() <= v {
+            self.boites_best.resize(v + 1, Vec::new());
+        }
+        let b = &mut self.boites_best[v];
+        if b.len() <= i {
+            b.resize(i + 1, 0);
+        }
+        if b[i] == 0 || secs < b[i] {
+            b[i] = secs;
+        }
+        self.solved_total += 1;
+        if perfect {
+            self.perfect_total += 1;
+        }
+    }
+
     /// Le secret `id` est-il trouvé ?
     pub fn has_secret(&self, id: &str) -> bool {
         self.secrets.iter().any(|f| f.id == id)
@@ -939,6 +986,32 @@ mod tests {
         V011.replace(r#""stars":[[3,2,3],[1],[],[],[]]"#, &format!(r#""stars":[[3,2,3],[1],[{}],[2,1],[]]"#, hard.join(",")))
             .replace(r#""skill":0"#, r#""skill":3"#)
             .replace(r#""campaign_ver":[2,2,2,1,1]"#, r#""campaign_ver":[2,2,2,1,1]"#)
+    }
+
+    /// Les boîtes : une ancienne sauvegarde se lit (aucun temps de corsée ni d'ardue, une grille en cours normale), et
+    /// une nouvelle se relit telle quelle.
+    #[test]
+    fn les_boites_dans_la_sauvegarde() {
+        let mut s = SaveData::parse(V011).unwrap();
+        assert_eq!(s.current.as_ref().unwrap().version, 0);
+        assert_eq!((s.version_best(0, 0), s.version_best(0, 1), s.version_best(0, 2)), (41, 0, 0));
+        let etoiles = s.stars_total;
+        // L'ardue du niveau 7, jamais ouvert avant : les trois boîtes d'un coup.
+        s.version_won(6, 2, 3, 58, true);
+        assert_eq!(s.level_stars(Skill::Easy, 6), 3);
+        assert_eq!(s.stars_total, etoiles + 3);
+        assert_eq!((s.version_best(6, 0), s.version_best(6, 2)), (0, 58), "le record de la normale n'est pas touché");
+        // Rejouer moins bien ne retire rien.
+        s.version_won(6, 2, 2, 90, false);
+        s.version_won(6, 1, 2, 70, false);
+        s.version_won(6, 0, 1, 33, true);
+        assert_eq!((s.level_stars(Skill::Easy, 6), s.version_best(6, 2), s.version_best(6, 1), s.version_best(6, 0)), (3, 58, 70, 33));
+        assert_eq!(s.stars_total, etoiles + 3);
+        s.current = Some(Resume { level: 6, version: 2, stars: vec![3], ..Default::default() });
+        let relue = SaveData::parse(&s.to_json()).unwrap();
+        assert_eq!(relue.boites_best, s.boites_best);
+        assert_eq!(relue.current, s.current);
+        assert_eq!(relue.level_stars(Skill::Easy, 6), 3);
     }
 
     /// Le code de secours rend la même progression (et l'insigne « sans faute » s'y retrouve).
@@ -1302,6 +1375,10 @@ mod backend {
     use std::path::PathBuf;
 
     fn dir() -> Option<PathBuf> {
+        // De même pour l'essai des boîtes (scripts/apk_boites_essai.sh).
+        if cfg!(all(target_os = "android", feature = "boites-essai")) {
+            return Some(PathBuf::from("/data/data/fr.guiwald.boites.regions/files"));
+        }
         // L'APK d'essai du son de la croix (scripts/apk_croix_essai.sh) a son propre paquet, donc son propre
         // dossier : il ne lit ni n'écrit la sauvegarde du jeu publié.
         if cfg!(all(target_os = "android", feature = "croix-essai")) {

@@ -193,7 +193,7 @@ impl Run {
                     self.finish(ctx);
                 }
             }
-            PlayAction::None => {}
+            PlayAction::None | PlayAction::Version(_) | PlayAction::Tableau(_) => {}
         }
         if self.over.is_none() && self.left <= 0.0 && !self.play.board.won() {
             self.left = 0.0;

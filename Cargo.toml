@@ -17,6 +17,9 @@ path = "src/main.rs"
 # Essai du son de la croix : trois sons doux à comparer en jouant, avec un sélecteur en bas de la grille
 # (`src/croix_essai.rs`, `scripts/apk_croix_essai.sh`). Éteinte par défaut : sans elle, le jeu est celui de main.
 croix-essai = []
+# Essai des trois boîtes par niveau (Facile 1 à 10) et du tableau « Le Pré » (`src/boites.rs`, `src/tableau.rs`,
+# `scripts/apk_boites_essai.sh`). Éteinte par défaut : sans elle, les niveaux gardent leurs étoiles.
+boites-essai = ["croix-essai"]
 
 [dependencies]
 macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }

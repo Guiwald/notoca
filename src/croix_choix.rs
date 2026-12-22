@@ -5,12 +5,15 @@
 use std::cell::Cell;
 
 use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
-use macroquad::prelude::*;
+#[cfg(not(feature = "boites-essai"))]
+use {
+    crate::gfx::*,
+    crate::ui::{self, Input},
+    crate::univers::Universe,
+    macroquad::prelude::*,
+};
 
-use crate::gfx::*;
 use crate::sfx::Sfx;
-use crate::ui::{self, Input};
-use crate::univers::Universe;
 use crate::{save, Ctx};
 use regions::croix_essai::{croix, efface, NOMS};
 
@@ -51,6 +54,7 @@ impl Sons {
     }
 }
 
+#[cfg(not(feature = "boites-essai"))]
 fn boutons() -> [Rect; 4] {
     // En bas de l'écran : sous les outils et l'indice, sous les messages courts.
     let bas = V_H * 0.5 + (V_W * screen_height() / screen_width()).max(V_H) * 0.5;
@@ -58,6 +62,7 @@ fn boutons() -> [Rect; 4] {
     [0, 1, 2, 3].map(|k| Rect::new(25.0 + k as f32 * (w + g), bas - 86.0, w, 56.0))
 }
 
+#[cfg(not(feature = "boites-essai"))]
 pub fn toucher(inp: &Input, ctx: &Ctx) {
     for (k, r) in boutons().into_iter().enumerate() {
         if ui::clicked(inp, r) {
@@ -68,6 +73,21 @@ pub fn toucher(inp: &Input, ctx: &Ctx) {
     }
 }
 
+/// Le choix suivant, pour la ligne des réglages (l'essai des boîtes n'a pas de rangée sous la grille) ; et son nom.
+#[cfg(feature = "boites-essai")]
+pub fn suivant(ctx: &Ctx) {
+    let k = (ctx.audio.essai.choix.get() + 1) % NOMS.len();
+    ctx.audio.essai.choix.set(k);
+    save::essai_croix_ecrire(k);
+    ctx.audio.play(Sfx::Cross);
+}
+
+#[cfg(feature = "boites-essai")]
+pub fn nom(ctx: &Ctx) -> &'static str {
+    NOMS[ctx.audio.essai.choix.get().min(NOMS.len() - 1)]
+}
+
+#[cfg(not(feature = "boites-essai"))]
 pub fn dessiner(inp: &Input, ctx: &Ctx, u: &Universe) {
     let f = &ctx.fonts.main;
     for (k, r) in boutons().into_iter().enumerate() {

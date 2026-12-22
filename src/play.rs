@@ -89,6 +89,10 @@ pub enum PlayAction {
     Book,
     /// L'accueil du jeu.
     Menu,
+    /// Les boîtes : jouer une version de ce niveau, ou aller voir le tableau (avec l'objet qui vient de changer et ses
+    /// boîtes d'avant).
+    Version(u8),
+    Tableau(Option<(usize, u8)>),
 }
 
 struct Drag {
@@ -385,6 +389,11 @@ pub struct Play {
     replay: Option<f32>,
     /// L'histoire récente de chaque case, pour le dessin.
     marques: crate::anim::Marques,
+    /// Un niveau à boîtes : la version jouée (0 normale, 1 corsée, 2 ardue), l'ouverture de la boîte gagnée, et si elle
+    /// a été vue jusqu'au bout.
+    pub version: u8,
+    ouverture: Option<crate::boites::Ouverture>,
+    ouverte: bool,
 }
 
 /// La vague de victoire laisse d'abord la dernière pièce se poser.
@@ -419,6 +428,19 @@ pub fn fmt_time(secs: u32) -> String {
 
 impl Play {
     pub fn new(level: Level, kind: PlayKind, ctx: &Ctx) -> Play {
+        Play::avec_version(level, kind, 0, ctx)
+    }
+
+    /// Une version d'un niveau à boîtes (Facile 1 à 10).
+    pub fn version(i: usize, version: u8, ctx: &Ctx) -> Play {
+        let level = match version {
+            0 => ctx.campaigns[Skill::Easy.index()][i].clone(),
+            v => ctx.versions[i][v as usize - 1].clone(),
+        };
+        Play::avec_version(level, PlayKind::Campaign(Skill::Easy, i), version, ctx)
+    }
+
+    fn avec_version(level: Level, kind: PlayKind, version: u8, ctx: &Ctx) -> Play {
         // Une grille commence : l'aperçu d'une musique s'arrête.
         crate::apercu::arreter(&ctx.audio);
         let (skill, tutorial) = match kind {
@@ -474,7 +496,8 @@ impl Play {
             bulb_hints: 0,
             bulb_won: false,
             paid_hint: None,
-            hints_free: skill == Skill::Easy && campaign,
+            // (La corsée et l'ardue se paient, comme les autres campagnes : gratuits, ils donneraient la boîte dorée.)
+            hints_free: skill == Skill::Easy && campaign && version == 0,
             hints_allowed: !lucifer && !tutorial && !trial && !chrono,
             sudden_death: trial,
             show_jumps: !lucifer,
@@ -482,6 +505,7 @@ impl Play {
             look,
             uni: uk,
             best_before: match kind {
+                PlayKind::Campaign(_, i) if version > 0 => ctx.save.version_best(i, version),
                 PlayKind::Campaign(s, i) if auto => ctx.save.level_auto_best(s, i),
                 PlayKind::Campaign(s, i) => ctx.save.level_best(s, i),
                 _ => 0,
@@ -548,6 +572,9 @@ impl Play {
             history: vec![(0, 0)],
             replay: None,
             marques: crate::anim::Marques::new(n * n, 0, 0),
+            version,
+            ouverture: None,
+            ouverte: false,
         };
         play.restore(ctx);
         play.marques = crate::anim::Marques::new(n * n, play.board.stars, play.board.crosses);
@@ -822,7 +849,7 @@ impl Play {
     /// grille seulement regardée n'efface jamais celle qu'on avait commencée).
     fn persist_time(&self, ctx: &mut Ctx) {
         let Some((mode, skill, i)) = self.kind.resume_key() else { return };
-        let mine = ctx.save.resume_of(mode, i as u32).map_or(false, |r| r.mode == mode && r.skill as usize == skill.index() && r.level as usize == i);
+        let mine = ctx.save.resume_of(mode, i as u32).map_or(false, |r| r.mode == mode && r.skill as usize == skill.index() && r.level as usize == i && r.version == self.version);
         // Le défi du jour s'enregistre toujours dès que le rideau est levé : son chrono ne recule jamais.
         let daily_started = matches!(self.kind, PlayKind::Daily(_)) && matches!(self.curtain, Some(Some(_)));
         if mine || daily_started {
@@ -854,6 +881,7 @@ impl Play {
             lives: self.hearts,
             bulb_hints: self.bulb_hints,
             hint_paid: self.hearts && self.paid_hint == Some(self.board_state()),
+            version: self.version,
         }));
         ctx.save.store();
     }
@@ -862,7 +890,7 @@ impl Play {
     fn restore(&mut self, ctx: &Ctx) {
         let Some((mode, skill, i)) = self.kind.resume_key() else { return };
         let Some(r) = ctx.save.resume_of(mode, i as u32) else { return };
-        if r.mode != self.kind.mode() || r.skill as usize != skill.index() || r.level as usize != i {
+        if r.mode != self.kind.mode() || r.skill as usize != skill.index() || r.level as usize != i || r.version != self.version {
             return;
         }
         let bits = |v: &Vec<u8>| v.iter().fold(0u128, |m, &c| m | bit(c as usize));
@@ -976,13 +1004,24 @@ impl Play {
         let auto_ok = matches!(self.kind, PlayKind::Daily(_) | PlayKind::Reserve(..) | PlayKind::Postcard(_)) || matches!(self.kind, PlayKind::Campaign(s, _) if s != Skill::Lucifer);
         let wand = auto_ok && (self.auto_used || self.board.auto != 0);
         let postcard = matches!(self.kind, PlayKind::Postcard(_));
-        let stars = if won && !wand && !postcard { 1 + (errors == 0) as u8 + under as u8 } else { 0 };
+        // Un niveau à boîtes : le compte est celui des boîtes que donne cette version.
+        let boites = self.boites();
+        let stars = match boites {
+            Some(_) if won => crate::boites::gagnees(self.version, under, wand),
+            _ if won && !wand && !postcard => 1 + (errors == 0) as u8 + under as u8,
+            _ => 0,
+        };
         // Le record à battre : celui du tableau où va cette victoire (à la main ou 🪄), lu maintenant (le
         // réglage a pu changer depuis l'ouverture de la grille, et une reprise rapporter des croix 🪄).
         if let PlayKind::Campaign(s, i) = self.kind {
-            self.best_before = if wand { ctx.save.level_auto_best(s, i) } else { ctx.save.level_best(s, i) };
+            self.best_before = match self.version {
+                0 if wand => ctx.save.level_auto_best(s, i),
+                0 => ctx.save.level_best(s, i),
+                // La corsée et l'ardue n'ont pas de tableau 🪄 : leur seul record est à la main.
+                v => ctx.save.version_best(i, v),
+            };
         }
-        let record = won && matches!(self.kind, PlayKind::Campaign(..)) && (self.best_before == 0 || secs < self.best_before);
+        let record = won && matches!(self.kind, PlayKind::Campaign(..)) && !(wand && self.version > 0) && (self.best_before == 0 || secs < self.best_before);
         if won {
             // La musique d'ambiance s'efface, et laisse un bouquet : trois notes en accord sous la mélodie.
             if let Some(a) = &mut self.amb {
@@ -1019,7 +1058,10 @@ impl Play {
                 self.bulb_won = true;
             }
             // Une grille déjà gagnée ne compte qu'une fois au Carnet.
+            let boites_avant = boites.map_or(0, |i| ctx.save.level_stars(Skill::Easy, i));
             let first = match self.kind {
+                // Chaque version est une grille à elle.
+                PlayKind::Campaign(_, i) if boites.is_some() => ctx.save.version_best(i, self.version) == 0,
                 PlayKind::Campaign(skill, i) => ctx.save.level_stars(skill, i) == 0,
                 PlayKind::Daily(day) => ctx.save.day_result(day).is_none(),
                 PlayKind::Reserve(s, k) => k as u32 >= ctx.save.reserve_won.get(s.index()).copied().unwrap_or(0),
@@ -1027,6 +1069,8 @@ impl Play {
                 _ => true,
             };
             match self.kind {
+                PlayKind::Campaign(..) if wand && self.version > 0 => ctx.save.solved_total += 1,
+                PlayKind::Campaign(_, i) if self.version > 0 => ctx.save.version_won(i, self.version, stars, secs, errors == 0),
                 PlayKind::Campaign(skill, i) if wand => {
                     ctx.save.campaign_won_auto(skill, i, secs);
                 }
@@ -1095,6 +1139,10 @@ impl Play {
             if self.quick_replay {
                 self.replay = Some(self.t);
             }
+            if let Some(i) = boites.filter(|_| stars > boites_avant) {
+                let notes = (0..n).flat_map(|c| cells(self.board.stars & self.board.g.cols[c]).map(move |i| i / n)).collect();
+                self.ouverture = Some(crate::boites::Ouverture::new(stars, boites_avant, i, notes, self.speed, self.calm));
+            }
             if let PlayKind::Campaign(Skill::Lucifer, i) = self.kind {
                 ctx.save.lucifer_won(i, crate::platform::today());
             }
@@ -1104,7 +1152,8 @@ impl Play {
                 // Le Carnet ne compte que les grilles faites à la main.
                 crate::collection::on_grid_won(ctx, &self.level, self.board.hints, first && !wand);
                 crate::collection::grant(ctx);
-                let at = self.t + if self.lucifer { 3.6 } else if self.speed { 0.3 } else { self.carte_a(true) + 1.05 };
+                // Une boîte s'ouvre d'abord : l'objet gagné attend qu'elle ait fini (`update_outcome`).
+                let at = self.t + if self.ouverture.is_some() { f32::MAX } else if self.lucifer { 3.6 } else if self.speed { 0.3 } else { self.carte_a(true) + 1.05 };
                 let ids = crate::collection::next_ceremony(ctx);
                 self.ceremony = (!ids.is_empty()).then(|| Ceremony { ids, at, skip: 0.0, sounded: false });
             }
@@ -1209,6 +1258,22 @@ impl Play {
             let o = Outcome { won: true, wand: false, stars: 3, secs, errors: 0, record: secs == 1, under: true, t: -100.0 };
             self.draw_outcome(ctx, &univers::UNIVERSES[self.uni], inp, view, &o);
         }
+        if let Some(i) = self.boites() {
+            crate::boites::prechauffe(ctx, &univers::UNIVERSES[self.uni], i);
+        }
+    }
+
+    /// Le niveau, s'il a trois versions et trois boîtes.
+    fn boites(&self) -> Option<usize> {
+        match self.kind {
+            PlayKind::Campaign(s, i) if crate::boites::concerne(s, i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Le temps écoulé depuis que la carte de fin est en place : l'horloge de l'ouverture d'une boîte.
+    fn boite_depuis(&self, o: &Outcome) -> f32 {
+        self.t - o.t - self.extra_delay(true) - self.carte_a(true) - if self.speed { 0.1 } else { 0.3 }
     }
 
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
@@ -1308,7 +1373,7 @@ impl Play {
             }
             return PlayAction::None;
         }
-        #[cfg(feature = "croix-essai")]
+        #[cfg(all(feature = "croix-essai", not(feature = "boites-essai")))]
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             crate::croix_choix::toucher(inp, ctx);
         }
@@ -1690,7 +1755,11 @@ impl Play {
         let won = o.won;
         let o_t = o.t;
         // Chaque étoile sonne quand elle apparaît.
-        if won && !self.lucifer {
+        let depuis = self.boite_depuis(o);
+        if let Some(b) = self.ouverture.as_mut().filter(|_| won) {
+            b.sonne(ctx, self.uni, depuis);
+        }
+        if won && !self.lucifer && self.boites().is_none() {
             let start = self.stars_start(o);
             while self.stars_rung < o.stars && self.t >= start + self.stars_rung as f32 * 0.17 + 0.1 {
                 self.stars_rung += 1;
@@ -1716,6 +1785,18 @@ impl Play {
             // Un toucher passe le rejeu accéléré.
             if self.replay.is_some() && inp.released && self.t - o_t > 0.3 {
                 self.replay = Some(o_t - REPLAY_SECS);
+            }
+            return PlayAction::None;
+        }
+        // La boîte s'ouvre toute seule. Un toucher passe tout, même donné un peu avant qu'elle bouge.
+        if let Some(b) = self.ouverture.as_mut().filter(|_| won && !self.ouverte) {
+            if inp.released && self.t - o_t > 0.25 && !b.finie(depuis) {
+                b.passe(depuis);
+            } else if b.finie(depuis) {
+                self.ouverte = true;
+                if let Some(c) = self.ceremony.as_mut() {
+                    c.at = self.t + 0.35;
+                }
             }
             return PlayAction::None;
         }
@@ -1763,6 +1844,16 @@ impl Play {
             }
             return PlayAction::None;
         }
+        if let Some(i) = self.boites().filter(|_| won) {
+            let n = ctx.save.level_stars(Skill::Easy, i);
+            for (r, (_, action)) in boites_rects().into_iter().zip(self.boites_boutons(n)) {
+                if ui::clicked(inp, r) {
+                    ctx.audio.play(Sfx::Click);
+                    return action;
+                }
+            }
+            return PlayAction::None;
+        }
         let (a, b, c) = outcome_rects();
         // Les vies : une grille perdue n'a que « Réessayer » et « Menu », centré.
         let c = if self.hearts && !won { Rect::new((V_W - c.w) * 0.5, c.y, c.w, c.h) } else { c };
@@ -1798,6 +1889,19 @@ impl Play {
             return if daily { PlayAction::Menu } else { PlayAction::Home };
         }
         PlayAction::None
+    }
+
+    /// Les boutons de la carte de fin d'un niveau à boîtes, avec `n` boîtes gagnées : d'abord la boîte qui manque.
+    fn boites_boutons(&self, n: u8) -> [(T, PlayAction); 4] {
+        let vu = self.ouverture.as_ref().map(|b| (b.niveau, b.avant));
+        let auto = self.outcome.as_ref().map_or(false, |o| o.wand);
+        let tableau = (T::Tableau, PlayAction::Tableau(vu));
+        let menu = (T::Menu, PlayAction::Home);
+        match n {
+            1 if !auto => [(T::SuiteLilas, PlayAction::Version(1)), tableau, (T::Next, PlayAction::Next), menu],
+            2 if !auto => [(T::SuiteDoree, PlayAction::Version(2)), tableau, (T::Next, PlayAction::Next), menu],
+            _ => [(T::Next, PlayAction::Next), tableau, (T::Replay, PlayAction::Replay), menu],
+        }
     }
 
     /// Les outils du bas : Annuler, Refaire, Brouillon, Indice.
@@ -1879,7 +1983,7 @@ impl Play {
         }
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             self.draw_tools(ctx, u, inp);
-            #[cfg(feature = "croix-essai")]
+            #[cfg(all(feature = "croix-essai", not(feature = "boites-essai")))]
             if self.outcome.is_none() {
                 crate::croix_choix::dessiner(inp, ctx, u);
             }
@@ -1903,8 +2007,8 @@ impl Play {
             }
         }
         if self.paused {
-            if matches!(self.kind, PlayKind::Chrono(..)) {
-                // Chrono : la pause cache la grille (le temps arrêté ne sert pas à réfléchir).
+            if matches!(self.kind, PlayKind::Chrono(..)) || self.version == 2 {
+                // Chrono, et version ardue (la boîte dorée se gagne au temps) : la pause cache la grille (le temps arrêté ne sert pas à réfléchir).
                 let r = board_rect();
                 rrect(r.x - 10.0, r.y - 10.0, r.w + 20.0, r.h + 20.0, 22.0, u.border);
             }
@@ -1928,6 +2032,7 @@ impl Play {
         let f = &ctx.fonts.main;
         let title = match self.kind {
             PlayKind::Campaign(Skill::Lucifer, i) => format!("{} · {}", tr(ctx.lang, T::Lucifer), crate::lucifer::roman(i as u32 + 1)),
+            PlayKind::Campaign(_, i) if self.version > 0 => format!("{} · {}", fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()]), tr(ctx.lang, crate::boites::nom_version(self.version))),
             PlayKind::Campaign(skill, i) => format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()])),
             PlayKind::Trial(_) => tr(ctx.lang, T::Trial).to_string(),
             PlayKind::Gate(_) => tr(ctx.lang, T::Gate).to_string(),
@@ -1958,7 +2063,15 @@ impl Play {
             self.draw_chrono_bar(ctx, u, h);
             return;
         }
-        if ctx.save.show_timer {
+        if self.version == 2 {
+            // L'ardue : le temps de la boîte dorée, toujours à l'écran. Passé ce temps, le coffre s'éteint.
+            let secs = self.outcome.as_ref().map_or(self.elapsed.round() as u32, |o| o.secs);
+            let but = self.level.target_secs();
+            let encore = secs <= but;
+            crate::boites::icone(3, vec2(58.0, y + 20.0), 42.0, encore, u.bg_top, u.ink);
+            let txt = format!("{} / {}", fmt_time(secs), fmt_time(but));
+            draw_text_left(f, &txt, 90.0, y, 32.0, if encore { u.ink } else { rgb(200, 60, 60) });
+        } else if ctx.save.show_timer {
             let secs = self.outcome.as_ref().map_or(self.elapsed as u32, |o| o.secs);
             icon_clock(vec2(60.0, y), 20.0, u.ink);
             draw_text_left(f, &fmt_time(secs), 92.0, y, 38.0, u.ink);
@@ -2850,7 +2963,10 @@ impl Play {
         }
         draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.45 * k));
         let e = ease_out_back(k);
-        let card = Rect::new(60.0, 300.0 + if self.calm { 0.0 } else { (1.0 - e) * 260.0 }, V_W - 120.0, 790.0);
+        // La carte d'un niveau à boîtes est un peu plus haute : la boîte s'y ouvre.
+        let boites = self.boites().filter(|_| o.won);
+        let (haut, h) = if boites.is_some() { (230.0, 860.0) } else { (300.0, 790.0) };
+        let card = Rect::new(60.0, haut + if self.calm { 0.0 } else { (1.0 - e) * 260.0 }, V_W - 120.0, h);
         rrect(card.x, card.y + 10.0, card.w, card.h, 36.0, Color::new(0.0, 0.0, 0.1, 0.2));
         rrect(card.x, card.y, card.w, card.h, 36.0, u.panel);
         let cx = V_W * 0.5;
@@ -2879,6 +2995,10 @@ impl Play {
                     icon_bulb(vec2(card.right() - 52.0, card.y + 28.0), 14.0, u.accent);
                     draw_text_right(f, "+1", card.right() - 76.0, card.y + 30.0, 30.0, u.accent);
                 }
+            }
+            if let Some(i) = boites {
+                self.fin_boites(ctx, u, inp, card, o, i);
+                return;
             }
             // Trois étoiles qui apparaissent l'une après l'autre (pas pour une carte postale).
             let postcard = matches!(self.kind, PlayKind::Postcard(_));
@@ -2999,6 +3119,61 @@ impl Play {
         ui::text_button(inp, ctx, mv(c), tr(ctx.lang, T::Menu), shade(u.panel, 0.94), u.ink);
         let _ = o.errors;
     }
+
+    /// Le bas de la carte de fin d'un niveau à boîtes : la boîte qui s'ouvre, ce qu'elle change, le temps, puis les
+    /// boutons, quand tout est en place.
+    fn fin_boites(&self, ctx: &Ctx, u: &Universe, inp: &Input, card: Rect, o: &Outcome, i: usize) {
+        let f = &ctx.fonts.main;
+        let cx = V_W * 0.5;
+        let depuis = self.boite_depuis(o);
+        // Dans la sauvegarde, la grille est déjà comptée ; au préchauffage, elle ne l'est pas.
+        let n = ctx.save.level_stars(Skill::Easy, i).max(o.stars).min(3);
+        let mut la = 1.0;
+        match &self.ouverture {
+            Some(b) => {
+                b.dessine(u, card, depuis, self.t);
+                let (txt, a) = b.phrase(ctx, depuis);
+                crate::boites::phrase(ctx, &txt, card.y + 507.0, alpha(u.ink, a));
+                la = if b.finie(depuis) { 1.0 } else { 0.0 };
+            }
+            None => {
+                crate::boites::sans_ouverture(u, card, i, n, self.t, self.calm);
+                let txt = tr(ctx.lang, if o.wand { T::BoitesAutoFin } else { crate::objets::OBJETS[i.min(9)].nom });
+                crate::boites::phrase(ctx, txt, card.y + 507.0, u.ink);
+            }
+        }
+        let trop_tard = self.version == 2 && !o.under && !o.wand && n < 3;
+        let (txt, col) = if trop_tard {
+            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::TropTard), &[&fmt_time(self.level.target_secs())])), rgb(190, 66, 52))
+        } else if o.record {
+            (format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord)), u.accent)
+        } else if self.best_before > 0 {
+            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::BestTime), &[&fmt_time(self.best_before)])), alpha(u.ink, 0.75))
+        } else {
+            (fmt_time(o.secs), alpha(u.ink, 0.75))
+        };
+        text_c(f, &txt, cx, card.y + 556.0, fit_size(f, &txt, 29.0, card.w - 70.0), col);
+        if la <= 0.0 {
+            return;
+        }
+        let shift = card.y - 230.0;
+        for (k, (r, (mot, action))) in boites_rects().into_iter().zip(self.boites_boutons(n)).enumerate() {
+            let r = Rect::new(r.x, r.y + shift, r.w, r.h);
+            let mot = tr(ctx.lang, mot);
+            if k > 0 {
+                ui::text_button(inp, ctx, r, mot, shade(u.panel, 0.94), u.ink);
+            } else if let PlayAction::Version(v) = action {
+                crate::boites::bouton_suite(ctx, inp, u, r, v + 1, mot);
+            } else {
+                ui::text_button(inp, ctx, r, mot, u.accent, u.on_accent);
+            }
+        }
+    }
+}
+
+fn boites_rects() -> [Rect; 4] {
+    let w = (500.0 - 2.0 * 14.0) / 3.0;
+    [Rect::new(110.0, 836.0, 500.0, 104.0), Rect::new(110.0, 962.0, w, 88.0), Rect::new(110.0 + w + 14.0, 962.0, w, 88.0), Rect::new(110.0 + 2.0 * (w + 14.0), 962.0, w, 88.0)]
 }
 
 fn pause_rects() -> (Rect, Rect, Rect) {
