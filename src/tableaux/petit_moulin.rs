@@ -3,7 +3,7 @@
 
 use macroquad::prelude::*;
 
-use super::outils::PI;
+use super::outils::{bosses, PI};
 use super::*;
 use crate::objets::{volant, OBJETS, VOLANT};
 
