@@ -13,6 +13,11 @@ path = "src/lib.rs"
 name = "regions"
 path = "src/main.rs"
 
+# L'écran d'essai des tableaux ; ses tests portent sur `src/tableaux/`, que le jeu n'utilise pas encore.
+[[example]]
+name = "tableaux"
+test = true
+
 [features]
 # Essai du son de la croix : trois sons doux à comparer en jouant, avec un sélecteur en bas de la grille
 # (`src/croix_essai.rs`, `scripts/apk_croix_essai.sh`). Éteinte par défaut : sans elle, le jeu est celui de main.
