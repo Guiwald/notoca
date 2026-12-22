@@ -386,6 +386,9 @@ pub struct Play {
 /// La durée du rejeu accéléré.
 const REPLAY_SECS: f32 = 3.0;
 
+/// Le temps que met la carte de fin à être presque en place : ses boutons répondent à partir de là.
+const CARTE_VUE: f32 = 0.2;
+
 /// Identifiant du conseil « leçon vue » d'une variante.
 fn lesson_tip(variant: u8) -> &'static str {
     if variant == 1 {
@@ -1512,19 +1515,25 @@ impl Play {
         Some(self.t - start + c.skip)
     }
 
-    /// Délai avant que la carte de fin réponde (l'aube de Lucifer est plus longue).
-    fn outcome_delay(&self, won: bool) -> f32 {
+    /// L'heure où la carte de fin commence à se montrer, après la fin de la grille et hors rejeu accéléré (l'aube
+    /// de Lucifer est plus longue). Le dessin et les boutons la lisent tous les deux.
+    fn carte_a(&self, won: bool) -> f32 {
         if self.speed {
-            return 0.05 + self.extra_delay(won);
+            return 0.0;
         }
-        // Un événement du jour ou un moment rare : la carte attend qu'il ait été vu.
-        let fete = if won && !self.lucifer && (self.fete.at_victory() || self.rare.is_some()) && !self.calm { 0.6 } else { 0.0 };
-        fete + self.extra_delay(won)
-            + match (won, self.lucifer) {
-                (true, true) => 2.8,
-                (true, false) => 1.0,
-                _ => 0.6,
-            }
+        // Une fête du jour ou un moment rare se joue d'abord : la carte arrive après (1,6 s).
+        let fete = if won && !self.lucifer && (self.fete.at_victory() || self.rare.is_some()) && !self.calm { 0.3 } else { 0.0 };
+        fete + match (won, self.lucifer) {
+            (true, true) => 2.6,
+            (true, false) => 1.3,
+            _ => 0.3,
+        }
+    }
+
+    /// Délai avant que la carte de fin réponde : jamais avant qu'on la voie. (Jusqu'à la v1.4.2, ses boutons
+    /// répondaient 0,3 s avant son arrivée : un toucher à ce moment lançait la grille suivante.)
+    fn outcome_delay(&self, won: bool) -> f32 {
+        self.extra_delay(won) + self.carte_a(won) + if self.speed { 0.05 } else { CARTE_VUE }
     }
 
     /// Le rejeu accéléré retarde la carte de fin (un toucher le passe).
@@ -2630,19 +2639,7 @@ impl Play {
 
     fn draw_outcome(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect, o: &Outcome) {
         let f = &ctx.fonts.main;
-        // Une fête du jour ou un moment rare se joue d'abord : la carte arrive après (1,5 s).
-        let fete = if o.won && !self.speed && !self.lucifer && !self.calm && (self.fete.at_victory() || self.rare.is_some()) { 0.3 } else { 0.0 };
-        let delay = self.extra_delay(o.won)
-            + fete
-            + if self.speed {
-                0.0
-            } else {
-                match (o.won, self.lucifer) {
-                    (true, true) => 2.6,
-                    (true, false) => 1.3,
-                    _ => 0.3,
-                }
-            };
+        let delay = self.extra_delay(o.won) + self.carte_a(o.won);
         let k = ((self.t - o.t - delay) / 0.5).clamp(0.0, 1.0);
         if k <= 0.0 {
             return;
