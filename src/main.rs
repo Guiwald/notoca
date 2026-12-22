@@ -282,6 +282,9 @@ fn start_trial(ctx: &mut Ctx) -> Option<Screen> {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    // Nos dessins sont faits de petites formes, sans texture : un appel de dessin s'arrêtait à 5 000 indices (1 666
+    // triangles) quand ses sommets n'étaient remplis qu'au sixième. Avec plus d'indices, trois fois moins d'appels.
+    gl_set_drawcall_buffer_capacity(10_000, 24_000);
     let font = load_ttf_font_from_bytes(include_bytes!("../assets/fonts/LilitaOne-Regular.ttf")).expect("police");
     let mut save = SaveData::load();
     let lang = Lang::from_code(&save.lang).or_else(|| save::locale().as_deref().and_then(Lang::from_code)).unwrap_or(Lang::En);
