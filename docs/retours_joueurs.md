@@ -424,3 +424,18 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
        - À étudier : savoir s'il pense à ces deux-là ou à d'autres, avant tout nouveau circuit de game design.
          « Il faudra » : c'est un vœu pour plus tard, rien n'est lancé.
 
+- **Trois retours du 22/12/2026, en v1.4.2**, du propriétaire, après avoir joué sur son téléphone, transmis par
+  la session qui coordonne Notoca :
+  1. **Le bruit de la croix.** Ses mots : « Le bruit lorsqu'on met juste une croix est toujours horrible. Il
+     faut que ça soit doux. »
+     - Vérifié dans le code du tag `v1.4.2` : c'est toujours le froissement du 12/12 (`Sfx::Cross`,
+       `synth_rustle`, `src/sfx.rs`). Les six essais du 12/12 n'ont pas reçu de choix.
+     - En cours, sur une branche locale (`croix-douce`) : trois sons neufs et un APK d'essai pour les comparer
+       en jouant. Rien ne change dans le jeu avant son choix.
+  2. **Les vibrations.** Ses mots : « Pour l'haptique, ça marchait à peu prêt bien. » C'est le premier retour
+     sur un vrai téléphone (avant, seulement l'émulateur). Il n'a pas détaillé moment par moment : la pose, le
+     refus et la victoire ne sont donc pas confirmés un par un.
+  3. **Des boîtes à gagner, et plus de difficulté sur un même niveau.** L'idée, résumée : trois boîtes par
+     niveau, deux pastel et une dorée, gagnées selon le temps et la difficulté ; et un même niveau qu'on puisse
+     rejouer plus difficile, de façon reproductible. À l'étude dans la session qui coordonne Notoca, rien à
+     coder.
