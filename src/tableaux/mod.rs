@@ -8,7 +8,7 @@
 pub mod bivouac;
 pub mod gouter;
 pub mod outils;
-pub mod pre;
+pub mod petit_moulin;
 pub mod recif;
 
 use macroquad::prelude::*;
@@ -21,6 +21,35 @@ use crate::plume::*;
 pub const L: f32 = 648.0;
 pub const H: f32 = 800.0;
 
+/// Les vingt tableaux, dans l'ordre du jeu : cinq par campagne (Facile, Moyen, Difficile, Expert), un par dizaine de
+/// niveaux. `None` : pas encore dessiné.
+pub static TABLEAUX: [Option<&'static Scene>; 20] = [
+    // Facile : Le Petit Moulin, Le Goûter, La Plage, La Ferme, Le Coffre à jouets.
+    Some(&petit_moulin::SCENE),
+    Some(&gouter::SCENE),
+    None,
+    None,
+    None,
+    // Moyen : Le Bivouac, Le Récif, Le Sous-bois, L'Hiver au chalet, La Fête foraine.
+    Some(&bivouac::SCENE),
+    Some(&recif::SCENE),
+    None,
+    None,
+    None,
+    // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
+    None,
+    None,
+    None,
+    None,
+    None,
+    // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
+    None,
+    None,
+    None,
+    None,
+    None,
+];
+
 /// Où se tient un objet : cela décide de son ombre et de la couleur de sa silhouette.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pose {
@@ -32,6 +61,8 @@ pub enum Pose {
 
 pub struct Objet {
     pub nom: &'static str,
+    /// « Les moufles arrivent », et non « arrive ».
+    pub pluriel: bool,
     /// Sa largeur et sa hauteur au repos, dans son propre repère : l'origine est le milieu du pied, les hauteurs sont
     /// négatives.
     pub l: f32,
@@ -73,6 +104,11 @@ pub struct Etat {
     pub depuis: [f32; 10],
     /// Animations réduites.
     pub calme: bool,
+}
+
+/// Le décalage de l'horloge de l'objet `i` : ils ne bougent pas tous ensemble.
+pub fn phase(i: usize) -> f32 {
+    i as f32 * 1.37
 }
 
 const LONGTEMPS: f32 = 1000.0;
@@ -162,7 +198,7 @@ impl Scene {
 /// Un objet dans l'un de ses quatre états.
 #[allow(clippy::too_many_arguments)]
 pub fn dessine_objet(f: &Font, o: &Objet, i: usize, pied: Vec2, g: f32, boites: u8, coul: f32, rebond: f32, e: &Etat, s: &Scene) {
-    let phase = i as f32 * 1.37;
+    let phase = phase(i);
     let vie = (boites >= 3 && !e.calme).then_some(e.t + phase);
     let plume = |mode: Mode| outils::plume(pied, g, mode, s.encre).plie(Vec2::ZERO, 0.0, 1.0 + 0.5 * rebond, 1.0 - rebond);
     if boites == 0 {
@@ -234,8 +270,8 @@ pub fn coins(c: Vec2, g: f32) {
 mod tests {
     use super::*;
 
-    fn scenes() -> [&'static Scene; 4] {
-        [&pre::SCENE, &bivouac::SCENE, &gouter::SCENE, &recif::SCENE]
+    fn scenes() -> Vec<&'static Scene> {
+        TABLEAUX.iter().flatten().copied().collect()
     }
 
     /// Du fond vers l'avant, chaque objet une fois et une seule.
@@ -249,6 +285,14 @@ mod tests {
                 let z = s.zone(i);
                 assert!(z.x > -8.0 && z.right() < L + 8.0 && z.y > -8.0 && z.bottom() < H + 8.0, "{} : {} sort du cadre", s.nom, s.objets[i].nom);
             }
+        }
+    }
+
+    /// « Les » au pluriel, et lui seul.
+    #[test]
+    fn le_pluriel_suit_le_nom() {
+        for o in scenes().iter().flat_map(|s| &s.objets) {
+            assert_eq!(o.pluriel, o.nom.starts_with("Les "), "{}", o.nom);
         }
     }
 

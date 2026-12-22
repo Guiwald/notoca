@@ -1,24 +1,25 @@
-//! « Le Pré », le premier tableau, décrit comme les autres : pour comparer, et pour le jour où il quittera
-//! `tableau.rs`. Ses objets restent dans `objets.rs`. Il manque ici la ficelle du cerf-volant.
+//! « Le Petit Moulin » : une campagne au soleil (l'ancien « Pré » de `tableau.rs`). Ses objets restent dans
+//! `objets.rs`. La surprise : un arc-en-ciel.
 
 use macroquad::prelude::*;
 
+use super::outils::PI;
 use super::*;
-use crate::objets::OBJETS;
+use crate::objets::{volant, OBJETS, VOLANT};
 
 pub const SCENE: Scene = Scene {
-    nom: "Le Pré",
+    nom: "Le Petit Moulin",
     objets: [
-        Objet { nom: "Le pommier", l: 212.0, h: 262.0, x: 124.0, y: 548.0, g: 1.0, pose: Pose::Sol, numero: (0.0, -172.0), dessin: OBJETS[0].dessin },
-        Objet { nom: "La maisonnette", l: 196.0, h: 206.0, x: 352.0, y: 520.0, g: 0.95, pose: Pose::Sol, numero: (0.0, -122.0), dessin: OBJETS[1].dessin },
-        Objet { nom: "Le bouquet", l: 140.0, h: 166.0, x: 80.0, y: 712.0, g: 0.95, pose: Pose::Sol, numero: (2.0, -130.0), dessin: OBJETS[2].dessin },
-        Objet { nom: "Le champignon", l: 170.0, h: 146.0, x: 408.0, y: 778.0, g: 0.88, pose: Pose::Sol, numero: (-10.0, -100.0), dessin: OBJETS[3].dessin },
-        Objet { nom: "Le soleil", l: 150.0, h: 150.0, x: 112.0, y: 186.0, g: 0.96, pose: Pose::Air, numero: (0.0, -75.0), dessin: OBJETS[4].dessin },
-        Objet { nom: "La mare", l: 250.0, h: 128.0, x: 520.0, y: 664.0, g: 0.84, pose: Pose::Sol, numero: (-20.0, -28.0), dessin: OBJETS[5].dessin },
-        Objet { nom: "Le cerf-volant", l: 120.0, h: 212.0, x: 318.0, y: 262.0, g: 0.95, pose: Pose::Air, numero: (0.0, -146.0), dessin: OBJETS[6].dessin },
-        Objet { nom: "Le moulin", l: 190.0, h: 236.0, x: 546.0, y: 402.0, g: 0.92, pose: Pose::Sol, numero: (0.0, -76.0), dessin: OBJETS[7].dessin },
-        Objet { nom: "La ruche", l: 140.0, h: 138.0, x: 236.0, y: 652.0, g: 0.82, pose: Pose::Sol, numero: (0.0, -76.0), dessin: OBJETS[8].dessin },
-        Objet { nom: "Le hérisson", l: 186.0, h: 124.0, x: 206.0, y: 782.0, g: 0.95, pose: Pose::Sol, numero: (-18.0, -44.0), dessin: OBJETS[9].dessin },
+        Objet { nom: "Le pommier", pluriel: false, l: 212.0, h: 262.0, x: 124.0, y: 548.0, g: 1.0, pose: Pose::Sol, numero: (0.0, -172.0), dessin: OBJETS[0].dessin },
+        Objet { nom: "La maisonnette", pluriel: false, l: 196.0, h: 206.0, x: 352.0, y: 520.0, g: 0.95, pose: Pose::Sol, numero: (0.0, -122.0), dessin: OBJETS[1].dessin },
+        Objet { nom: "Le bouquet", pluriel: false, l: 140.0, h: 166.0, x: 80.0, y: 712.0, g: 0.95, pose: Pose::Sol, numero: (2.0, -130.0), dessin: OBJETS[2].dessin },
+        Objet { nom: "Le champignon", pluriel: false, l: 170.0, h: 146.0, x: 408.0, y: 778.0, g: 0.88, pose: Pose::Sol, numero: (-10.0, -100.0), dessin: OBJETS[3].dessin },
+        Objet { nom: "Le soleil", pluriel: false, l: 150.0, h: 150.0, x: 112.0, y: 186.0, g: 0.96, pose: Pose::Air, numero: (0.0, -75.0), dessin: OBJETS[4].dessin },
+        Objet { nom: "La mare", pluriel: false, l: 250.0, h: 128.0, x: 520.0, y: 664.0, g: 0.84, pose: Pose::Sol, numero: (-20.0, -28.0), dessin: OBJETS[5].dessin },
+        Objet { nom: "Le cerf-volant", pluriel: false, l: 120.0, h: 212.0, x: 318.0, y: 262.0, g: 0.95, pose: Pose::Air, numero: (0.0, -146.0), dessin: OBJETS[6].dessin },
+        Objet { nom: "Le moulin", pluriel: false, l: 190.0, h: 236.0, x: 546.0, y: 402.0, g: 0.92, pose: Pose::Sol, numero: (0.0, -76.0), dessin: OBJETS[7].dessin },
+        Objet { nom: "La ruche", pluriel: false, l: 140.0, h: 138.0, x: 236.0, y: 652.0, g: 0.82, pose: Pose::Sol, numero: (0.0, -76.0), dessin: OBJETS[8].dessin },
+        Objet { nom: "Le hérisson", pluriel: false, l: 186.0, h: 124.0, x: 206.0, y: 782.0, g: 0.95, pose: Pose::Sol, numero: (-18.0, -44.0), dessin: OBJETS[9].dessin },
     ],
     ordre: [4, 6, 7, 1, 0, 8, 5, 2, 3, 9],
     vide: [(0xD2E9BC, 0x7FA36A), (0xE7F4F6, 0x93B2C0)],
@@ -98,6 +99,30 @@ fn decor(plume: &Plume, e: &Etat) {
             }
         }
     }
+    ficelle(plume, e);
+}
+
+/// La ficelle du cerf-volant, jusqu'à un piquet entre le pommier et la maisonnette.
+fn ficelle(p: &Plume, e: &Etat) {
+    let (i, o) = (6, &SCENE.objets[6]);
+    let etat = e.boites[i];
+    if etat == 0 {
+        return;
+    }
+    let vie = (etat >= 3 && !e.calme).then_some(e.t + phase(i));
+    let (d, rot) = volant(vie);
+    let bas = VOLANT - vec2(0.0, -140.0);
+    let a = vec2(o.x, o.y) + (vec2(0.0, -140.0) + d + Vec2::from_angle(rot).rotate(bas)) * o.g;
+    let b = vec2(208.0, 520.0);
+    let col = if etat == 1 { hex(0xC9C0AE) } else { hex(0x8A7259) };
+    let fil: Vec<Vec2> = (0..=18)
+        .map(|i| {
+            let k = i as f32 / 18.0;
+            a.lerp(b, k) + vec2(0.0, 20.0 * (k * PI).sin())
+        })
+        .collect();
+    p.ligne(&fil, 2.0, col);
+    p.ligne(&[b + vec2(0.0, 13.0), b + vec2(2.0, -6.0)], 6.0, col);
 }
 
 fn devant(plume: &Plume, e: &Etat) {

@@ -25,7 +25,6 @@ use gfx::*;
 use plume::*;
 use tableaux::*;
 
-const SCENES: [&Scene; 4] = [&bivouac::SCENE, &gouter::SCENE, &recif::SCENE, &pre::SCENE];
 /// Le coin de la scène dans la page, comme dans l'appli d'essai des boîtes.
 const COIN: Vec2 = vec2(36.0, 190.0);
 
@@ -141,7 +140,10 @@ async fn main() {
         if let Some(scene) = page::lit(0) {
             // La page tient l'horloge : la même demande donne la même image.
             let v = |i: i32| page::lit(i).unwrap_or(0.0);
-            let s = SCENES[scene as usize % 4];
+            let Some(s) = TABLEAUX[scene as usize % 20] else {
+                next_frame().await;
+                continue;
+            };
             let mut e = Etat::new([0; 10], v(1), v(23) > 0.0);
             for i in 0..10 {
                 e.boites[i] = v(3 + i as i32) as u8;
@@ -169,7 +171,7 @@ async fn main() {
         }
         fond();
         e.avance(get_frame_time().clamp(0.0, 0.1));
-        let s = SCENES[k];
+        let s = TABLEAUX[k].unwrap_or(&petit_moulin::SCENE);
         page_tableau(&f, s, &e);
         if is_mouse_button_pressed(MouseButton::Left) {
             let m = souris() - COIN;
@@ -186,9 +188,13 @@ async fn main() {
                 e.depuis = [0.0; 10];
             }
         }
-        for (j, s2) in SCENES.iter().enumerate() {
-            if bouton(&f, Rect::new(36.0 + 164.0 * j as f32, 1112.0, 155.0, 66.0), s2.nom, j == k) {
-                k = j;
+        // Les vingt places, une ligne par campagne ; les tableaux à venir restent pâles.
+        for (j, s2) in TABLEAUX.iter().enumerate() {
+            let r = Rect::new(36.0 + 131.0 * (j % 5) as f32, 1104.0 + 44.0 * (j / 5) as f32, 122.0, 38.0);
+            match s2 {
+                Some(s2) if bouton(&f, r, s2.nom, j == k) => k = j,
+                Some(_) => {}
+                None => rrect(r.x, r.y, r.w, r.h, 19.0, alpha(WHITE, 0.4)),
             }
         }
         next_frame().await
