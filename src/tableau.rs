@@ -40,8 +40,8 @@ fn titre(ctx: &Ctx, skill: Skill, d: usize) -> String {
 }
 
 fn etat(ctx: &Ctx, skill: Skill, d: usize, t: f32) -> Etat {
-    let calme = ctx.save.reduce_motion;
-    Etat::new(std::array::from_fn(|k| ctx.save.level_stars(skill, d * DIX + k).min(3)), t, calme)
+    let boites = std::array::from_fn(|k| ctx.save.level_stars(skill, d * DIX + k).min(3));
+    Etat { premier: d * DIX, ..Etat::new(boites, t, ctx.save.reduce_motion) }
 }
 
 // ---------------------------------------------------------------------------------------------------
