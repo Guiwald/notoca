@@ -2,11 +2,13 @@
 //! elles-mêmes, leurs objets et leurs quatre états sont dans `tableaux/`. Une scène pas encore dessinée ne bloque rien :
 //! une image « Tableau à venir » tient sa place, et chaque niveau y gagne une étoile ([`Motif`]).
 
+use std::cell::RefCell;
+
 use macroquad::prelude::*;
 
 use crate::boites;
 use crate::gfx::*;
-use crate::i18n::{fill, tr, T};
+use crate::i18n::{fill, tr, Lang, T};
 use crate::objets::OBJETS;
 use crate::plume::*;
 use crate::sfx::Sfx;
@@ -122,13 +124,16 @@ pub fn eclats(pied: Vec2, l: f32, h: f32, t: f32, calme: bool) {
 
 /// Le tableau et son cadre blanc, dont le coin est en `c`, à l'échelle `g`.
 fn image(ctx: &Ctx, skill: Skill, d: usize, c: Vec2, g: f32, e: &Etat, view: Rect) {
-    let f = &ctx.fonts.main;
     tableaux::cadre(c, g);
+    scene_seule(ctx, skill, d, c, g, e, view);
+    tableaux::coins(c, g);
+}
+
+fn scene_seule(ctx: &Ctx, skill: Skill, d: usize, c: Vec2, g: f32, e: &Etat, view: Rect) {
     match scene(skill, d) {
-        Some(s) => s.dessine(f, c, g, e, view),
+        Some(s) => s.dessine(&ctx.fonts.main, c, g, e, view),
         None => a_venir(ctx, c, g, e),
     }
-    tableaux::coins(c, g);
 }
 
 /// Un tableau pas encore dessiné : un ciel doux, l'étoile qui l'attend, et quelques éclats.
@@ -155,14 +160,116 @@ fn a_venir(ctx: &Ctx, c: Vec2, g: f32, e: &Etat) {
     text_wrap_c(f, mot, c.x + l * 0.5, c.y + h * 0.68, 31.0 * g, l * 0.8, alpha(encre, 0.8));
 }
 
+// ---------------------------------------------------------------------------------------------------
+// La petite image, gardée : dessinée une fois, puis recopiée tant que rien n'y change
+// ---------------------------------------------------------------------------------------------------
+
+/// Ce qui change la petite image.
+#[derive(Clone, PartialEq)]
+struct Cle {
+    skill: Skill,
+    d: usize,
+    boites: [u8; 10],
+    lang: Lang,
+    /// Sa taille en pixels de l'écran.
+    px: (u32, u32),
+}
+
+struct Gardee {
+    /// Deux fois plus grande que l'image : quatre points pour un, qui se fondent à la recopie. C'est le lissage des
+    /// bords, que les textures n'ont pas d'elles-mêmes dans un navigateur.
+    cible: RenderTarget,
+    /// Recopie sans mélange : là où la scène a peint en transparence, la texture n'est pas tout à fait opaque.
+    copie: Material,
+    cle: Cle,
+    /// Combien de fois la redessiner encore. Deux fois après un changement : à la première, une lettre nouvelle peut
+    /// déplacer les autres dans l'atlas de la police.
+    reste: u8,
+}
+
+thread_local! {
+    static GARDEE: RefCell<Option<Gardee>> = const { RefCell::new(None) };
+}
+
+/// Au-delà, l'appli revient sans doute de l'arrière-plan : on ne se fie plus à la texture.
+const LONGUE_IMAGE: f32 = 0.5;
+
+const COPIE_SOMMET: &str = "#version 100
+attribute vec3 position;
+attribute vec2 texcoord;
+varying highp vec2 uv;
+uniform mat4 Model;
+uniform mat4 Projection;
+void main() {
+    gl_Position = Projection * Model * vec4(position, 1);
+    uv = texcoord;
+}";
+const COPIE_POINT: &str = "#version 100
+varying highp vec2 uv;
+uniform sampler2D Texture;
+void main() {
+    gl_FragColor = vec4(texture2D(Texture, uv).rgb, 1.0);
+}";
+
+/// Le tableau encadré de la liste. Il pose : seul le grand s'anime.
+fn petite_image(ctx: &Ctx, skill: Skill, d: usize, e: &Etat, view: Rect) {
+    let k = screen_width() * screen_dpi_scale() / view.w;
+    let px = |v: f32| (v * k).round();
+    let (l, h) = (px(tableaux::L * PETIT), px(tableaux::H * PETIT));
+    let cle = Cle { skill, d, boites: e.boites, lang: ctx.lang, px: (l as u32, h as u32) };
+    tableaux::cadre(PETIT_COIN, PETIT);
+    GARDEE.with_borrow_mut(|g| {
+        if g.as_ref().map_or(true, |g| g.cle.px != cle.px) {
+            let source = ShaderSource::Glsl { vertex: COPIE_SOMMET, fragment: COPIE_POINT };
+            *g = load_material(source, MaterialParams::default()).ok().map(|copie| {
+                let cible = render_target(2 * cle.px.0, 2 * cle.px.1);
+                cible.texture.set_filter(FilterMode::Linear);
+                Gardee { cible, copie, cle: cle.clone(), reste: 2 }
+            });
+        }
+        let Some(g) = g else {
+            return scene_seule(ctx, skill, d, PETIT_COIN, PETIT, e, view);
+        };
+        if g.cle != cle || get_frame_time() > LONGUE_IMAGE {
+            g.cle = cle;
+            g.reste = 2;
+        }
+        if g.reste > 0 {
+            g.reste -= 1;
+            push_camera_state();
+            // La caméra garde les proportions de l'écran et déborde de la texture : les textes se mesurent sur
+            // l'écran, et s'étireraient dans un autre cadre.
+            let large = (2.0 * l).max(2.0 * h * view.w / view.h).round();
+            let haut = (large * view.h / view.w).round();
+            let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, large / (2.0 * k), haut / (2.0 * k)));
+            cam.zoom.y = -cam.zoom.y;
+            cam.viewport = Some((0, 0, large as i32, haut as i32));
+            cam.render_target = Some(g.cible.clone());
+            set_camera(&cam);
+            clear_background(WHITE);
+            // (Cette vue ne sert qu'à découper : un peu plus que la texture entière.)
+            scene_seule(ctx, skill, d, Vec2::ZERO, PETIT, e, Rect::new(0.0, 0.0, view.w * 0.49, view.h * 0.49));
+            pop_camera_state();
+            unsafe { get_internal_gl().quad_gl.viewport(None) };
+        }
+        // Calée sur les pixels de l'écran, pour ne rien brouiller.
+        let c = PETIT_COIN - view.point();
+        let c = vec2(px(c.x), px(c.y)) / k + view.point();
+        gl_use_material(&g.copie);
+        draw_texture_ex(&g.cible.texture, c.x, c.y, WHITE, DrawTextureParams { dest_size: Some(vec2(l, h) / k), ..Default::default() });
+        gl_use_default_material();
+    });
+    tableaux::coins(PETIT_COIN, PETIT);
+}
+
 /// En haut d'une page de la liste : le nom du tableau, ses boîtes et son image. Vrai si on la touche.
-pub fn vignette(ctx: &Ctx, inp: &Input, u: &Universe, view: Rect, skill: Skill, d: usize, t: f32) -> bool {
+pub fn vignette(ctx: &Ctx, inp: &Input, u: &Universe, view: Rect, skill: Skill, d: usize) -> bool {
     let f = &ctx.fonts.main;
-    let e = etat(ctx, skill, d, t);
+    let e = Etat { calme: true, ..etat(ctx, skill, d, 0.0) };
     let nom = titre(ctx, skill, d);
     text_c(f, &nom, V_W * 0.5, PETIT_COIN.y - 36.0, fit_size(f, &nom, 40.0, V_W - 120.0), u.ink);
     let r = Rect::new(PETIT_COIN.x, PETIT_COIN.y, tableaux::L * PETIT, tableaux::H * PETIT);
-    image(ctx, skill, d, PETIT_COIN, PETIT, &e, view);
+    petite_image(ctx, skill, d, &e, view);
     // Dessous, son bouton, avec le compte de ses boîtes.
     let b = Rect::new(V_W * 0.5 - 170.0, r.bottom() + 18.0, 340.0, 62.0);
     let p = ui::pressed_on(inp, r) || ui::pressed_on(inp, b);

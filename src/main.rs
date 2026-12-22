@@ -1275,7 +1275,7 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
     let x0 = (V_W - (5.0 * cell + 4.0 * gap)) * 0.5;
     let y0 = if a_boites { tableau::SOUS_VIGNETTE } else { 210.0 };
     let mut next = None;
-    if a_boites && tableau::vignette(ctx, inp, u, view, skill, *page, t) {
+    if a_boites && tableau::vignette(ctx, inp, u, view, skill, *page) {
         // En haut de la page, le tableau de ses dix niveaux.
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Tableau { tableau: tableau::Tableau::new(ctx, skill, *page, None), de: None });
