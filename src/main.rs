@@ -1354,7 +1354,7 @@ fn choice_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     let f = &ctx.fonts.main;
     let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
     rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
-    draw_text_left(f, label, r.x + 30.0, r.y + 38.0, 34.0, u.ink);
+    draw_text_left(f, label, r.x + 30.0, r.y + if desc.is_empty() { 55.0 } else { 38.0 }, 34.0, u.ink);
     draw_text_left(f, desc, r.x + 30.0, r.y + 80.0, fit_size(f, desc, 21.0, r.w - 230.0), alpha(u.ink, 0.6));
     let pill = Rect::new(r.right() - 190.0, r.y + 30.0, 160.0, 50.0);
     rrect(pill.x, pill.y, pill.w, pill.h, 25.0, u.accent);

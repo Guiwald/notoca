@@ -281,18 +281,18 @@ impl Tableau {
         }
     }
 
-    /// La ficelle du cerf-volant, jusqu'à un piquet dans la prairie.
+    /// La ficelle du cerf-volant, jusqu'à un piquet entre le pommier et la maisonnette.
     fn ficelle(&self, pied: Vec2, g: f32, vie: Option<f32>, etat: u8) {
         let (d, rot) = objets::volant(vie);
         let bas = objets::VOLANT - vec2(0.0, -140.0);
         let (s, c) = rot.sin_cos();
         let a = pied + (vec2(0.0, -140.0) + d + vec2(bas.x * c - bas.y * s, bas.x * s + bas.y * c)) * g;
-        let b = vec2(CADRE.x + 470.0, CADRE.y + 556.0);
+        let b = vec2(CADRE.x + 208.0, CADRE.y + 520.0);
         let col = if etat == 1 { hex(0xC9C0AE) } else { hex(0x8A7259) };
         let mut avant = a;
         for i in 1..=18 {
             let k = i as f32 / 18.0;
-            let p = a.lerp(b, k) + vec2(0.0, 46.0 * (k * std::f32::consts::PI).sin());
+            let p = a.lerp(b, k) + vec2(0.0, 20.0 * (k * std::f32::consts::PI).sin());
             draw_line(avant.x, avant.y, p.x, p.y, 2.0, col);
             avant = p;
         }
