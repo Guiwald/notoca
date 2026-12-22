@@ -1,6 +1,7 @@
 //! Application : menus, écrans, boucle principale.
 
 mod android;
+mod anim;
 mod apercu;
 mod chrono_screen;
 #[cfg(feature = "croix-essai")]

@@ -796,12 +796,17 @@ fn draw_gem(u: &Universe, c: Vec2, s: f32, t: f32) {
 
 /// Une croix dans une case de côté `s`. `faint` pour les croix automatiques, `wrong` pour une pièce refusée.
 pub fn draw_cross(u: &Universe, c: Vec2, s: f32, faint: bool, wrong: bool) {
+    draw_cross_fx(u, c, s, faint, wrong, (1.0, 1.0), 1.0);
+}
+
+/// La même, en train de se tracer : `k` dit la part dessinée de chaque trait, `fondu` l'opacité.
+pub fn draw_cross_fx(u: &Universe, c: Vec2, s: f32, faint: bool, wrong: bool, k: (f32, f32), fondu: f32) {
     let base = if wrong { rgb(214, 48, 49) } else { u.cross };
     // v1.3 : plus opaques, plus épaisses, avec un halo clair dessous (elles se voyaient mal sur les couleurs
     // moyennes du Pré ; retours de joueuses). Les croix automatiques restent pâles.
     let a = if wrong { 1.0 } else if faint { 0.4 } else { 0.92 };
-    let col = alpha(base, a);
-    let halo = alpha(WHITE, if faint { 0.15 } else { 0.38 });
+    let col = alpha(base, a * fondu);
+    let halo = alpha(WHITE, if faint { 0.15 } else { 0.38 } * fondu);
     // Les segments (début, fin, épaisseur, bouts ronds) : les halos d'abord, puis les traits par-dessus.
     let mut segs: Vec<(Vec2, Vec2, f32, bool)> = Vec::with_capacity(3);
     match u.cross_style {
@@ -825,6 +830,26 @@ pub fn draw_cross(u: &Universe, c: Vec2, s: f32, faint: bool, wrong: bool) {
             let f1 = vec2(f0.x + s * 0.11, f0.y - s * 0.02);
             segs.push((f0, f1, th * 0.6, false));
         }
+    }
+    if k != (1.0, 1.0) {
+        // Le premier trait (et sa fourche, une fois passée), puis le second.
+        for (j, sg) in segs.iter_mut().enumerate() {
+            let q = match j {
+                0 => k.0,
+                1 => k.1,
+                _ => ((k.0 - 0.7) / 0.3).clamp(0.0, 1.0),
+            };
+            sg.1 = sg.0 + (sg.1 - sg.0) * q;
+        }
+        let mut j = 0;
+        segs.retain(|_| {
+            j += 1;
+            match j {
+                1 => k.0 > 0.0,
+                2 => k.1 > 0.0,
+                _ => k.0 > 0.7,
+            }
+        });
     }
     for &(p0, p1, th, round) in &segs {
         draw_line(p0.x, p0.y, p1.x, p1.y, th + 3.0, halo);
