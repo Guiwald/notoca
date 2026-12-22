@@ -566,7 +566,8 @@ async fn main() {
 /// L'à-coup à l'entrée de la première grille. macroquad renvoie au GPU l'atlas entier de la police à chaque texte
 /// dessiné après des glyphes neufs ; sur l'écran 1080×2400 de l'émulateur, l'atlas fait 4096×4096 (64 Mo), et la
 /// première grille, avec ses tailles de texte jamais vues, en demandait 9 d'un coup. Ici, la grille que « Jouer »
-/// ouvrira est dessinée une fois en préchauffage (textes seulement mesurés, voir `gfx::prechauffe`), puis effacée :
+/// ouvrira est dessinée une fois en préchauffage, avec sa carte de fin (textes seulement mesurés, voir
+/// `gfx::prechauffe`), puis effacée :
 /// ses glyphes sont dans l'atlas, qui part en un seul envoi à l'image suivante de l'accueil. Appelée une fois par
 /// lancement, à la deuxième image de l'accueil (au premier lancement, après le tutoriel).
 fn prechauffer_grille(ctx: &Ctx, view: Rect) {
@@ -580,6 +581,8 @@ fn prechauffer_grille(ctx: &Ctx, view: Rect) {
     let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: false, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
     gfx::prechauffe(true);
     p.draw(ctx, &none, view);
+    // Et la carte de fin, qui figeait l'image à sa première arrivée.
+    p.prechauffer_fin(ctx, &none, view);
     // La phrase des cœurs, en message court à l'entrée de la première grille avec des vies (`Play::update`).
     if ctx.save.lives && vies::applies(PlayKind::Campaign(sk, i)) && !ctx.save.tip_seen("hearts") {
         let msg = tr(ctx.lang, T::LivesDesc);

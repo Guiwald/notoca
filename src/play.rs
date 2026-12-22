@@ -1186,6 +1186,16 @@ impl Play {
         self.outcome = Some(Outcome { won, wand: won && wand, stars, secs, errors, record, under, t: self.t });
     }
 
+    /// Dessine d'avance la carte de fin, pendant le préchauffage des glyphes (`prechauffer_grille`) : sans cela, la
+    /// première de chaque lancement figeait l'image, le temps de fabriquer ses lettres. Deux fois : avec un record
+    /// et sa médaille, puis sans médaille.
+    pub fn prechauffer_fin(&self, ctx: &Ctx, inp: &Input, view: Rect) {
+        for secs in [1, 5999] {
+            let o = Outcome { won: true, wand: false, stars: 3, secs, errors: 0, record: secs == 1, under: true, t: -100.0 };
+            self.draw_outcome(ctx, &univers::UNIVERSES[self.uni], inp, view, &o);
+        }
+    }
+
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let dt = get_frame_time().clamp(0.0, 0.1);
         self.t += dt;
