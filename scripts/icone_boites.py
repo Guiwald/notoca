@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille et une boîte, pour la distinguer du
-jeu publié quand les deux sont installés côte à côte.
+"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille, une boîte et, derrière elle, un petit
+tableau encadré (l'essai de tous les niveaux), pour la distinguer du jeu publié quand les deux sont installés.
 
 Usage : icone_boites.py <dossier res du jeu> <dossier res de l'essai>
 
@@ -17,6 +17,8 @@ LILAS = (142, 112, 190, 255)  # distinct du bleu de l'essai de la croix et de l'
 OR = (246, 190, 60, 255)
 BRUN = (90, 70, 50, 255)  # le bord de la grille de l'icône
 BLANC = (255, 255, 255, 255)
+CIEL = (176, 220, 244, 255)
+PRE = (132, 196, 110, 255)
 SUR = 4  # suréchantillonnage, pour des bords lisses
 
 
@@ -34,6 +36,17 @@ def boite(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, corps, ruban):
     rect(-0.10, -0.34, 0.10, 0.58, 0.0, ruban)
 
 
+def tableau(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cadre, ciel, pre):
+    """Un petit tableau encadré, derrière la boîte."""
+    def boite_de(x0, y0, x1, y1):
+        return [cx + x0 * r, cy + y0 * r, cx + x1 * r, cy + y1 * r]
+
+    d.rounded_rectangle(boite_de(-0.72, -0.66, 0.72, 0.42), radius=0.08 * r, fill=cadre)
+    d.rectangle(boite_de(-0.56, -0.50, 0.56, 0.26), fill=ciel)
+    if pre:
+        d.rectangle(boite_de(-0.56, -0.02, 0.56, 0.26), fill=pre)
+
+
 def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool) -> Image.Image:
     """La pastille à la boîte, au centre (fx, fy) et au rayon fr (en fraction du côté)."""
     w, h = im.size
@@ -43,12 +56,17 @@ def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool)
     if monochrome:
         # Seule l'opacité compte (le système teinte) : un disque plein, la boîte découpée dedans, son ruban plein.
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLANC)
-        boite(d, cx, cy, r, (0, 0, 0, 0), BLANC)
+        tableau(d, cx, cy, r, (0, 0, 0, 0), BLANC, None)
+        boite(d, cx, cy + 0.34 * r, 0.72 * r, (0, 0, 0, 0), BLANC)
     else:
         bord = 0.12 * r
         d.ellipse([cx - r - bord, cy - r - bord, cx + r + bord, cy + r + bord], fill=BRUN)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=LILAS)
-        boite(d, cx, cy, r, BLANC, OR)
+        tableau(d, cx, cy, r, OR, CIEL, PRE)
+        # Un liseré lilas détache la boîte du tableau.
+        for dx in (-0.06, 0.06):
+            boite(d, cx + dx * r, cy + 0.34 * r, 0.74 * r, LILAS, LILAS)
+        boite(d, cx, cy + 0.34 * r, 0.72 * r, BLANC, (232, 104, 120, 255))
     calque = calque.resize((w, h), Image.LANCZOS)
     sortie = im.convert("RGBA")
     if monochrome:

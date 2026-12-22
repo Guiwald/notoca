@@ -237,6 +237,10 @@ pub struct SaveData {
     /// Les boîtes (Facile 1 à 10) : le meilleur temps de la version corsée, puis de l'ardue, par niveau (0 : jamais
     /// finie). Vide dans une sauvegarde d'avant.
     pub boites_best: Vec<Vec<u32>>,
+    /// Les mêmes temps pour tous les autres niveaux à boîtes : par difficulté, puis corsée et ardue, puis par niveau.
+    pub boites_temps: Vec<Vec<Vec<u32>>>,
+    /// Les étoiles d'avant les boîtes sont devenues des boîtes (une seule fois : [`SaveData::etoiles_en_boites`]).
+    pub boites_partout: bool,
     /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
     pub vitrine_seen: u32,
     /// La réserve libre (après la dernière grille de chaque campagne) : grilles déjà gagnées, par difficulté,
@@ -453,6 +457,8 @@ impl Default for SaveData {
             flawless: Vec::new(),
             auto_best: Vec::new(),
             boites_best: Vec::new(),
+            boites_temps: Vec::new(),
+            boites_partout: false,
             vitrine_seen: 0,
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
@@ -632,7 +638,32 @@ impl SaveData {
                 changed = true;
             }
         }
+        if crate::boites::ACTIF && self.etoiles_en_boites() {
+            changed = true;
+        }
         changed
+    }
+
+    /// L'arrivée des boîtes sur tous les niveaux. Le compte des boîtes tient dans `stars`, où les niveaux qui n'en
+    /// avaient pas gardent de vraies étoiles : trois étoiles y deviendraient trois boîtes, la dorée comprise. Un niveau
+    /// fini vaut une boîte menthe, pas plus. Une seule fois : ensuite, ce sont des boîtes. Les dix premiers niveaux de
+    /// Facile en avaient déjà, Lucifer n'en a pas.
+    fn etoiles_en_boites(&mut self) -> bool {
+        if self.boites_partout {
+            return false;
+        }
+        for skill in Skill::ALL {
+            let sans = match skill {
+                Skill::Lucifer => continue,
+                Skill::Easy => regions::versions::NIVEAUX,
+                _ => 0,
+            };
+            for s in self.stars[skill.index()].iter_mut().skip(sans) {
+                *s = (*s).min(1);
+            }
+        }
+        self.boites_partout = true;
+        true
     }
 
     pub fn store(&self) {
@@ -724,23 +755,34 @@ impl SaveData {
         record
     }
 
+    /// Les temps d'une version (1 corsée, 2 ardue), et où y lire le niveau : les dix premiers de Facile ont gardé leur
+    /// champ, celui du premier essai.
+    fn temps_de(&self, skill: Skill, i: usize, version: u8) -> Option<&Vec<u32>> {
+        let v = version as usize - 1;
+        if skill == Skill::Easy && i < regions::versions::NIVEAUX {
+            self.boites_best.get(v)
+        } else {
+            self.boites_temps.get(skill.index()).and_then(|t| t.get(v))
+        }
+    }
+
     /// Le meilleur temps à la main d'une version (0 normale, 1 corsée, 2 ardue) d'un niveau à boîtes, 0 s'il n'y en a
     /// pas.
-    pub fn version_best(&self, i: usize, version: u8) -> u32 {
+    pub fn version_best(&self, skill: Skill, i: usize, version: u8) -> u32 {
         match version {
-            0 => self.level_best(Skill::Easy, i),
-            v => self.boites_best.get(v as usize - 1).and_then(|b| b.get(i)).copied().unwrap_or(0),
+            0 => self.level_best(skill, i),
+            v => self.temps_de(skill, i, v).and_then(|t| t.get(i)).copied().unwrap_or(0),
         }
     }
 
     /// Une version d'un niveau à boîtes finie à la main. Les boîtes tiennent dans le compte des étoiles (0 à 3), qui
     /// ne baisse jamais.
-    pub fn version_won(&mut self, i: usize, version: u8, boites: u8, secs: u32, perfect: bool) {
+    pub fn version_won(&mut self, skill: Skill, i: usize, version: u8, boites: u8, secs: u32, perfect: bool) {
         if version == 0 {
-            self.campaign_won(Skill::Easy, i, boites, secs, perfect);
+            self.campaign_won(skill, i, boites, secs, perfect);
             return;
         }
-        let sk = Skill::Easy.index();
+        let sk = skill.index();
         if self.stars[sk].len() <= i {
             self.stars[sk].resize(i + 1, 0);
             self.best[sk].resize(i + 1, 0);
@@ -748,11 +790,19 @@ impl SaveData {
         let old = self.stars[sk][i];
         self.stars[sk][i] = old.max(boites);
         self.stars_total += boites.saturating_sub(old) as u32;
+        let par_version = if skill == Skill::Easy && i < regions::versions::NIVEAUX {
+            &mut self.boites_best
+        } else {
+            if self.boites_temps.len() <= sk {
+                self.boites_temps.resize(sk + 1, Vec::new());
+            }
+            &mut self.boites_temps[sk]
+        };
         let v = version as usize - 1;
-        if self.boites_best.len() <= v {
-            self.boites_best.resize(v + 1, Vec::new());
+        if par_version.len() <= v {
+            par_version.resize(v + 1, Vec::new());
         }
-        let b = &mut self.boites_best[v];
+        let b = &mut par_version[v];
         if b.len() <= i {
             b.resize(i + 1, 0);
         }
@@ -994,24 +1044,80 @@ mod tests {
     fn les_boites_dans_la_sauvegarde() {
         let mut s = SaveData::parse(V011).unwrap();
         assert_eq!(s.current.as_ref().unwrap().version, 0);
-        assert_eq!((s.version_best(0, 0), s.version_best(0, 1), s.version_best(0, 2)), (41, 0, 0));
+        assert_eq!((s.version_best(Skill::Easy, 0, 0), s.version_best(Skill::Easy, 0, 1), s.version_best(Skill::Easy, 0, 2)), (41, 0, 0));
         let etoiles = s.stars_total;
         // L'ardue du niveau 7, jamais ouvert avant : les trois boîtes d'un coup.
-        s.version_won(6, 2, 3, 58, true);
+        s.version_won(Skill::Easy, 6, 2, 3, 58, true);
         assert_eq!(s.level_stars(Skill::Easy, 6), 3);
         assert_eq!(s.stars_total, etoiles + 3);
-        assert_eq!((s.version_best(6, 0), s.version_best(6, 2)), (0, 58), "le record de la normale n'est pas touché");
+        assert_eq!((s.version_best(Skill::Easy, 6, 0), s.version_best(Skill::Easy, 6, 2)), (0, 58), "le record de la normale n'est pas touché");
         // Rejouer moins bien ne retire rien.
-        s.version_won(6, 2, 2, 90, false);
-        s.version_won(6, 1, 2, 70, false);
-        s.version_won(6, 0, 1, 33, true);
-        assert_eq!((s.level_stars(Skill::Easy, 6), s.version_best(6, 2), s.version_best(6, 1), s.version_best(6, 0)), (3, 58, 70, 33));
+        s.version_won(Skill::Easy, 6, 2, 2, 90, false);
+        s.version_won(Skill::Easy, 6, 1, 2, 70, false);
+        s.version_won(Skill::Easy, 6, 0, 1, 33, true);
+        assert_eq!((s.level_stars(Skill::Easy, 6), s.version_best(Skill::Easy, 6, 2), s.version_best(Skill::Easy, 6, 1), s.version_best(Skill::Easy, 6, 0)), (3, 58, 70, 33));
         assert_eq!(s.stars_total, etoiles + 3);
         s.current = Some(Resume { level: 6, version: 2, stars: vec![3], ..Default::default() });
         let relue = SaveData::parse(&s.to_json()).unwrap();
         assert_eq!(relue.boites_best, s.boites_best);
         assert_eq!(relue.current, s.current);
         assert_eq!(relue.level_stars(Skill::Easy, 6), 3);
+    }
+
+    /// Une sauvegarde telle que l'écrivait l'essai n° 2 : des boîtes aux dix premiers niveaux de Facile (0, 1, 2 et 3),
+    /// de vraies étoiles partout ailleurs, une corsée en cours. Aucun des champs nouveaux.
+    const ESSAI_2: &str = r#"{"lang":"fr","skill":1,"stars":[[1,2,3,0,3,1,0,0,0,2,3,2,3],[3,2,0,1],[3],[2,3],[1,3]],"best":[[41,60,52,0,70,33,0,0,0,80,90,95,99],[120,130,0,140],[300],[400,410],[500,600]],"campaign_ver":CAMPAGNES,"universe":"pre","owned":["uni:pre"],"stars_total":40,"solved_total":22,"perfect_total":9,"tips":["tuto_done"],"auto_best":[[0,0,0,0,0,0,0,0,0,0,0,0,0,77],[],[],[],[]],"boites_best":[[0,71,66,0,80],[0,0,58,0,64]],"geo_earned":true,"amb_base":true,"current":{"mode":0,"skill":0,"level":5,"version":1,"stars":[2],"crosses":[0,1],"auto":[],"wrong":[],"errors":0,"hints":0,"elapsed":12.5}}"#;
+
+    fn essai_2() -> SaveData {
+        SaveData::parse(&ESSAI_2.replace("CAMPAGNES", &format!("{CAMPAIGN_VERSION:?}"))).unwrap()
+    }
+
+    /// Les boîtes gagnées avec l'essai n° 2 restent toutes ; les étoiles d'ailleurs deviennent une boîte menthe, pas plus,
+    /// une seule fois ; Lucifer garde les siennes.
+    #[test]
+    fn les_etoiles_deviennent_une_seule_boite() {
+        let avant = essai_2();
+        assert!(!avant.boites_partout && avant.boites_temps.is_empty());
+        let mut s = avant.clone();
+        assert!(s.etoiles_en_boites());
+        assert_eq!(s.stars[0], [1, 2, 3, 0, 3, 1, 0, 0, 0, 2, 1, 1, 1], "les dix premiers gardent leurs boîtes");
+        assert_eq!((&s.stars[1][..], &s.stars[2][..], &s.stars[3][..]), (&[1, 1, 0, 1][..], &[1][..], &[1, 1][..]));
+        assert_eq!(s.stars[4], [1, 3], "Lucifer n'a pas de boîtes");
+        assert_eq!((&s.best, &s.boites_best, &s.auto_best), (&avant.best, &avant.boites_best, &avant.auto_best), "aucun temps ne bouge");
+        assert_eq!((s.stars_total, &s.owned, &s.current), (avant.stars_total, &avant.owned, &avant.current));
+        // Une corsée gagnée ensuite n'est pas reprise à la lecture suivante.
+        s.version_won(Skill::Medium, 0, 1, 2, 99, true);
+        s.version_won(Skill::Expert, 49, 2, 3, 321, false);
+        let mut relue = SaveData::parse(&s.to_json()).unwrap();
+        assert!(!relue.etoiles_en_boites(), "une seule fois");
+        assert_eq!((relue.level_stars(Skill::Medium, 0), relue.level_stars(Skill::Expert, 49)), (2, 3));
+        assert_eq!((relue.version_best(Skill::Medium, 0, 1), relue.version_best(Skill::Expert, 49, 2), relue.version_best(Skill::Expert, 49, 1)), (99, 321, 0));
+        assert_eq!((relue.version_best(Skill::Easy, 4, 1), relue.version_best(Skill::Easy, 4, 2)), (80, 64), "les temps de l'essai n° 2");
+        assert_eq!(relue.boites_best, avant.boites_best);
+    }
+
+    /// La même sauvegarde, par le vrai chemin (l'ouverture du jeu, ou un code de secours), lue deux fois.
+    #[test]
+    fn la_sauvegarde_de_l_essai_2_se_lit_deux_fois() {
+        let mut s = essai_2();
+        assert_eq!(s.upgrade(), crate::boites::ACTIF);
+        assert_eq!(s.boites_partout, crate::boites::ACTIF);
+        assert_eq!(s.level_stars(Skill::Easy, 11), if crate::boites::ACTIF { 1 } else { 2 }, "sans les boîtes, les étoiles restent");
+        let mut deux = SaveData::parse(&s.to_json()).unwrap();
+        assert!(!deux.upgrade());
+        assert_eq!(deux.to_json(), s.to_json());
+        let c = deux.current.as_ref().unwrap();
+        assert_eq!((c.skill, c.level, c.version), (0, 5, 1), "la corsée en cours se reprend");
+    }
+
+    /// Une grille en cours d'un niveau qui n'avait pas de boîtes est sa version normale.
+    #[test]
+    fn une_grille_en_cours_devient_la_normale() {
+        let mut s = essai_2();
+        s.current = SaveData::parse(r#"{"current":{"mode":0,"skill":3,"level":10,"stars":[2],"crosses":[0],"elapsed":9.0}}"#).unwrap().current;
+        s.upgrade();
+        let c = s.current.as_ref().unwrap();
+        assert_eq!((c.skill, c.level, c.version, &c.stars[..]), (3, 10, 0, &[2u8][..]));
     }
 
     /// Le code de secours rend la même progression (et l'insigne « sans faute » s'y retrouve).
@@ -1173,7 +1279,9 @@ mod tests {
         s.best[Skill::Expert.index()] = vec![100; 20];
         s.upgrade();
         let st = &s.stars[Skill::Expert.index()];
-        assert_eq!((st[9], st[10], st[12], st[13], st[14]), (3, 0, 3, 0, 3));
+        // (Dans l'essai des boîtes, un niveau fini vaut ensuite une boîte : `etoiles_en_boites`.)
+        let n = if crate::boites::ACTIF { 1 } else { 3 };
+        assert_eq!((st[9], st[10], st[12], st[13], st[14]), (n, 0, n, 0, n));
         assert_eq!(s.best[Skill::Expert.index()][10], 0);
         assert_eq!(s.campaign_ver[Skill::Expert.index()], 3);
     }

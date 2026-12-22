@@ -1,4 +1,4 @@
-//! Les dix objets du tableau « Le Pré », un par niveau, dessinés au trait dans leur propre repère : l'origine est le
+//! Les dix objets du tableau « Le Petit Moulin » (`tableaux/petit_moulin.rs`), un par niveau, dessinés au trait dans leur propre repère : l'origine est le
 //! milieu du pied, les hauteurs sont négatives. `vie` : l'heure, quand l'objet bouge (boîte dorée) ; sinon il pose.
 
 use macroquad::prelude::*;
@@ -11,24 +11,21 @@ const TAU: f32 = std::f32::consts::TAU;
 
 pub struct Objet {
     pub nom: T,
-    /// Sa largeur et sa hauteur, au repos.
-    pub l: f32,
-    pub h: f32,
     pub dessin: fn(&Plume, Option<f32>),
 }
 
 /// Dans l'ordre des niveaux.
 pub const OBJETS: [Objet; 10] = [
-    Objet { nom: T::ObjPommier, l: 212.0, h: 262.0, dessin: pommier },
-    Objet { nom: T::ObjMaison, l: 196.0, h: 206.0, dessin: maison },
-    Objet { nom: T::ObjBouquet, l: 140.0, h: 166.0, dessin: bouquet },
-    Objet { nom: T::ObjChampignon, l: 170.0, h: 146.0, dessin: champignon },
-    Objet { nom: T::ObjSoleil, l: 150.0, h: 150.0, dessin: soleil },
-    Objet { nom: T::ObjMare, l: 250.0, h: 128.0, dessin: mare },
-    Objet { nom: T::ObjCerfVolant, l: 120.0, h: 212.0, dessin: cerf_volant },
-    Objet { nom: T::ObjMoulin, l: 190.0, h: 236.0, dessin: moulin },
-    Objet { nom: T::ObjRuche, l: 140.0, h: 138.0, dessin: ruche },
-    Objet { nom: T::ObjHerisson, l: 186.0, h: 124.0, dessin: herisson },
+    Objet { nom: T::ObjPommier, dessin: pommier },
+    Objet { nom: T::ObjMaison, dessin: maison },
+    Objet { nom: T::ObjBouquet, dessin: bouquet },
+    Objet { nom: T::ObjChampignon, dessin: champignon },
+    Objet { nom: T::ObjSoleil, dessin: soleil },
+    Objet { nom: T::ObjMare, dessin: mare },
+    Objet { nom: T::ObjCerfVolant, dessin: cerf_volant },
+    Objet { nom: T::ObjMoulin, dessin: moulin },
+    Objet { nom: T::ObjRuche, dessin: ruche },
+    Objet { nom: T::ObjHerisson, dessin: herisson },
 ];
 
 fn onde(vie: Option<f32>, periode: f32, phase: f32) -> f32 {

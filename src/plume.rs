@@ -65,6 +65,11 @@ impl Plume {
         Plume { m: Affine2::from_scale_angle_translation(Vec2::splat(g), 0.0, o), g, mode, ep: 4.5, encre: TRAIT }
     }
 
+    /// La même, dont le trait est `encre` : chaque tableau a la sienne.
+    pub fn a_l_encre(self, encre: Color) -> Plume {
+        Plume { encre, ..self }
+    }
+
     /// La suite est tournée de `rot` et étirée autour de `pivot`.
     pub fn plie(&self, pivot: Vec2, rot: f32, sx: f32, sy: f32) -> Plume {
         let m = Affine2::from_translation(pivot) * Affine2::from_scale_angle_translation(vec2(sx, sy), rot, Vec2::ZERO) * Affine2::from_translation(-pivot);

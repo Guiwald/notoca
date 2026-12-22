@@ -339,7 +339,10 @@ table! {
 
     // --- Les boîtes et le tableau (essai, Facile 1 à 10) ----------------------------------------
     Tableau => ["Le tableau", "The picture", "Il quadro", "El cuadro", "El quadre", "An pictiúr"],
-    TableauCompte => ["Niveaux 1 à 10 : {} boîtes sur 30", "Levels 1 to 10: {} of 30 boxes", "Livelli 1-10: {} scatole su 30", "Niveles 1 a 10: {} de 30 cajas", "Nivells 1 a 10: {} de 30 caixes", "Leibhéil 1-10: {} as 30 bosca"],
+    TableauCompte => ["{} · niveaux {} à {} · boîtes : {} / 30", "{} · levels {} to {} · boxes: {} / 30", "{} · livelli {}-{} · scatole: {} / 30", "{} · niveles {} a {} · cajas: {} / 30", "{} · nivells {} a {} · caixes: {} / 30", "{} · leibhéil {}-{} · boscaí: {} / 30"],
+    NiveauxDeA => ["Niveaux {} à {}", "Levels {} to {}", "Livelli {}-{}", "Niveles {} a {}", "Nivells {} a {}", "Leibhéil {}-{}"],
+    TableauVenir => ["Tableau à venir", "Picture coming soon", "Quadro in arrivo", "Cuadro en camino", "Quadre en camí", "Pictiúr ag teacht"],
+    TableauVenirSous => ["Tes boîtes y sont déjà comptées.", "Your boxes already count.", "Le tue scatole contano già.", "Tus cajas ya cuentan.", "Les teues caixes ja compten.", "Tá do bhoscaí san áireamh cheana."],
     TableauMenthe => ["L'objet arrive", "The object appears", "L'oggetto arriva", "El objeto llega", "L'objecte arriba", "Tagann an rud"],
     TableauLilas => ["Il prend des couleurs", "It gets its colours", "Prende colore", "Se llena de color", "S'ompli de color", "Líontar le dathanna é"],
     TableauDoree => ["Il s'anime et brille", "It comes alive and shines", "Si anima e brilla", "Cobra vida y brilla", "Cobra vida i brilla", "Beoann sé agus lonraíonn sé"],
@@ -357,6 +360,10 @@ table! {
     ObjArrive => ["{} arrive", "{} appears", "{} arriva", "{} llega", "{} arriba", "{} tagtha!"],
     ObjColore => ["{} prend des couleurs", "{} gets its colours", "{} prende colore", "{} se llena de color", "{} s'ompli de color", "{} lán de dhathanna"],
     ObjBrille => ["{} s'anime et brille", "{} comes alive and shines", "{} si anima e brilla", "{} cobra vida y brilla", "{} cobra vida i brilla", "{} beo agus ag lonrú"],
+    ObjEtoile => ["Une étoile", "A star", "Una stella", "Una estrella", "Una estrela", "Réalta"],
+    ObjArrivent => ["{} arrivent", "{} appear", "{} arrivano", "{} llegan", "{} arriben", "{} tagtha!"],
+    ObjColorent => ["{} prennent des couleurs", "{} get their colours", "{} prendono colore", "{} se llenan de color", "{} s'omplin de color", "{} lán de dhathanna"],
+    ObjBrillent => ["{} s'animent et brillent", "{} come alive and shine", "{} si animano e brillano", "{} cobran vida y brillan", "{} cobren vida i brillen", "{} beo agus ag lonrú"],
     VersionsSous => ["Trois versions, trois boîtes", "Three versions, three boxes", "Tre versioni, tre scatole", "Tres versiones, tres cajas", "Tres versions, tres caixes", "Trí leagan, trí bhosca"],
     VersionNormale => ["Normale", "Normal", "Normale", "Normal", "Normal", "Gnáth"],
     VersionCorsee => ["Corsée", "Tricky", "Impegnativa", "Complicada", "Complicada", "Casta"],

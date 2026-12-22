@@ -1,4 +1,4 @@
-//! Les trois boîtes d'un niveau (essai, Facile 1 à 10) : la règle, le dessin des boîtes, le choix de la version et
+//! Les trois boîtes d'un niveau (essai, de Facile à Expert) : la règle, le dessin des boîtes, le choix de la version et
 //! l'ouverture. Menthe : finir. Lilas : finir la version corsée. Dorée : finir l'ardue sous le temps affiché.
 //!
 //! Tout est derrière [`ACTIF`] (la fonctionnalité Cargo « boites-essai ») : sans elle, rien de ceci ne se voit. La
@@ -11,21 +11,20 @@ use crate::anim::{deforme, part, ressort, sort};
 use crate::gfx::*;
 use crate::i18n::{fill, tr, T};
 use crate::noeud::{self, Ruban};
-use crate::objets::OBJETS;
 use crate::play::fmt_time;
 use crate::plume::*;
 use crate::sfx::Sfx;
+use crate::tableau::{eclats, motif, Motif};
 use crate::ui::{self, Input};
 use crate::univers::{self, Universe};
 use crate::Ctx;
 use regions::campaign::Skill;
-use regions::versions::NIVEAUX;
 
 pub const ACTIF: bool = cfg!(feature = "boites-essai");
 
-/// Ce niveau a trois versions et trois boîtes.
-pub fn concerne(skill: Skill, i: usize) -> bool {
-    ACTIF && skill == Skill::Easy && i < NIVEAUX
+/// Les niveaux de cette campagne ont trois versions et trois boîtes : toutes, sauf Lucifer.
+pub fn concerne(skill: Skill) -> bool {
+    ACTIF && skill != Skill::Lucifer
 }
 
 /// Les boîtes que donne une grille finie : celle de sa version, et celles des plus faciles. `version` : 0 normale, 1
@@ -40,10 +39,10 @@ pub fn gagnees(version: u8, dans_les_temps: bool, auto: bool) -> u8 {
 }
 
 /// La version de ce niveau qui attend d'être reprise, s'il y en a une.
-pub fn en_cours(ctx: &Ctx, i: usize) -> Option<u8> {
+pub fn en_cours(ctx: &Ctx, skill: Skill, i: usize) -> Option<u8> {
     let r = ctx.save.current.as_ref()?;
     let entamee = !(r.stars.is_empty() && r.crosses.is_empty() && r.wrong.is_empty());
-    (r.mode == 0 && r.skill == 0 && r.level as usize == i && entamee).then_some(r.version)
+    (r.mode == 0 && r.skill as usize == skill.index() && r.level as usize == i && entamee).then_some(r.version)
 }
 
 pub fn nom_version(v: u8) -> T {
@@ -259,12 +258,12 @@ pub fn icone(b: u8, pied: Vec2, taille: f32, gagnee: bool, fond: Color, encre: C
     }
 }
 
-/// L'objet du niveau `i`, tenu dans `l` × `h` au-dessus de `pied`, avec `n` boîtes gagnées.
-pub fn objet(i: usize, n: u8, pied: Vec2, l: f32, h: f32, t: f32, calme: bool, fond: Color, encre: Color) {
-    let o = &OBJETS[i.min(OBJETS.len() - 1)];
+/// L'objet d'un niveau, tenu dans `l` × `h` au-dessus de `pied`, avec `n` boîtes gagnées.
+#[allow(clippy::too_many_arguments)]
+fn objet(o: &Motif, n: u8, pied: Vec2, l: f32, h: f32, t: f32, calme: bool, fond: Color, encre: Color) {
     let g = (l / o.l).min(h / o.h);
     let vie = (n >= 3 && !calme).then_some(t);
-    let p = |mode: Mode| Plume::new(pied, g, mode);
+    let p = |mode: Mode| Plume::new(pied, g, mode).a_l_encre(o.encre);
     match n {
         0 => {
             (o.dessin)(&p(Mode::Contour { ep: 6.0, col: mix(fond, encre, 0.4), tirets: true }), None);
@@ -274,7 +273,7 @@ pub fn objet(i: usize, n: u8, pied: Vec2, l: f32, h: f32, t: f32, calme: bool, f
         _ => {
             (o.dessin)(&p(Mode::Contour { ep: 13.0, col: hex(0xFFE9A6), tirets: false }), vie);
             (o.dessin)(&p(Mode::Peint(1.0)), vie);
-            crate::tableau::eclats(pied, o, g, t, calme);
+            eclats(pied, o.l * g, o.h * g, t, calme);
         }
     }
 }
@@ -291,6 +290,7 @@ pub struct Ouverture {
     pub boite: u8,
     pub avant: u8,
     pub niveau: usize,
+    objet: Motif,
     /// Les notes de la grille gagnée : la dorée les rejoue, une par colonne.
     notes: Vec<usize>,
     sons: u8,
@@ -310,8 +310,8 @@ struct Temps {
 }
 
 impl Ouverture {
-    pub fn new(boite: u8, avant: u8, niveau: usize, notes: Vec<usize>, vite: bool, calme: bool) -> Ouverture {
-        Ouverture { boite, avant, niveau, notes, sons: 0, avance: 0.0, vite: if vite { 2.0 } else { 1.0 }, calme }
+    pub fn new(boite: u8, avant: u8, niveau: usize, objet: Motif, notes: Vec<usize>, vite: bool, calme: bool) -> Ouverture {
+        Ouverture { boite, avant, niveau, objet, notes, sons: 0, avance: 0.0, vite: if vite { 2.0 } else { 1.0 }, calme }
     }
 
     fn temps(&self) -> Temps {
@@ -444,11 +444,11 @@ impl Ouverture {
             let k = a - h.objet;
             let m = if self.calme { 1.0 } else { 1.0 - ressort(k, 0.46, 190.0) };
             let g = if self.calme { 1.0 } else { 0.35 + 0.65 * sort(part(k, 0.0, 0.2)) };
-            let o = &OBJETS[self.niveau.min(OBJETS.len() - 1)];
+            let o = &self.objet;
             let pied = sol + vec2(0.0, -f.h + 62.0 - 78.0 * m);
             let go = (226.0 / o.l).min(196.0 / o.h) * g;
             let vie = (or && !self.calme && k > 0.35).then_some(t);
-            let pl = |mode: Mode| Plume::new(pied, go, mode);
+            let pl = |mode: Mode| Plume::new(pied, go, mode).a_l_encre(o.encre);
             // Lilas : la couleur monte sous les yeux. Dorée : il arrive en couleurs, puis s'anime.
             let coul = match b {
                 1 => 0.0,
@@ -460,7 +460,7 @@ impl Ouverture {
             }
             (o.dessin)(&pl(Mode::Peint(coul)), vie);
             if or && k > 0.3 {
-                crate::tableau::eclats(pied, o, go, t, self.calme);
+                eclats(pied, o.l * go, o.h * go, t, self.calme);
             }
         }
         // Le corps, puis le couvercle : posé, ou qui saute et s'efface.
@@ -506,16 +506,16 @@ impl Ouverture {
     /// Ce que l'ouverture vient de changer, en une phrase, et son opacité.
     pub fn phrase(&self, ctx: &Ctx, depuis: f32) -> (String, f32) {
         let (a, h) = (self.age(depuis), self.temps());
-        let cle = [T::ObjArrive, T::ObjColore, T::ObjBrille][self.boite.clamp(1, 3) as usize - 1];
-        let nom = tr(ctx.lang, OBJETS[self.niveau.min(OBJETS.len() - 1)].nom);
-        (fill(tr(ctx.lang, cle), &[nom]), if self.calme { part(a, 0.18, 0.2) } else { part(a, h.objet + 0.2, 0.25) })
+        let cles = if self.objet.pluriel { [T::ObjArrivent, T::ObjColorent, T::ObjBrillent] } else { [T::ObjArrive, T::ObjColore, T::ObjBrille] };
+        let cle = cles[self.boite.clamp(1, 3) as usize - 1];
+        (fill(tr(ctx.lang, cle), &[&self.objet.nom]), if self.calme { part(a, 0.18, 0.2) } else { part(a, h.objet + 0.2, 0.25) })
     }
 }
 
 /// La carte de fin sans boîte nouvelle : l'objet comme il est, et les trois boîtes.
-pub fn sans_ouverture(u: &Universe, carte: Rect, i: usize, n: u8, t: f32, calme: bool) {
+pub fn sans_ouverture(u: &Universe, carte: Rect, o: &Motif, n: u8, t: f32, calme: bool) {
     let cx = V_W * 0.5;
-    objet(i, n, vec2(cx, carte.y + 338.0), 250.0, 200.0, t, calme, u.panel, u.ink);
+    objet(o, n, vec2(cx, carte.y + 338.0), 250.0, 200.0, t, calme, u.panel, u.ink);
     for b in 1..=3u8 {
         let pied = vec2(cx + (b as f32 - 2.0) * 128.0, carte.y + SOL);
         draw_ellipse(pied.x, pied.y + 2.0, 40.0, 6.0, 0.0, Color::new(0.0, 0.0, 0.1, 0.1));
@@ -541,17 +541,17 @@ pub fn bouton_suite(ctx: &Ctx, inp: &Input, u: &Universe, r: Rect, b: u8, mot: &
 }
 
 /// Les textes de l'ouverture et du choix de la version, pour le préchauffage des glyphes.
-pub fn prechauffe(ctx: &Ctx, u: &Universe, i: usize) {
+pub fn prechauffe(ctx: &Ctx, u: &Universe, skill: Skill, i: usize) {
     let loin = vec2(-1000.0, -1000.0);
     let none = Input { pos: loin, pressed: false, down: false, released: false, press_pos: loin, scroll: 0.0 };
     for b in 1..=3 {
-        let (txt, _) = Ouverture::new(b, 0, i, Vec::new(), false, true).phrase(ctx, 9.0);
+        let (txt, _) = Ouverture::new(b, 0, i, motif(ctx, skill, i), Vec::new(), false, true).phrase(ctx, 9.0);
         phrase(ctx, &txt, 0.0, u.ink);
     }
     for (b, mot) in [(2, T::SuiteLilas), (3, T::SuiteDoree)] {
         bouton_suite(ctx, &none, u, Rect::new(110.0, 836.0, 500.0, 104.0), b, tr(ctx.lang, mot));
     }
-    dessine_choix(ctx, &none, u, i, 0.0);
+    dessine_choix(ctx, &none, u, skill, i, 0.0);
 }
 
 /// La dorée rejoue cinq notes, une par colonne de sa face.
@@ -576,13 +576,13 @@ fn bouton_tableau() -> Rect {
 }
 
 /// L'écran d'un niveau : ses trois versions, et ce que chacune fait gagner. La règle est écrite avant de jouer.
-pub fn choix(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, i: usize) -> Option<Choix> {
+pub fn choix(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, skill: Skill, i: usize) -> Option<Choix> {
     univers::draw_background(u, view, if ctx.save.reduce_motion { 0.0 } else { t });
     let mut sortie = None;
     if crate::back_button(ctx, inp, u) {
         sortie = Some(Choix::Retour);
     }
-    dessine_choix(ctx, inp, u, i, t);
+    dessine_choix(ctx, inp, u, skill, i, t);
     for v in 0..3u8 {
         if ui::clicked(inp, carte_version(v)) {
             ctx.audio.play(Sfx::Click);
@@ -596,18 +596,18 @@ pub fn choix(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &Universe, i: us
     sortie
 }
 
-pub fn dessine_choix(ctx: &Ctx, inp: &Input, u: &Universe, i: usize, t: f32) {
+fn dessine_choix(ctx: &Ctx, inp: &Input, u: &Universe, skill: Skill, i: usize, t: f32) {
     let f = &ctx.fonts.main;
-    let n = ctx.save.level_stars(Skill::Easy, i).min(3);
-    let titre = fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()]);
-    text_c(f, &titre, V_W * 0.5, 66.0, 56.0, u.ink);
+    let n = ctx.save.level_stars(skill, i).min(3);
+    let titre = format!("{} · {}", tr(ctx.lang, crate::skill_name(skill)), fill(tr(ctx.lang, T::LevelN), &[&(i + 1).to_string()]));
+    text_c(f, &titre, V_W * 0.5, 66.0, fit_size(f, &titre, 52.0, 480.0), u.ink);
     let sous = tr(ctx.lang, T::VersionsSous);
     text_c(f, sous, V_W * 0.5, 126.0, fit_size(f, sous, 30.0, V_W - 80.0), alpha(u.ink, 0.75));
     // L'objet du niveau, comme il est aujourd'hui dans le tableau.
-    objet(i, n, vec2(V_W * 0.5 - 60.0, 346.0), 230.0, 184.0, t, ctx.save.reduce_motion, u.bg_top, u.ink);
+    objet(&motif(ctx, skill, i), n, vec2(V_W * 0.5 - 60.0, 346.0), 230.0, 184.0, t, ctx.save.reduce_motion, u.bg_top, u.ink);
     let b = bouton_tableau();
     ui::text_button(inp, ctx, b, tr(ctx.lang, T::Tableau), u.panel, u.ink);
-    let en_cours = en_cours(ctx, i);
+    let en_cours = en_cours(ctx, skill, i);
     // La première boîte qui manque : c'est la version mise en avant.
     let vedette = n.min(2);
     for v in 0..3u8 {
@@ -629,10 +629,10 @@ pub fn dessine_choix(ctx: &Ctx, inp: &Input, u: &Universe, i: usize, t: f32) {
         for k in 0..3u8 {
             draw_circle(fin + k as f32 * 22.0, r.y + 46.0 + dy, 7.0, if k <= v { u.accent } else { alpha(u.ink, 0.16) });
         }
-        let regle = if v == 2 { fill(tr(ctx.lang, T::CondArdue), &[&fmt_time(ctx.versions[i][1].target_secs())]) } else { tr(ctx.lang, T::CondFinir).to_string() };
+        let regle = if v == 2 { fill(tr(ctx.lang, T::CondArdue), &[&fmt_time(ctx.versions[skill.index()][i][1].target_secs())]) } else { tr(ctx.lang, T::CondFinir).to_string() };
         draw_text_left(f, &regle, x, r.y + 92.0 + dy, fit_size(f, &regle, 30.0, r.right() - 28.0 - x), alpha(u.ink, 0.85));
         // Le meilleur temps, ou « Gagnée » quand elle l'a été par une version plus dure.
-        let best = ctx.save.version_best(i, v);
+        let best = ctx.save.version_best(skill, i, v);
         let bouton = Rect::new(r.right() - 224.0, r.y + 128.0 + dy, 200.0, 66.0);
         if gagnee {
             icon_check(vec2(x + 12.0, bouton.center().y - 4.0), 15.0, rgb(46, 160, 90));
@@ -677,18 +677,18 @@ mod tests {
     }
 
     #[test]
-    fn dix_niveaux_de_facile_seulement() {
-        assert_eq!(concerne(Skill::Easy, 0), ACTIF);
-        assert_eq!(concerne(Skill::Easy, 9), ACTIF);
-        assert!(!concerne(Skill::Easy, 10));
-        assert!(!concerne(Skill::Medium, 0));
+    fn partout_sauf_lucifer() {
+        for s in Skill::ALL {
+            assert_eq!(concerne(s), ACTIF && s != Skill::Lucifer);
+        }
     }
 
     /// Une pastel dure moins de 1,4 s, la dorée moins de 2,1 s, et un toucher finit tout.
     #[test]
     fn les_ouvertures_sont_courtes_et_se_passent() {
         for (b, max) in [(1u8, 1.4f32), (2, 1.4), (3, 2.1)] {
-            let mut o = Ouverture::new(b, 0, 3, vec![0, 2, 4, 1, 3], false, false);
+            let objet = Motif { l: 1.0, h: 1.0, dessin: |_, _| {}, encre: BLACK, nom: String::new(), pluriel: false };
+            let mut o = Ouverture::new(b, 0, 3, objet, vec![0, 2, 4, 1, 3], false, false);
             assert!(!o.finie(0.0));
             assert!(o.finie(max), "la boîte {b} est trop longue");
             let h = o.temps();
