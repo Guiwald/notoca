@@ -18,3 +18,4 @@ pub mod progress;
 pub mod puzzle;
 pub mod rng;
 pub mod secrets;
+pub mod versions;
