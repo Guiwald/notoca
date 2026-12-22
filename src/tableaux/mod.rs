@@ -14,6 +14,7 @@ pub mod gouter;
 pub mod outils;
 pub mod petit_moulin;
 pub mod plage;
+pub mod port;
 pub mod recif;
 pub mod sous_bois;
 
@@ -43,7 +44,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&chalet::SCENE),
     Some(&fete::SCENE),
     // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
-    None,
+    Some(&port::SCENE),
     None,
     None,
     None,
