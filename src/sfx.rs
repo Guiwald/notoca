@@ -10,7 +10,10 @@ const RATE: u32 = 22050;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sfx {
+    /// Une croix posée.
     Cross,
+    /// Une croix enlevée : la même goutte, à l'envers.
+    Uncross,
     /// Reniflement du hérisson (victoire du Pré).
     Sniff,
     /// Une étoile qui s'affiche.
@@ -69,7 +72,8 @@ impl Audio {
     pub async fn load(timbres: Vec<Timbre>) -> Audio {
         let mut sounds = Vec::new();
         for (kind, samples) in [
-            (Sfx::Cross, synth_rustle()),
+            (Sfx::Cross, synth_drop(LA4, LA5, 0.095, 0.0930)),
+            (Sfx::Uncross, synth_drop(LA5, LA4, 0.085, 0.0680)),
             (Sfx::Sniff, synth_sniff()),
             (Sfx::Star, synth_star()),
             (Sfx::Erase, synth_tap(900.0, 0.04, 0.2)),
@@ -545,9 +549,30 @@ fn band_noise(seed: u32, lo: f32, hi: f32, dur: f32, vol: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Croix : froissement (bruit en passe-bande de 2 à 4 kHz, 40 ms).
-fn synth_rustle() -> Vec<f32> {
-    band_noise(77, 2000.0, 4000.0, 0.04, 1.6)
+/// Les deux hauteurs de la croix : la, commun aux gammes de tous les univers. Elle s'entend juste avant chaque
+/// note de pose.
+const LA4: f32 = 440.0;
+const LA5: f32 = 880.0;
+
+/// Croix : une goutte feutrée, un sinus seul qui glisse de `de` à `a` en 45 ms. Douce par construction : attaque
+/// en cosinus de 12 ms, fin en cosinus jusqu'à zéro (sans claquer), et moins de 100 ms.
+fn synth_drop(de: f32, a: f32, dur: f32, gain: f32) -> Vec<f32> {
+    use std::f32::consts::TAU;
+    const ATTAQUE: f32 = 0.012;
+    let rate = RATE as f32;
+    let mut ph = 0.0f32;
+    (0..(dur * rate) as usize)
+        .map(|i| {
+            let t = i as f32 / rate;
+            let x = (t / 0.045).min(1.0);
+            let x = x * x * (3.0 - 2.0 * x);
+            ph = (ph + de * (a / de).powf(x) / rate).fract();
+            let montee = if t < ATTAQUE { 0.5 - 0.5 * (TAU * 0.5 * t / ATTAQUE).cos() } else { 1.0 };
+            let chute = if t < ATTAQUE { 1.0 } else { (-(t - ATTAQUE) / 0.030).exp() };
+            let reste = ((dur - t) / 0.025).clamp(0.0, 1.0);
+            (ph * TAU).sin() * (montee * chute * (0.5 - 0.5 * (TAU * 0.5 * reste).cos())) * gain
+        })
+        .collect()
 }
 
 /// Reniflement : deux bouffées de bruit autour de 3 kHz, 50 ms chacune.

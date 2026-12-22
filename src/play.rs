@@ -631,7 +631,7 @@ impl Play {
             }
             Tap::Uncrossed => {
                 self.trace.uncrossed(i);
-                ctx.audio.play(Sfx::Erase);
+                ctx.audio.play(Sfx::Uncross);
             }
             Tap::Placed => {
                 self.trace.placed(i);
@@ -1431,7 +1431,7 @@ impl Play {
                 self.hint = None;
             }
             if erased {
-                ctx.audio.play(Sfx::Erase);
+                ctx.audio.play(Sfx::Uncross);
                 self.trace.other();
                 self.hint = None;
             }
