@@ -17,6 +17,7 @@ mod haptique;
 mod illustrations;
 mod i18n;
 mod lucifer;
+mod noeud;
 mod objets;
 mod platform;
 mod play;

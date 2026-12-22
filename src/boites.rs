@@ -2,14 +2,15 @@
 //! l'ouverture. Menthe : finir. Lilas : finir la version corsée. Dorée : finir l'ardue sous le temps affiché.
 //!
 //! Tout est derrière [`ACTIF`] (la fonctionnalité Cargo « boites-essai ») : sans elle, rien de ceci ne se voit. La
-//! forme des boîtes tient dans trois fonctions ([`corps`], [`couvercle`], [`croix`]) : la changer ne touche à rien
-//! d'autre.
+//! forme des boîtes tient dans trois fonctions ([`corps`], [`couvercle`], [`ruban_de`]) : la changer ne touche à rien
+//! d'autre. Le ruban qui les ferme, et comment il s'enlève : `noeud.rs`.
 
 use macroquad::prelude::*;
 
 use crate::anim::{deforme, part, ressort, sort};
 use crate::gfx::*;
 use crate::i18n::{fill, tr, T};
+use crate::noeud::{self, Ruban};
 use crate::objets::OBJETS;
 use crate::play::fmt_time;
 use crate::plume::*;
@@ -163,15 +164,9 @@ fn couvercle(p: &Plume, b: u8) {
             p.forme(&arrondi(-87.0, -10.0, 174.0, 19.0, 9.0), haut, bas);
         }
         2 => {
-            // Un couvercle plat et son nœud.
-            let ruban = [hex(0xFFF4FB), hex(0xF3D3EC)];
-            for s in [-1.0, 1.0] {
-                p.forme(&lisse(&[(s * 5.0, -24.0), (s * 16.0, -52.0), (s * 42.0, -68.0), (s * 60.0, -56.0), (s * 54.0, -34.0), (s * 28.0, -24.0)]), ruban[0], ruban[1]);
-                p.crayon(&courbe(&[(s * 12.0, -36.0), (s * 24.0, -46.0), (s * 38.0, -50.0)]), 3.0);
-            }
+            // Un couvercle plat (le nœud qui est dessus est celui du ruban).
             p.forme(&arrondi(-84.0, -24.0, 168.0, 32.0, 8.0), haut, bas);
             p.plein(&arrondi(-76.0, -19.0, 152.0, 6.0, 3.0), Color { a: 0.7, ..WHITE }, Color { a: 0.7, ..WHITE });
-            p.forme(&arrondi(-13.0, -44.0, 26.0, 26.0, 9.0), ruban[0], ruban[1]);
         }
         _ => {
             // Le dessus d'un coffre, son étoile en fermoir.
@@ -180,9 +175,14 @@ fn couvercle(p: &Plume, b: u8) {
                 p.ligne(&courbe(&[(s * 58.0, -53.0), (s * 63.0, -26.0), (s * 64.0, 1.0)]), 11.0, hex(0xDE9C2C));
             }
             p.ligne(&courbe(&[(-40.0, -47.0), (-10.0, -50.0), (24.0, -49.0)]), 5.0, hex(0xFFF7D6));
-            p.forme(&etoile(0.0, -18.0, 29.0), WHITE, hex(0xFFF3CC));
+            fermoir(p);
         }
     }
+}
+
+/// L'étoile du coffre.
+fn fermoir(p: &Plume) {
+    p.forme(&etoile(0.0, -18.0, 29.0), WHITE, hex(0xFFF3CC));
 }
 
 fn etoile(x: f32, y: f32, r: f32) -> Vec<Vec2> {
@@ -194,20 +194,38 @@ fn etoile(x: f32, y: f32, r: f32) -> Vec<Vec2> {
         .collect()
 }
 
-/// La croix de brindilles qui ferme la boîte (`depuis` : le temps écoulé depuis qu'elle saute).
-fn croix(u: &Universe, b: u8, c: Vec2, g: f32, depuis: Option<f32>) {
-    let f = forme(b);
-    let brin = Universe { cross: mix(hex(0x8A5A2C), f.encre, 0.35), cross_style: univers::CrossStyle::Twigs, ..*u };
-    let taille = f.h.min(88.0) * 2.35 * g;
-    match depuis {
-        None => univers::draw_cross(&brin, c, taille, false, false),
-        Some(k) if k < 0.6 => {
-            for (cote, traits) in [(-1.0f32, (1.0, 0.0)), (1.0, (0.0, 1.0))] {
-                let d = vec2(cote * 300.0 * k, -400.0 * k + 0.5 * 2200.0 * k * k) * g;
-                deforme(c, 1.0, 1.0, cote * 7.5 * k, d, || univers::draw_cross_fx(&brin, c, taille, false, false, traits, 1.0 - part(k, 0.32, 0.26)));
-            }
-        }
-        _ => {}
+/// Le ruban de chaque boîte. Il laisse voir ce qui la fait reconnaître : le bouton de la cloche, l'étoile du coffre,
+/// et presque toute la grille de la face.
+fn ruban_de(b: u8) -> Ruban {
+    match b {
+        // Pêche, sur la menthe : du haut de la cloche au pied, le nœud sur le bord.
+        1 => Ruban {
+            noeud: vec2(0.0, -82.0),
+            g: 0.86,
+            l: 12.5,
+            tissu: Tissu { clair: hex(0xFFD9C9), ombre: hex(0xF49C86), lisere: None },
+            bouts: &[(0.0, 82.0), (0.0, -63.0)],
+            sortie: &[(0.0, 0.0), (-44.0, -16.0), (-110.0, -52.0), (-180.0, -84.0), (-262.0, -98.0)],
+        },
+        // Rose, sur la lilas : le nœud est celui de son couvercle.
+        2 => Ruban {
+            noeud: vec2(0.0, -129.0),
+            g: 1.0,
+            l: 13.0,
+            tissu: Tissu { clair: hex(0xFFE4F1), ombre: hex(0xF29CC6), lisere: None },
+            bouts: &[(0.0, 129.0)],
+            sortie: &[(0.0, 0.0), (-48.0, -10.0), (-112.0, -36.0), (-180.0, -58.0), (-262.0, -66.0)],
+        },
+        // Cramoisi à fil d'or, sur la dorée : autour du couvercle, derrière l'étoile, le nœud de côté. Les cinq
+        // colonnes restent libres.
+        _ => Ruban {
+            noeud: vec2(-66.0, -84.0),
+            g: 0.68,
+            l: 13.0,
+            tissu: Tissu { clair: hex(0xE4486A), ombre: hex(0xA31F45), lisere: Some(hex(0xFFE08A)) },
+            bouts: &[(173.0, 0.0), (-42.0, 0.0)],
+            sortie: &[(0.0, 0.0), (-34.0, -6.0), (-74.0, -44.0), (-124.0, -92.0), (-196.0, -112.0)],
+        },
     }
 }
 
@@ -218,6 +236,11 @@ pub fn icone(b: u8, pied: Vec2, taille: f32, gagnee: bool, fond: Color, encre: C
     let dessin = |p: &Plume| {
         corps(p, b, taille >= 80.0);
         couvercle(&p.va(0.0, -forme(b).h), b);
+        if b == 2 {
+            // Son nœud fait sa silhouette. Les deux autres n'ont pas de ruban en petit : on les reconnaîtrait moins.
+            let r = ruban_de(b);
+            noeud::seul(&p.va(r.noeud.x, r.noeud.y), &r.tissu);
+        }
     };
     let mut p = Plume::new(pied, g, Mode::Peint(1.0)).trait_de((1.7 / g).max(4.5));
     p.encre = forme(b).encre;
@@ -279,8 +302,8 @@ pub struct Ouverture {
 
 /// Les temps forts, en secondes.
 struct Temps {
-    /// Les brindilles sautent, le couvercle part, l'objet sort, tout est en place.
-    croix: f32,
+    /// On tire le ruban, le couvercle part, l'objet sort, tout est en place.
+    ruban: f32,
     couvercle: f32,
     objet: f32,
     fin: f32,
@@ -293,11 +316,11 @@ impl Ouverture {
 
     fn temps(&self) -> Temps {
         if self.calme {
-            Temps { croix: 0.0, couvercle: 0.0, objet: 0.0, fin: 0.4 }
+            Temps { ruban: 0.0, couvercle: 0.0, objet: 0.0, fin: 0.4 }
         } else if self.boite == 3 {
-            Temps { croix: 0.5, couvercle: 0.76, objet: 0.84, fin: 1.7 }
+            Temps { ruban: 0.48, couvercle: 0.48 + noeud::DUREE, objet: 1.02, fin: 1.88 }
         } else {
-            Temps { croix: 0.12, couvercle: 0.24, objet: 0.3, fin: 1.0 }
+            Temps { ruban: 0.08, couvercle: 0.08 + noeud::DUREE, objet: 0.6, fin: 1.3 }
         }
     }
 
@@ -333,14 +356,12 @@ impl Ouverture {
             ctx.audio.place(uni, self.notes.get(k).copied().unwrap_or(self.sons as usize));
             self.sons += 1;
         }
-        for (rang, quand) in [h.croix, h.couvercle, h.objet + 0.14].into_iter().enumerate() {
+        for (rang, quand) in [h.ruban + noeud::LACHE, h.couvercle, h.objet + 0.14].into_iter().enumerate() {
             if self.sons == COLONNES + rang as u8 && a >= quand {
                 self.sons += 1;
                 match rang {
-                    0 if !self.calme => {
-                        ctx.audio.play_vol(Sfx::Knock, 0.55);
-                        ctx.save.vibre(12);
-                    }
+                    // Le nœud lâche : on le sent, sans son.
+                    0 if !self.calme => ctx.save.vibre(12),
                     2 => {
                         ctx.audio.play_vol(if self.boite == 3 { Sfx::Unlock } else { Sfx::Star }, 0.9);
                         ctx.save.vibre(if self.boite == 3 { 30 } else { 18 });
@@ -385,7 +406,7 @@ impl Ouverture {
         // La boîte se tasse avant de s'ouvrir, puis se détend.
         let (mut sx, mut sy, mut dx) = (1.0f32, 1.0f32, 0.0f32);
         if a >= 0.0 && !self.calme {
-            let avant = part(a, if or { h.croix } else { 0.0 }, if or { 0.2 } else { 0.12 });
+            let avant = part(a, h.couvercle - 0.13, 0.13);
             if a < h.couvercle {
                 sy -= 0.11 * avant;
                 sx += 0.05 * avant;
@@ -456,8 +477,11 @@ impl Ouverture {
             }
         }
         if !ouverte {
-            let leve = if or && a > h.croix && !self.calme { 5.0 * ((a - h.croix) * 40.0).sin().abs() } else { 0.0 };
-            couvercle(&p.va(0.0, -f.h - leve), b);
+            couvercle(&p.va(0.0, -f.h), b);
+            ruban_de(b).dessine(&p, if self.calme { -1.0 } else { a - h.ruban });
+            if or {
+                fermoir(&p.va(0.0, -f.h));
+            }
         } else if !self.calme {
             let k = part(a, h.couvercle, 0.42);
             if k < 1.0 {
@@ -465,12 +489,6 @@ impl Ouverture {
                 let q = p.va(d.x, d.y).plie(vec2(0.0, -24.0), 1.5 * k, 1.0 - 0.55 * k, 1.0 - 0.55 * k);
                 couvercle(&q, b);
             }
-        }
-        let c = p.p(0.0, -f.h * 0.5 + 2.0);
-        if a < h.croix {
-            croix(u, b, c, 1.0, None);
-        } else if !self.calme {
-            croix(u, b, c, 1.0, Some(a - h.croix));
         }
         // De petites cases s'éparpillent.
         if ouverte && !self.calme && a < h.couvercle + 0.8 {
@@ -666,13 +684,15 @@ mod tests {
         assert!(!concerne(Skill::Medium, 0));
     }
 
-    /// Une pastel dure une seconde, la dorée moins de deux, et un toucher finit tout.
+    /// Une pastel dure moins de 1,4 s, la dorée moins de 2,1 s, et un toucher finit tout.
     #[test]
     fn les_ouvertures_sont_courtes_et_se_passent() {
-        for (b, max) in [(1u8, 1.0f32), (2, 1.0), (3, 2.0)] {
+        for (b, max) in [(1u8, 1.4f32), (2, 1.4), (3, 2.1)] {
             let mut o = Ouverture::new(b, 0, 3, vec![0, 2, 4, 1, 3], false, false);
             assert!(!o.finie(0.0));
             assert!(o.finie(max), "la boîte {b} est trop longue");
+            let h = o.temps();
+            assert!(h.couvercle >= h.ruban + noeud::DUREE, "le couvercle de la boîte {b} part avant la fin du ruban");
             o.passe(0.1);
             assert!(o.finie(0.1));
         }

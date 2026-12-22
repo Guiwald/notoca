@@ -28,6 +28,27 @@ pub enum Mode {
     Aplat(Color),
 }
 
+/// Un tissu : sa face à la lumière, son ombre, et le fil de couleur le long de ses bords, s'il en a un.
+#[derive(Clone, Copy)]
+pub struct Tissu {
+    pub clair: Color,
+    pub ombre: Color,
+    pub lisere: Option<Color>,
+}
+
+impl Tissu {
+    pub fn milieu(&self) -> Color {
+        mix(self.clair, self.ombre, 0.55)
+    }
+}
+
+/// Un point d'une bande de tissu : son milieu, sa demi-largeur, et le jour qu'elle prend (0 : à l'ombre).
+pub struct Pli {
+    pub p: Vec2,
+    pub l: f32,
+    pub jour: f32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Plume {
     m: Affine2,
@@ -133,6 +154,56 @@ impl Plume {
             Mode::Contour { ep: e, col, .. } => self.fil(pts, ep + e / self.g, col),
             Mode::Aplat(c) => self.fil(pts, ep, c),
         }
+    }
+
+    /// Une bande de tissu cernée, à deux tons, avec un reflet ; elle suit n'importe quelle courbe. `fourche` : son
+    /// premier bout est coupé en V. `a` : son opacité. (Seulement en couleurs : absente d'une silhouette.)
+    pub fn etoffe(&self, plis: &[Pli], t: &Tissu, fourche: bool, a: f32) {
+        let n = plis.len();
+        if n < 2 || self.peint().is_none() {
+            return;
+        }
+        // À chaque pli, le point de la bande à `x` de son milieu (de -1 à 1).
+        let en = |i: usize, x: f32| {
+            let s = (plis[(i + 1).min(n - 1)].p - plis[i.saturating_sub(1)].p).normalize_or_zero();
+            let v = if i == 0 && fourche { 1.1 * x.abs() - 0.5 } else { 0.0 };
+            self.m.transform_point2(plis[i].p + (vec2(-s.y, s.x) * x - s * v) * plis[i].l)
+        };
+        let bandes = |x0: f32, x1: f32, c: &dyn Fn(f32) -> Color| {
+            let mut vertices = Vec::with_capacity(n * 2);
+            let mut indices = Vec::with_capacity(n * 6);
+            for i in 0..n {
+                let c = alpha(self.teinte(c(plis[i].jour)), a);
+                vertices.extend([sommet(en(i, x0), c), sommet(en(i, x1), c)]);
+                if i + 1 < n {
+                    let k = i as u16 * 2;
+                    indices.extend([k, k + 1, k + 2, k + 1, k + 3, k + 2]);
+                }
+            }
+            draw_mesh(&Mesh { vertices, indices, texture: None });
+        };
+        let (clair, ombre) = (t.clair, t.ombre);
+        let bord = |j: f32| mix(shade(ombre, 0.86), mix(clair, ombre, 0.62), j);
+        let face = |j: f32| mix(ombre, clair, j);
+        for (x0, x1) in [(-1.0, -0.56), (0.56, 1.0)] {
+            bandes(x0, x1, &|j| bord(j));
+        }
+        // (Coupé au milieu : la fourche a son creux là.)
+        bandes(-0.56, 0.0, &|j| face(j));
+        bandes(0.0, 0.56, &|j| face(j));
+        if let Some(fil) = t.lisere {
+            for x in [-0.66f32, 0.66] {
+                bandes(x - 0.09, x + 0.09, &|j| mix(shade(fil, 0.72), fil, j));
+            }
+        }
+        let reflet = if t.lisere.is_some() { 0.3 } else { 0.75 };
+        bandes(-0.34, -0.14, &|j| Color { a: reflet * j * j, ..WHITE });
+        let mut tour: Vec<Vec2> = (0..n).map(|i| en(i, 1.0)).collect();
+        tour.extend((0..n).rev().map(|i| en(i, -1.0)));
+        if fourche {
+            tour.push(en(0, 0.0));
+        }
+        bande(&tour, self.ep * self.g, alpha(self.encre(), a), None);
     }
 
     fn fil(&self, pts: &[Vec2], ep: f32, c: Color) {
