@@ -9,6 +9,7 @@ pub mod bivouac;
 pub mod gouter;
 pub mod outils;
 pub mod petit_moulin;
+pub mod plage;
 pub mod recif;
 
 use macroquad::prelude::*;
@@ -27,7 +28,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     // Facile : Le Petit Moulin, Le Goûter, La Plage, La Ferme, Le Coffre à jouets.
     Some(&petit_moulin::SCENE),
     Some(&gouter::SCENE),
-    None,
+    Some(&plage::SCENE),
     None,
     None,
     // Moyen : Le Bivouac, Le Récif, Le Sous-bois, L'Hiver au chalet, La Fête foraine.
