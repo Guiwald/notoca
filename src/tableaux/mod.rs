@@ -8,17 +8,22 @@
 pub mod banquise;
 pub mod bivouac;
 pub mod chalet;
+pub mod chateau;
 pub mod coffre;
 pub mod ferme;
 pub mod fete;
 pub mod gouter;
+pub mod jungle;
 pub mod kiosque;
+pub mod machines;
 pub mod outils;
 pub mod petit_moulin;
+pub mod pirates;
 pub mod plage;
 pub mod port;
 pub mod recif;
 pub mod savane;
+pub mod sorciere;
 pub mod sous_bois;
 pub mod toits;
 
@@ -54,11 +59,11 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&toits::SCENE),
     Some(&banquise::SCENE),
     // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
-    None,
-    None,
-    None,
-    None,
-    None,
+    Some(&pirates::SCENE),
+    Some(&jungle::SCENE),
+    Some(&chateau::SCENE),
+    Some(&sorciere::SCENE),
+    Some(&machines::SCENE),
 ];
 
 /// Où se tient un objet : cela décide de son ombre et de la couleur de sa silhouette.
@@ -241,9 +246,9 @@ pub fn dessine_objet(f: &Font, o: &Objet, i: usize, pied: Vec2, g: f32, boites: 
     }
 }
 
-/// Les éclats d'un objet doré, chacun à son tour.
+/// Les éclats d'un objet doré, chacun à son tour, sur son bord : jamais au milieu, où sont les visages.
 fn eclats(pied: Vec2, o: &Objet, g: f32, t: f32, calme: bool) {
-    for (k, (x, y, r)) in [(-0.46, 0.72, 13.0), (0.5, 0.9, 15.0), (0.44, 0.34, 11.0), (-0.3, 1.02, 10.0), (0.06, 0.55, 12.0)].into_iter().enumerate() {
+    for (k, (x, y, r)) in [(-0.46, 0.72, 13.0), (0.5, 0.9, 15.0), (0.44, 0.34, 11.0), (-0.3, 1.02, 10.0), (-0.48, 0.3, 12.0)].into_iter().enumerate() {
         let u = (t * 0.42 + k as f32 * 0.2).fract();
         let e = match (calme, k) {
             (true, 0..=2) => 0.8,
