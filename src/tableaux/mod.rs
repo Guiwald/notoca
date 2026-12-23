@@ -11,6 +11,7 @@ pub mod coffre;
 pub mod ferme;
 pub mod fete;
 pub mod gouter;
+pub mod kiosque;
 pub mod outils;
 pub mod petit_moulin;
 pub mod plage;
@@ -47,7 +48,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
     Some(&port::SCENE),
     Some(&savane::SCENE),
-    None,
+    Some(&kiosque::SCENE),
     None,
     None,
     // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
