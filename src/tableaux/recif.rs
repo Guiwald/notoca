@@ -433,18 +433,6 @@ fn meduse(p: &Plume, vie: Option<f32>) {
 }
 
 fn corail(p: &Plume, vie: Option<f32>) {
-    // Un petit poisson rayé entre et sort de ses branches.
-    if let Some(t) = vie {
-        let u = (t * 0.55).sin();
-        let sens = if (t * 0.55).cos() > 0.0 { -1.0 } else { 1.0 };
-        let (x, y) = (62.0 * u, -122.0 + 6.0 * (t * 2.3).sin());
-        let q = p.va(x, y).plie(Vec2::ZERO, 0.0, sens, 1.0).trait_de(3.4);
-        q.forme(&lisse(&[(12.0, 0.0), (27.0, -11.0), (24.0, 0.0), (27.0, 11.0)]), hex(0xFFC46A), hex(0xF79A4E));
-        q.forme(&lisse(&[(-20.0, 0.0), (-10.0, -11.0), (6.0, -11.0), (17.0, 0.0), (6.0, 11.0), (-10.0, 11.0)]), hex(0xFFC46A), hex(0xF79A4E));
-        q.ligne(&courbe(&[(-3.0, -9.0), (-1.0, 0.0), (-3.0, 9.0)]), 5.0, hex(0xFFFBF2));
-        q.ligne(&courbe(&[(10.0, -5.0), (11.0, 0.0), (10.0, 5.0)]), 3.6, hex(0xFFFBF2));
-        q.plein(&ellipse(-11.0, -2.0, 2.6, 3.2, 0.0, 10), p.encre, p.encre);
-    }
     let s = onde(vie, 4.0, 0.0);
     let (a, b) = (hex(0xE96A92), hex(0xFFB1C2));
     // Chaque branche : son pied, son coude, son bout, ses épaisseurs, et où elle naît dans le dégradé.
@@ -476,6 +464,17 @@ fn corail(p: &Plume, vie: Option<f32>) {
     }
     for (x, y) in [(-7.0, -30.0), (6.0, -44.0), (-4.0, -62.0), (3.0, -80.0), (-24.0, -44.0), (26.0, -38.0), (10.0, -18.0)] {
         p.rond(x, y, 2.8, hex(0xFFC4CE));
+    }
+    // Un petit poisson rayé va et vient devant ses branches ; il pivote à chaque bout.
+    if let Some(t) = vie {
+        let c = -(t * 0.55).cos() * 4.0;
+        let sens = if c.abs() < 0.3 { 0.3f32.copysign(c) } else { c.clamp(-1.0, 1.0) };
+        let q = p.va(58.0 * (t * 0.55).sin(), -112.0 + 6.0 * (t * 2.3).sin()).plie(Vec2::ZERO, 0.0, sens, 1.0).trait_de(3.4);
+        q.forme(&lisse(&[(12.0, 0.0), (27.0, -11.0), (24.0, 0.0), (27.0, 11.0)]), hex(0xFFC46A), hex(0xF79A4E));
+        q.forme(&lisse(&[(-20.0, 0.0), (-10.0, -11.0), (6.0, -11.0), (17.0, 0.0), (6.0, 11.0), (-10.0, 11.0)]), hex(0xFFC46A), hex(0xF79A4E));
+        q.ligne(&courbe(&[(-3.0, -9.0), (-1.0, 0.0), (-3.0, 9.0)]), 5.0, hex(0xFFFBF2));
+        q.ligne(&courbe(&[(10.0, -5.0), (11.0, 0.0), (10.0, 5.0)]), 3.6, hex(0xFFFBF2));
+        q.plein(&ellipse(-11.0, -2.0, 2.6, 3.2, 0.0, 10), p.encre, p.encre);
     }
 }
 
