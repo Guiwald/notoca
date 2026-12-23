@@ -15,6 +15,7 @@ pub mod fete;
 pub mod gouter;
 pub mod jungle;
 pub mod kiosque;
+pub mod machines;
 pub mod outils;
 pub mod petit_moulin;
 pub mod pirates;
@@ -62,7 +63,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&jungle::SCENE),
     Some(&chateau::SCENE),
     Some(&sorciere::SCENE),
-    None,
+    Some(&machines::SCENE),
 ];
 
 /// Où se tient un objet : cela décide de son ombre et de la couleur de sa silhouette.
