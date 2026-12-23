@@ -12,6 +12,7 @@ pub mod coffre;
 pub mod ferme;
 pub mod fete;
 pub mod gouter;
+pub mod jungle;
 pub mod kiosque;
 pub mod outils;
 pub mod petit_moulin;
@@ -56,7 +57,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&banquise::SCENE),
     // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
     Some(&pirates::SCENE),
-    None,
+    Some(&jungle::SCENE),
     None,
     None,
     None,
