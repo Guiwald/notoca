@@ -5,6 +5,7 @@
 //! Pas gagné : une silhouette en pointillés. Boîte menthe : l'objet arrive, en esquisse. Boîte lilas : il prend ses
 //! couleurs. Boîte dorée : il s'anime et brille. Trente boîtes : une surprise, que rien n'annonce.
 
+pub mod banquise;
 pub mod bivouac;
 pub mod chalet;
 pub mod coffre;
@@ -51,7 +52,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&savane::SCENE),
     Some(&kiosque::SCENE),
     Some(&toits::SCENE),
-    None,
+    Some(&banquise::SCENE),
     // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
     None,
     None,
