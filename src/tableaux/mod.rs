@@ -22,6 +22,7 @@ pub mod plage;
 pub mod port;
 pub mod recif;
 pub mod savane;
+pub mod sorciere;
 pub mod sous_bois;
 pub mod toits;
 
@@ -60,7 +61,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&pirates::SCENE),
     Some(&jungle::SCENE),
     Some(&chateau::SCENE),
-    None,
+    Some(&sorciere::SCENE),
     None,
 ];
 
