@@ -16,6 +16,7 @@ pub mod petit_moulin;
 pub mod plage;
 pub mod port;
 pub mod recif;
+pub mod savane;
 pub mod sous_bois;
 
 use macroquad::prelude::*;
@@ -45,7 +46,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&fete::SCENE),
     // Difficile : Le Port, La Savane, Le Kiosque à musique, Les Toits de la ville, La Banquise.
     Some(&port::SCENE),
-    None,
+    Some(&savane::SCENE),
     None,
     None,
     None,
