@@ -19,6 +19,7 @@ pub mod port;
 pub mod recif;
 pub mod savane;
 pub mod sous_bois;
+pub mod toits;
 
 use macroquad::prelude::*;
 
@@ -49,7 +50,7 @@ pub static TABLEAUX: [Option<&'static Scene>; 20] = [
     Some(&port::SCENE),
     Some(&savane::SCENE),
     Some(&kiosque::SCENE),
-    None,
+    Some(&toits::SCENE),
     None,
     // Expert : L'Île aux pirates, La Jungle perdue, Le Château fort, L'Antre de la sorcière, Les Machines volantes.
     None,
