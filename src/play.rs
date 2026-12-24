@@ -342,6 +342,8 @@ pub struct Play {
     trace: regions::secrets::Trace,
     /// La musique d'ambiance (allumée, gagnée pour cet univers ; jamais au tutoriel, au Chrono ni en Lucifer).
     amb: Option<regions::ambiance::Musique>,
+    /// Une partie qui n'a jamais de musique d'ambiance (Lucifer, tutoriel, Chrono, Épreuve, Porte).
+    sans_musique: bool,
     /// Brouillon : activé, et ses pions fantômes (jamais vérifiés).
     draft: bool,
     ghosts: regions::puzzle::Bits,
@@ -514,6 +516,7 @@ impl Play {
             log: PlaceLog::default(),
             trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
             amb: if lucifer || tutorial || chrono || trial { None } else { musique(ctx, kind, uk) },
+            sans_musique: lucifer || tutorial || chrono || trial,
             draft: false,
             ghosts: 0,
             last_real: 0.0,
@@ -1524,14 +1527,22 @@ impl Play {
 
     fn update_pause(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let (resume, restart, quit) = pause_rects();
-        if ui::clicked(inp, resume) || ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0) {
+        if let Some((_, v)) = volume_rects().into_iter().zip(crate::volumes::RANGEES).find(|(r, _)| ctx.save.sound && ui::clicked(inp, *r)) {
+            crate::volumes::toucher(ctx, v, self.uni);
+            // La musique rallumée en cours de partie : elle commence à la reprise.
+            if self.amb.is_none() && !self.sans_musique {
+                self.amb = musique(ctx, self.kind, self.uni);
+            }
+        } else if ui::clicked(inp, resume) || ui::round_button_clicked(inp, vec2(64.0, 70.0), 40.0) {
             ctx.audio.play(Sfx::Click);
+            crate::volumes::lacher();
             self.paused = false;
         } else if ui::clicked(inp, restart) {
             ctx.audio.play(Sfx::Click);
             if matches!(self.kind, PlayKind::Daily(_)) {
                 // Le défi recommence sur place : les erreurs et indices déjà comptés restent (le message
                 // partagé ne ment pas), le rideau se rebaisse.
+                crate::volumes::lacher();
                 self.board.clear();
                 // Recommencée, la grille n'ouvre plus de secret (sa solution est en partie connue).
                 self.trace = regions::secrets::Trace::default();
@@ -2808,8 +2819,16 @@ impl Play {
     fn draw_pause(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect) {
         let f = &ctx.fonts.main;
         draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.55));
-        let card = Rect::new(80.0, 380.0, V_W - 160.0, 520.0);
+        let [haut, _, bas] = volume_rects();
+        let card = Rect::new(80.0, 380.0, V_W - 160.0, if ctx.save.sound { bas.bottom() + 34.0 - 380.0 } else { 520.0 });
         rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
+        if ctx.save.sound {
+            // Les volumes, sous les boutons : les mêmes rangées que dans les Réglages.
+            draw_line(haut.x, haut.y - 23.0, haut.right(), haut.y - 23.0, 2.0, alpha(u.ink, 0.12));
+            for (r, v) in volume_rects().into_iter().zip(crate::volumes::RANGEES) {
+                crate::volumes::dessiner(ctx, u, r, shade(u.panel, 0.94), v);
+            }
+        }
         text_c(f, tr(ctx.lang, T::Paused), V_W * 0.5, card.y + 70.0, 56.0, u.ink);
         let (a, b, c) = pause_rects();
         ui::text_button(inp, ctx, a, tr(ctx.lang, T::Resume), u.accent, u.on_accent);
@@ -3134,6 +3153,11 @@ fn boites_rects() -> [Rect; 4] {
 fn pause_rects() -> (Rect, Rect, Rect) {
     let w = V_W - 240.0;
     (Rect::new(120.0, 510.0, w, 100.0), Rect::new(120.0, 630.0, w, 100.0), Rect::new(120.0, 750.0, w, 100.0))
+}
+
+/// Les rangées des volumes sur la carte de pause, sous « Quitter ».
+fn volume_rects() -> [Rect; 3] {
+    [0.0, 1.0, 2.0].map(|k| Rect::new(120.0, 896.0 + 84.0 * k, V_W - 240.0, 74.0))
 }
 
 fn outcome_rects() -> (Rect, Rect, Rect) {

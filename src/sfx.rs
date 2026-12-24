@@ -214,6 +214,20 @@ impl Audio {
         }
     }
 
+    /// Les notes de la voix qui sonnent encore passent à `f` de leur volume ; à 0, elles se taisent (un extrait des
+    /// réglages en remplace un autre, au nouveau volume).
+    pub fn ambient_voix_fade(&self, f: f32) {
+        use regions::ambiance::{INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT};
+        let Some(b) = self.ambient.as_ref() else { return };
+        for (s, vol) in b.notes.iter().zip(&b.vols).take(INDICE_TEXTURE_DEBUT).skip(INDICE_VOIX1_DEBUT) {
+            match s {
+                Some(s) if f <= 0.0 => stop_sound(s),
+                Some(s) => set_sound_volume(s, vol.get() * f),
+                None => {}
+            }
+        }
+    }
+
     /// Toute l'ambiance se tait (on a quitté la grille).
     pub fn ambient_stop(&self) {
         let Some(b) = self.ambient.as_ref() else { return };

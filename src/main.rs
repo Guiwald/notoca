@@ -30,6 +30,7 @@ mod sfx;
 mod ui;
 mod univers;
 mod vies;
+mod volumes;
 
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::*;
@@ -367,10 +368,13 @@ async fn main() {
             // fois. On attend la fin de celle qui tourne, et on garde son résultat s'il est encore voulu.
             // Pendant un aperçu, c'est la banque de son univers qui est voulue.
             // Sinon, celle de l'univers si elle est gagnée, ou la musique de base (accordée sur l'univers).
+            let have_amb = ctx.audio.ambient.as_ref().map(|b| (b.universe, b.soir, b.base));
             let want_amb: Option<AmbKey> = apercu::banque()
                 .map(|(k, b)| (k, false, b))
                 // Pas au tutoriel, où elle ne joue jamais : la banque (de 5 à 10 Mo) attend la fin du premier lancement.
                 .or_else(|| collection::musique_en_partie(&ctx, ctx.universe).filter(|_| !matches!(screen, Screen::Tuto(_))).map(|b| (ctx.universe, false, b)))
+                // Coupée à l'instant dans les volumes : ses sons restent prêts un moment.
+                .or_else(|| have_amb.filter(|_| volumes::garde_la_musique()))
                 .filter(|_| ctx.save.sound);
             if ambient_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
                 if let Some((k, job)) = ambient_job.take() {
@@ -390,11 +394,13 @@ async fn main() {
                     ambient_job = Some((key, start_coroutine(sfx::ambient_bank(key.0, key.1, key.2))));
                 }
             }
-            // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin), sauf l'aperçu.
-            if !matches!(screen, Screen::Play(_)) && !apercu::actif() {
+            // Hors d'une grille, l'ambiance se tait (on l'a quittée sans pause ni fin), sauf l'aperçu et l'extrait des
+            // réglages.
+            if !matches!(screen, Screen::Play(_)) && !apercu::actif() && !volumes::actif() {
                 ctx.audio.ambient_stop();
             }
             apercu::image(&ctx.audio);
+            volumes::image(&ctx.audio);
             // Le son de pose équipé : ses 15 notes, chargées de même.
             let want = collection::pose_sound(&ctx).filter(|_| ctx.save.sound).map(|w| (w, ctx.universe));
             if scale_job.as_ref().map_or(false, |(_, j)| j.is_done()) {
@@ -607,6 +613,7 @@ async fn main() {
         if let Some(s) = next {
             // Un autre écran : l'aperçu d'une musique s'arrête.
             apercu::arreter(&ctx.audio);
+            volumes::arreter(&ctx.audio);
             screen = s;
         }
         // Message court.
@@ -1384,30 +1391,6 @@ fn choice_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     hit
 }
 
-/// Un volume en trois crans (et coupé), sans mots : trois points, pleins jusqu'au cran choisi. Un toucher
-/// baisse d'un cran, et du silence on revient au plein.
-fn volume_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, level: u8) -> bool {
-    let f = &ctx.fonts.main;
-    let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
-    rrect(r.x, r.y, r.w, r.h, 26.0, alpha(u.panel, 0.9));
-    draw_text_left(f, label, r.x + 30.0, r.y + 55.0, fit_size(f, label, 34.0, r.w - 230.0), u.ink);
-    let pill = Rect::new(r.right() - 190.0, r.y + 30.0, 160.0, 50.0);
-    rrect(pill.x, pill.y, pill.w, pill.h, 25.0, if level > 0 { u.accent } else { rgb(200, 202, 212) });
-    for k in 0..3u8 {
-        let c = vec2(pill.center().x + (k as f32 - 1.0) * 36.0, pill.center().y);
-        if k < level {
-            draw_circle(c.x, c.y, 11.0, u.on_accent);
-        } else {
-            draw_circle_lines(c.x, c.y, 10.0, 3.0, if level > 0 { u.on_accent } else { WHITE });
-        }
-    }
-    let hit = ui::clicked(inp, r);
-    if hit {
-        ctx.audio.play(Sfx::Click);
-    }
-    hit
-}
-
 fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str, desc: Option<&str>, on: bool) -> bool {
     let f = &ctx.fonts.main;
     let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
@@ -1427,6 +1410,9 @@ fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     }
     hit
 }
+
+/// Les rangées des volumes, dans la liste des réglages : `VOLUMES` et les suivantes.
+const VOLUMES: u8 = 100;
 
 /// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours. `pending` : un code
 /// collé et valable, qui attend la confirmation avant de remplacer la progression.
@@ -1454,10 +1440,8 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         let s = &ctx.save;
         let mut v = vec![(T::Sound, None, s.sound, 0)];
         if s.sound {
-            v.push((T::VolEffects, None, false, 10));
-            v.push((T::VolMelody, None, false, 11));
-            // L'ambiance : toujours là (la musique de base, puis celles des univers gagnées), un seul interrupteur.
-            v.push((T::VolAmbient, None, false, 13));
+            // Les volumes (`volumes::RANGEES`), les mêmes que sur la carte de pause.
+            v.extend((0..volumes::RANGEES.len() as u8).map(|k| (T::Sound, None, false, VOLUMES + k)));
         }
         #[cfg(feature = "boites-essai")]
         if s.sound {
@@ -1489,12 +1473,13 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         v
     };
     for (label, desc, on, id) in toggles {
-        let hit = if id == 10 || id == 11 {
-            let down = if id == 10 { ctx.save.fx_down } else { ctx.save.melody_down };
-            let level = 3 - down.min(3);
-            volume_row(ctx, inp, u, y, tr(ctx.lang, label), level)
-        } else if id == 13 {
-            volume_row(ctx, inp, u, y, tr(ctx.lang, label), ctx.save.ambient_level.min(3))
+        let hit = if let Some(&v) = id.checked_sub(VOLUMES).and_then(|k| volumes::RANGEES.get(k as usize)) {
+            let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
+            volumes::dessiner(ctx, u, r, alpha(u.panel, 0.9), v);
+            if ui::clicked(inp, r) && inp.pos.y > 150.0 {
+                volumes::toucher(ctx, v, ctx.universe);
+            }
+            false
         } else if id == 16 {
             #[cfg(feature = "boites-essai")]
             let hit = choice_row(ctx, inp, u, y, tr(ctx.lang, label), "", croix_choix::nom(ctx));
@@ -1519,16 +1504,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                     s.sound = !s.sound;
                     ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
                 }
-                10 => {
-                    s.fx_down = (s.fx_down + 1) % 4;
-                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
-                }
                 12 => s.calendar_off = !s.calendar_off,
-                13 => s.ambient_level = (s.ambient_level + 1) % 4,
-                11 => {
-                    s.melody_down = (s.melody_down + 1) % 4;
-                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
-                }
                 1 => s.auto_cross = !s.auto_cross,
                 14 => {
                     // Les vies : trois ampoules offertes la première fois qu'on les allume.
