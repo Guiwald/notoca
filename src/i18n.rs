@@ -104,7 +104,7 @@ table! {
     Language => ["Langue", "Language", "Lingua", "Idioma", "Llengua", "Teanga"],
     Sound => ["Son", "Sound", "Suono", "Sonido", "So", "Fuaim"],
     VolEffects => ["Effets sonores", "Sound effects", "Effetti sonori", "Efectos de sonido", "Efectes de so", "Maisíochtaí fuaime"],
-    VolMelody => ["Notes des pièces", "Piece notes", "Note dei pezzi", "Notas de las piezas", "Notes de les peces", "Nótaí na bpíosaí"],
+    VolMelody => ["Mélodie", "Melody", "Melodia", "Melodía", "Melodia", "Séis"],
     AutoCross => ["Croix automatiques", "Automatic crosses", "Croci automatiche", "Cruces automáticas", "Creus automàtiques", "Crosa uathoibríocha"],
     AutoCrossDesc => ["Une pièce posée barre ce qu'elle exclut.", "A placed piece crosses out what it rules out.", "Ogni pezzo posato segna le caselle escluse.", "Al colocar una pieza, se tacha lo que descarta.", "En posar una peça, es ratlla el que descarta.", "Cuireann píosa crosa ar a gcuireann sé as an áireamh."],
     TutoFirst => ["Touche une case : une croix, « pas de hérisson ici ». Touche-la deux fois, vite : un hérisson. Pose le dernier !", "Tap a cell: a cross, “no hedgehog here”. Tap it twice, quickly: a hedgehog. Place the last one!", "Tocca una casella: una croce, «qui niente riccio». Toccala due volte, in fretta: un riccio. Metti l'ultimo!", "Toca una casilla: una cruz, «aquí no hay erizo». Tócala dos veces, rápido: un erizo. ¡Pon el último!", "Toca una casella: una creu, «ací no hi ha cap eriçó». Toca-la dues voltes, de pressa: un eriçó. Posa l'últim!", "Tapáil cearnóg: cros, “níl gráinneog anseo”. Tapáil faoi dhó í, go tapa: gráinneog. Cuir an ceann deiridh!"],
