@@ -439,3 +439,40 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      niveau, deux pastel et une dorée, gagnées selon le temps et la difficulté ; et un même niveau qu'on puisse
      rejouer plus difficile, de façon reproductible. À l'étude dans la session qui coordonne Notoca, rien à
      coder.
+
+- **Retours du 22 au 24/12/2026, sur l'essai des boîtes**, du propriétaire, transmis par la session qui
+  coordonne Notoca. L'essai des boîtes est une appli à part (branche locale `essai-boites`), pas publiée.
+  L'essai n° 4 est à `3a54091`. Les points 2 à 4 sont en cours chez `notoca-v1`, dans l'essai n° 5.
+  1. **Le son de la croix, choisi le 22/12.** Ses mots : « Mon son de croix préféré est goute. » C'est
+     « Goutte », l'un des trois sons de l'essai (point 1 du 22/12).
+     - Fait sur `main`, en local (`b92287c`), pas publié : une goutte douce quand on met une croix, la même à
+       l'envers quand on l'enlève. L'ancien froissement a disparu.
+  2. **La musique ne s'entend pas, les effets sont trop forts** (24/12, essai n° 4, sur son téléphone). Ses
+     mots : « quand on lance une partie c'est comme s'il n'y a pas de musique », « la musique commence à
+     s'entendre après 30 secondes de jeu environ, juste un peu puis silence à nouveau », « effets sonore à 1
+     est déjà trop fort ».
+     - C'est la suite du point 2 du 12/12. Il a mis « Mélodie » à fond pour entendre la musique, ce qui répond
+       à la question restée ouverte : il confond bien les deux. « Mélodie » règle les notes des pièces ; la
+       musique, c'est « Ambiance ».
+     - Vérifié dans le code de l'essai n° 4 (`ambient_tick`, `src/play.rs`) : rien ne joue avant le premier
+       geste, et au premier étage seul le bourdon passe, les autres notes sont jetées. La musique arrive donc
+       tard.
+     - D'après les mesures de la session qui coordonne Notoca : la musique est 10 à 25 dB sous le clic des
+       effets réglés à 1, et le bourdon ne passe presque pas dans un haut-parleur de téléphone.
+  3. **Le volume entendu en réglant est l'ancien** (24/12). Ses mots : « Il faut que ça soit le nouveau volume
+     que j'entende lorsque je change. » C'est un **bogue**.
+     - Vérifié : la ligne de volume joue son clic avant que le réglage change (`volume_row`, `src/main.rs`).
+       Et c'est toujours un clic au volume des effets, même pour « Mélodie » et « Ambiance ». Le même code est
+       dans la v1.4.2, publiée.
+  4. **Régler les volumes pendant une partie** (24/12). Ses mots : « il faudrait un moyen de pouvoir régler les
+     volumes directement en cours d'une partie ».
+     - Rejoint sa demande du 06/12 (point 4, les réglages pendant une partie). Vérifié : en v1.4.2, la pause
+       n'offre toujours que Reprendre, Recommencer et Quitter.
+  5. **Le tableau du Sous-bois ne saccade pas** sur son téléphone (24/12, essai n° 4). C'était l'un des deux
+     tableaux les plus lourds, à essayer en premier. L'autre, L'Hiver au chalet, n'a pas encore de retour.
+  6. **Idée pour plus tard, à ne pas commencer : des mondes** (24/12). Ses mots : « Finalement, il faudra penser
+     à aussi ajouter des mondes (worlds), garde le en tête ».
+     - Pas précisé : regrouper les niveaux en mondes, ou ajouter des univers, comme il l'avait demandé le 12/12
+       (point 4). À lui demander quand on ouvrira le sujet.
+     - Un indice, pas une réponse : en anglais, le bouton « Univers » s'appelle « Worlds » (`T::Universes`,
+       `src/i18n.rs`), et c'est le mot qu'il employait le 06/12 pour ce menu.
