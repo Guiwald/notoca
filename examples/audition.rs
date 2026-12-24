@@ -22,7 +22,7 @@ const DUREE_EXTRAIT_SECS: f32 = 30.0;
 const INSTANT_VICTOIRE_SECS: f32 = 174.0;
 /// Fréquence d'images simulée (comme la boucle du jeu).
 const FPS: f32 = 60.0;
-/// Volume d'une pose dans `Audio::place` (`sfx.rs`, mélodie au maximum).
+/// Volume d'une pose dans `Audio::place` (`sfx.rs`, effets au maximum).
 const VOL_POSE: f32 = 0.7;
 
 /// Grille 8×8 valide (une pièce par ligne et colonne, aucune case adjacente).

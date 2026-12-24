@@ -149,9 +149,10 @@ pub struct SaveData {
     /// Code de langue choisi, vide tant que le joueur n'a pas choisi.
     pub lang: String,
     pub sound: bool,
-    /// Volumes des effets et de la mélodie, en crans baissés : 0 plein (la valeur d'une sauvegarde qui n'a pas
-    /// ces champs), 3 coupé.
+    /// Volume des effets, en crans baissés : 0 plein (la valeur d'une sauvegarde qui n'a pas ce champ), 3 coupé.
     pub fx_down: u8,
+    /// L'ancien volume des notes des pièces, sans effet depuis le 24/12/2026 (elles suivent les effets) : lu et
+    /// réécrit tel quel.
     pub melody_down: u8,
     /// Le « Calendrier vivant » coupé (les décors de certains jours, les moments rares). Allumé par défaut :
     /// le champ absent d'une ancienne sauvegarde vaut faux.
@@ -1217,6 +1218,14 @@ mod tests {
     fn old_saves_keep_full_volume() {
         let s = SaveData::parse(r#"{"lang":"fr","sound":true}"#).unwrap();
         assert_eq!((s.fx_down, s.melody_down), (0, 0));
+    }
+
+    /// L'ancien volume des notes des pièces ne règle plus rien, mais une sauvegarde qui l'a le garde.
+    #[test]
+    fn l_ancien_volume_des_notes_reste_dans_la_sauvegarde() {
+        let s = SaveData::parse(r#"{"lang":"fr","sound":true,"fx_down":1,"melody_down":2}"#).unwrap();
+        let relue = SaveData::parse(&s.to_json()).unwrap();
+        assert_eq!((relue.fx_down, relue.melody_down), (1, 2));
     }
 
     /// Les vibrations : actives dans une sauvegarde d'avant le réglage (champ absent), comme dans une neuve ;

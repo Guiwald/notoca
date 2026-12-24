@@ -1528,7 +1528,7 @@ impl Play {
     fn update_pause(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let (resume, restart, quit) = pause_rects();
         if let Some((_, v)) = volume_rects().into_iter().zip(crate::volumes::RANGEES).find(|(r, _)| ctx.save.sound && ui::clicked(inp, *r)) {
-            crate::volumes::toucher(ctx, v, self.uni);
+            crate::volumes::toucher(ctx, v);
             // La musique rallumée en cours de partie : elle commence à la reprise.
             if self.amb.is_none() && !self.sans_musique {
                 self.amb = musique(ctx, self.kind, self.uni);
@@ -2819,7 +2819,7 @@ impl Play {
     fn draw_pause(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect) {
         let f = &ctx.fonts.main;
         draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.55));
-        let [haut, _, bas] = volume_rects();
+        let [haut, bas] = volume_rects();
         let card = Rect::new(80.0, 380.0, V_W - 160.0, if ctx.save.sound { bas.bottom() + 34.0 - 380.0 } else { 520.0 });
         rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
         if ctx.save.sound {
@@ -3156,8 +3156,8 @@ fn pause_rects() -> (Rect, Rect, Rect) {
 }
 
 /// Les rangées des volumes sur la carte de pause, sous « Quitter ».
-fn volume_rects() -> [Rect; 3] {
-    [0.0, 1.0, 2.0].map(|k| Rect::new(120.0, 896.0 + 84.0 * k, V_W - 240.0, 74.0))
+fn volume_rects() -> [Rect; 2] {
+    [0.0, 1.0].map(|k| Rect::new(120.0, 896.0 + 84.0 * k, V_W - 240.0, 74.0))
 }
 
 fn outcome_rects() -> (Rect, Rect, Rect) {

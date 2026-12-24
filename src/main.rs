@@ -353,7 +353,7 @@ async fn main() {
     loop {
         if !audio_ready && loader.is_done() {
             if let Some(mut a) = loader.retrieve() {
-                a.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
+                a.configure(ctx.save.sound, ctx.save.fx_down);
                 ctx.audio = a;
             }
             audio_ready = true;
@@ -1477,7 +1477,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             let r = Rect::new(40.0, y, V_W - 80.0, 110.0);
             volumes::dessiner(ctx, u, r, alpha(u.panel, 0.9), v);
             if ui::clicked(inp, r) && inp.pos.y > 150.0 {
-                volumes::toucher(ctx, v, ctx.universe);
+                volumes::toucher(ctx, v);
             }
             false
         } else if id == 16 {
@@ -1502,7 +1502,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             match id {
                 0 => {
                     s.sound = !s.sound;
-                    ctx.audio.configure(s.sound, s.fx_down, s.melody_down);
+                    ctx.audio.configure(s.sound, s.fx_down);
                 }
                 12 => s.calendar_off = !s.calendar_off,
                 1 => s.auto_cross = !s.auto_cross,
@@ -1610,7 +1610,7 @@ fn backup_confirm(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe,
             s.upgrade_public();
             ctx.save = s;
             ctx.save.store();
-            ctx.audio.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
+            ctx.audio.configure(ctx.save.sound, ctx.save.fx_down);
             ctx.lang = Lang::from_code(&ctx.save.lang).unwrap_or(ctx.lang);
             collection::grant(ctx);
             let k = univers::by_id(&ctx.save.universe);

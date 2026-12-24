@@ -1,7 +1,7 @@
-//! Les trois volumes (effets, notes des pièces, musique), dans les Réglages et sur la carte de pause : les mêmes
-//! rangées, les mêmes crans, la même sauvegarde. Un toucher baisse d'un cran (et du silence on revient au plein),
-//! puis fait entendre un son de la famille au nouveau volume (retour du 24/12/2026 : on entendait l'ancien) : la
-//! croix, une note de pièce, une courte phrase de la musique.
+//! Les deux volumes (la musique, les effets sonores), dans les Réglages et sur la carte de pause : les mêmes
+//! rangées, les mêmes crans, la même sauvegarde. Les notes des pièces suivent les effets (24/12/2026). Un toucher
+//! baisse d'un cran (et du silence on revient au plein), puis fait entendre un son de la famille au nouveau volume
+//! (retour du 24/12/2026 : on entendait l'ancien) : une courte phrase de la musique, ou la croix.
 
 use std::cell::{Cell, RefCell};
 
@@ -17,19 +17,17 @@ use crate::Ctx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Volume {
-    Effets,
-    Notes,
     Musique,
+    Effets,
 }
 
 /// Les rangées, dans l'ordre où on les voit.
-pub const RANGEES: [Volume; 3] = [Volume::Musique, Volume::Effets, Volume::Notes];
+pub const RANGEES: [Volume; 2] = [Volume::Musique, Volume::Effets];
 
 impl Volume {
     fn nom(self) -> T {
         match self {
             Volume::Effets => T::VolEffects,
-            Volume::Notes => T::VolMelody,
             Volume::Musique => T::VolAmbient,
         }
     }
@@ -38,7 +36,6 @@ impl Volume {
     pub fn cran(self, s: &SaveData) -> u8 {
         match self {
             Volume::Effets => 3 - s.fx_down.min(3),
-            Volume::Notes => 3 - s.melody_down.min(3),
             Volume::Musique => s.ambient_level.min(3),
         }
     }
@@ -48,7 +45,6 @@ impl Volume {
         let cran = (self.cran(s) + 3) % 4;
         match self {
             Volume::Effets => s.fx_down = 3 - cran,
-            Volume::Notes => s.melody_down = 3 - cran,
             Volume::Musique => s.ambient_level = cran,
         }
     }
@@ -73,15 +69,14 @@ pub fn dessiner(ctx: &Ctx, u: &Universe, r: Rect, fond: Color, v: Volume) {
     }
 }
 
-/// Un toucher sur une rangée : le nouveau cran, sauvegardé et entendu. `univers` donne le timbre des pièces.
-pub fn toucher(ctx: &mut Ctx, v: Volume, univers: usize) {
+/// Un toucher sur une rangée : le nouveau cran, sauvegardé et entendu.
+pub fn toucher(ctx: &mut Ctx, v: Volume) {
     v.baisser(&mut ctx.save);
     ctx.save.store();
-    ctx.audio.configure(ctx.save.sound, ctx.save.fx_down, ctx.save.melody_down);
+    ctx.audio.configure(ctx.save.sound, ctx.save.fx_down);
     ctx.audio.amb = GAINS_CRANS[Volume::Musique.cran(&ctx.save) as usize];
     match v {
         Volume::Effets => ctx.audio.play(Sfx::Cross),
-        Volume::Notes => ctx.audio.place(univers, 3),
         Volume::Musique => {
             DERNIER.with(|d| d.set(get_time()));
             EXTRAIT.with(|e| *e.borrow_mut() = Some(Extrait { t: -FONDU, coupe: false, jouees: 0, attente: 0.0 }));
@@ -186,6 +181,6 @@ mod tests {
                 assert_eq!(v.cran(&s), attendu, "{v:?}");
             }
         }
-        assert_eq!((s.fx_down, s.melody_down, s.ambient_level), (0, 0, 3));
+        assert_eq!((s.fx_down, s.ambient_level), (0, 3));
     }
 }

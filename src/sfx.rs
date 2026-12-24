@@ -11,6 +11,10 @@ const RATE: u32 = 22050;
 /// Le volume des effets à chaque cran du réglage (0 à 3) : coupé, -20 dB, -10 dB, plein. En tiers, le premier cran
 /// n'était qu'à 9,5 dB du plein (« effets sonores à 1 est déjà trop fort », retour du 24/12/2026).
 pub const GAINS_EFFETS: [f32; 4] = [0.0, 0.1, 0.32, 1.0];
+/// Le volume d'une note de pièce, effets au plein.
+const VOLUME_PIECE: f32 = 0.7;
+/// La gamme des pièces, en demi-tons : pentatonique, sur trois octaves.
+const GAMME: [u8; 15] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sfx {
@@ -60,9 +64,8 @@ pub struct Audio {
     pub ambient: Option<AmbientBank>,
     pub amb: f32,
     pub enabled: bool,
-    /// Les volumes séparés (verdict §9.6), de 0 à 1 : les effets (et les tics), la mélodie (les notes).
+    /// Le volume des effets, de 0 à 1 ; les tics et les notes des pièces le suivent (24/12/2026).
     pub fx: f32,
-    pub melody: f32,
     /// L'essai du son de la croix : le choix et ses sons.
     #[cfg(feature = "croix-essai")]
     pub essai: crate::croix_choix::Sons,
@@ -73,7 +76,7 @@ impl Audio {
         Audio {
             #[cfg(feature = "croix-essai")]
             essai: Default::default(),
-            sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0, melody: 1.0,
+            sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0,
         }
     }
 
@@ -112,15 +115,14 @@ impl Audio {
         Audio {
             #[cfg(feature = "croix-essai")]
             essai: crate::croix_choix::charger().await,
-            sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0, melody: 1.0,
+            sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0,
         }
     }
 
-    /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
-    pub fn configure(&mut self, on: bool, fx_down: u8, melody_down: u8) {
+    /// Reprend le son et le volume des effets de la sauvegarde (crans baissés : 0 plein, 3 coupé).
+    pub fn configure(&mut self, on: bool, fx_down: u8) {
         self.enabled = on;
         self.fx = GAINS_EFFETS[3 - fx_down.min(3) as usize];
-        self.melody = (3 - melody_down.min(3)) as f32 / 3.0;
     }
 
     pub fn play(&self, kind: Sfx) {
@@ -245,16 +247,17 @@ impl Audio {
         }
     }
 
-    /// La note de la ligne `degree` (chaque ligne a sa note), dans le timbre de l'univers `u`.
+    /// La note de la ligne `degree` (chaque ligne a sa note), dans le timbre de l'univers `u`, au volume des effets :
+    /// une pièce posée, l'air de fin de grille, les notes des boîtes.
     pub fn place(&self, u: usize, degree: usize) {
-        if !self.enabled || self.melody <= 0.0 {
+        if !self.enabled || self.fx <= 0.0 {
             return;
         }
         // Le son de pose équipé, s'il est prêt pour cet univers (sinon le timbre de l'univers).
         let alt = self.alt.as_ref().filter(|(_, au, s)| *au == u && !s.is_empty()).map(|(_, _, s)| s);
         if let Some(scale) = alt.or(self.scales.get(u)).or(self.scales.first()) {
             if !scale.is_empty() {
-                play_sound(&scale[degree.min(scale.len() - 1)], PlaySoundParams { looped: false, volume: 0.7 * self.melody });
+                play_sound(&scale[degree.min(scale.len() - 1)], PlaySoundParams { looped: false, volume: VOLUME_PIECE * self.fx });
             }
         }
     }
@@ -312,9 +315,8 @@ pub async fn ambient_bank(universe: usize, soir: bool, base: Option<regions::amb
 /// Les 15 notes des poses dans le timbre `t` : la gamme pentatonique majeure sur trois octaves (toutes les
 /// notes vont bien ensemble). Pour l'univers, ou pour un son de pose équipé (son onde, la note de l'univers).
 pub async fn scale(t: Timbre) -> Vec<Sound> {
-    let steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
     let mut v = Vec::new();
-    for &st in &steps {
+    for st in GAMME {
         let f = t.base * 2f32.powf(st as f32 / 12.0);
         if let Ok(s) = load_sound_from_bytes(&wav(&synth_note(t, f))).await {
             v.push(s);
@@ -690,6 +692,17 @@ mod tests {
         for (nom, son) in &courants {
             let n = niveau_telephone(son) + db(GAINS_EFFETS[1]);
             assert!(n < -34.0, "{nom} au 1er cran : {n:.1} dB");
+        }
+        // Les notes des pièces suivent les effets : toute la gamme de chaque univers, dans chaque timbre qu'on peut
+        // équiper.
+        for u in &crate::univers::UNIVERSES {
+            for t in (0..8).map(|wave| Timbre { wave, ..u.timbre }) {
+                for st in GAMME {
+                    let note = synth_note(t, t.base * 2f32.powf(st as f32 / 12.0));
+                    let n = niveau_telephone(&note) + db(VOLUME_PIECE * GAINS_EFFETS[1]);
+                    assert!(n < -34.0, "la note {st} de {t:?} au 1er cran : {n:.1} dB");
+                }
+            }
         }
         assert!((db(GAINS_EFFETS[1]) + 20.0).abs() < 1.0 && GAINS_EFFETS[0] == 0.0 && GAINS_EFFETS[3] == 1.0);
         assert!(db(GAINS_EFFETS[3] / GAINS_EFFETS[2]) > 8.0 && db(GAINS_EFFETS[2] / GAINS_EFFETS[1]) > 8.0);

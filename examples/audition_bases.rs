@@ -23,7 +23,7 @@ const PREMIERE_POSE: f32 = 3.0;
 const ECART_POSES: f32 = 2.4;
 const POSES: u32 = 12;
 const VICTOIRE: f32 = 31.0;
-/// « Ambiance » au 2e cran sur 3 ; « Mélodie » à plein.
+/// « Musique » au 2e cran sur 3 ; « Effets sonores » à plein (les notes des pièces les suivent).
 const AMB: f32 = GAINS_CRANS[2];
 const MELODIE: f32 = 1.0;
 
