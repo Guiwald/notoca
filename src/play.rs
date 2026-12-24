@@ -180,25 +180,22 @@ struct Refusal {
     zone: regions::puzzle::Bits,
 }
 
-/// La musique d'ambiance d'une partie, qui monte au fil des pièces posées
-/// (`docs/idees/musique_evolutive/verdict.md`).
-struct AmbState {
-    seq: regions::ambiance::Sequenceur,
-    pouls: regions::ambiance::Pouls,
-    /// Le volume de la montée (il suit l'étage : vite en montant, lentement en descendant).
-    gain: f32,
-    /// Un premier geste a eu lieu (une croix ou une pièce).
-    geste: bool,
-    /// La pause est signalée au séquenceur.
-    paused: bool,
-    /// Le fondu de ce qui joue encore, en pause et à la fin de la grille (1 : plein).
-    fade: f32,
-}
-
 thread_local! {
     /// « Recommencer » une grille (après une pause ou une défaite) : la partie suivante n'ouvre pas de secret,
     /// sa solution est en partie connue.
     static NO_SECRETS_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// La musique d'une partie qui commence : celle de l'univers `uk` si elle est gagnée, sinon la musique de base
+/// (6/12). Rien si elle est éteinte.
+fn musique(ctx: &Ctx, kind: PlayKind, uk: usize) -> Option<regions::ambiance::Musique> {
+    use regions::ambiance::{Musique, Sequenceur, Univers};
+    crate::collection::musique_en_partie(ctx, uk).map(|base| {
+        // Le défi du jour : la même graine pour toute la famille (le numéro du jour).
+        let graine = if let PlayKind::Daily(d) = kind { d.wrapping_mul(2_654_435_761).max(1) } else { rand::gen_range(1u32, u32::MAX) };
+        let u = Univers::TOUS[uk.min(3)];
+        Musique::new(base.map_or_else(|| Sequenceur::pour(u, false, graine), |b| Sequenceur::de_base(b, u, graine)), graine)
+    })
 }
 
 /// Les décors du Calendrier vivant pour une partie (décor seulement, jamais une règle).
@@ -344,7 +341,7 @@ pub struct Play {
     /// Les gestes qui comptent pour les modes secrets.
     trace: regions::secrets::Trace,
     /// La musique d'ambiance (allumée, gagnée pour cet univers ; jamais au tutoriel, au Chrono ni en Lucifer).
-    amb: Option<AmbState>,
+    amb: Option<regions::ambiance::Musique>,
     /// Brouillon : activé, et ses pions fantômes (jamais vérifiés).
     draft: bool,
     ghosts: regions::puzzle::Bits,
@@ -516,26 +513,7 @@ impl Play {
             curtain: if matches!(kind, PlayKind::Daily(_)) { Some(None) } else { None },
             log: PlaceLog::default(),
             trace: if NO_SECRETS_NEXT.with(|c| c.replace(false)) { regions::secrets::Trace::default() } else { regions::secrets::Trace::new() },
-            amb: {
-                // La musique de l'univers si elle est gagnée, sinon la musique de base (6/12). Ni à Lucifer, ni au
-                // tutoriel, ni au Chrono, ni à l'Épreuve ou à la Porte.
-                let musique = crate::collection::musique_en_partie(ctx, uk).filter(|_| !lucifer && !tutorial && !chrono && !trial);
-                musique.map(|base| {
-                    // Le défi du jour : la même graine pour toute la famille (le numéro du jour).
-                    let seed = if let PlayKind::Daily(d) = kind { d.wrapping_mul(2_654_435_761).max(1) } else { rand::gen_range(1u32, u32::MAX) };
-                    AmbState {
-                        seq: match base {
-                            Some(b) => regions::ambiance::Sequenceur::de_base(b, regions::ambiance::Univers::TOUS[uk.min(3)], seed),
-                            None => regions::ambiance::Sequenceur::pour(regions::ambiance::Univers::TOUS[uk.min(3)], false, seed),
-                        },
-                        pouls: regions::ambiance::Pouls::new(seed),
-                        gain: 0.0,
-                        geste: false,
-                        paused: false,
-                        fade: 1.0,
-                    }
-                })
-            },
+            amb: if lucifer || tutorial || chrono || trial { None } else { musique(ctx, kind, uk) },
             draft: false,
             ghosts: 0,
             last_real: 0.0,
@@ -608,53 +586,24 @@ impl Play {
         self.board.errors + if self.hints_free { 0 } else { self.board.hints }
     }
 
-    /// La musique d'ambiance, à chaque image : l'étage suit les pièces posées ; le séquenceur et le pouls
-    /// lancent leurs sons (jamais pendant la pause, le rideau, la leçon, ni après la victoire).
+    /// La musique d'ambiance, à chaque image (`regions::ambiance::Musique`) : elle joue dès l'ouverture, jamais
+    /// pendant la pause, le rideau, la leçon, ni après la victoire.
     fn ambient_tick(&mut self, ctx: &Ctx, dt: f32) {
-        let hold = self.paused || self.curtain == Some(None) || self.lesson.is_some();
-        let over = self.outcome.is_some();
-        let (n, k) = (self.board.n() as u32, self.board.g.k);
-        let poses = self.board.stars.count_ones();
-        let any = self.board.stars != 0 || self.board.crosses != 0;
-        let (elapsed, t, uni) = (self.elapsed, self.t, self.uni);
         let Some(a) = self.amb.as_mut() else { return };
-        if hold != a.paused {
-            a.seq.on_pause(hold);
-            a.paused = hold;
-        }
-        // En pause et à la fin de la grille, ce qui joue encore (bourdons, textures, pouls : de 3 à 8 s)
-        // s'éteint en 1,5 s.
-        if hold || over {
-            if a.fade > 0.0 {
-                a.fade = (a.fade - dt / 1.5).max(0.0);
-                ctx.audio.ambient_fade(a.fade);
-            }
-        } else {
-            a.fade = 1.0;
-        }
-        a.geste |= any;
-        let e = regions::ambiance::etage(a.geste, poses, n * k, elapsed);
-        a.gain = regions::ambiance::suivre_gain(a.gain, e, dt);
-        let ready = ctx.audio.ambient.as_ref().map_or(false, |b| b.universe == uni && b.base == a.seq.base());
-        // Le séquenceur part au premier geste, banque chargée : sa première vague tombe juste après.
-        if !ready || over || e == 0 {
-            return;
-        }
-        let notes = a.seq.avancer(dt);
-        // Une note garde jusqu'au bout le volume qu'elle a en commençant : elle prend tout de suite celui de
-        // l'étage atteint (le gain ne fait que descendre lentement après une annulation).
-        let g = regions::ambiance::GAIN_AMBIANCE * a.gain.max(regions::ambiance::GAINS_ETAGES[(e as usize).min(4)]);
-        for note in notes {
-            // Au premier étage, seulement le bourdon.
-            if e <= 1 && note.role != regions::ambiance::Role::Bourdon {
-                continue;
-            }
-            ctx.audio.ambient_note(note.indice, note.volume * g);
-        }
-        if a.pouls.avancer(t, e >= 3 && !hold) {
-            // Le pouls suit la baisse de l'indice et les fondus du séquenceur, comme les autres voix.
-            ctx.audio.ambient_pulse(0.9 * g * a.seq.gain_courant());
-        }
+        let image = a.image(
+            dt,
+            regions::ambiance::Partie {
+                arret: self.paused || self.curtain == Some(None) || self.lesson.is_some(),
+                finie: self.outcome.is_some(),
+                geste: self.board.stars != 0 || self.board.crosses != 0,
+                poses: self.board.stars.count_ones(),
+                total: self.board.n() as u32 * self.board.g.k,
+                secs: self.elapsed,
+                t: self.t,
+                prete: ctx.audio.ambient.as_ref().is_some_and(|b| b.universe == self.uni && b.base == a.seq.base()),
+            },
+        );
+        ctx.audio.musique(&image);
     }
 
     /// Un toucher simple (`double` faux) ou un double toucher sur la case `i`. Rend ce qu'il a produit.
@@ -1028,9 +977,8 @@ impl Play {
                 a.seq.on_victoire();
                 // Pas en mode vitesse : les étoiles sonnent tout de suite, l'accord frotterait.
                 if let Some(b) = ctx.audio.ambient.as_ref().filter(|b| b.universe == self.uni && b.base == a.seq.base() && !self.speed) {
-                    let vol = 0.45 * regions::ambiance::GAIN_AMBIANCE * a.gain.max(0.55);
                     for idx in b.bouquet {
-                        ctx.audio.ambient_note(idx, vol);
+                        ctx.audio.ambient_note(idx, regions::ambiance::VOLUME_BOUQUET);
                     }
                 }
             }

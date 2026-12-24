@@ -23,14 +23,21 @@ pub const BASE_JARDIN: f32 = 225.0;
 /// Plafond de durée totale d'une banque d'ambiance (secondes).
 pub const PLAFOND_BANQUE_SECS: f32 = 30.0;
 
-/// Gain général appliqué à l'ambiance (au moins 6 dB sous les poses).
-pub const GAIN_AMBIANCE: f32 = 0.40;
+/// Le volume de la musique à chaque cran du réglage (0 à 3) : 0 coupé, puis 12 dB et 4 dB sous le 3e. Des pas
+/// qu'on entend (l'oreille compte en décibels). Le 3e s'arrête à 0,9 pour ne jamais saturer avec les pièces.
+pub const GAINS_CRANS: [f32; 4] = [0.0, 0.22, 0.56, 0.9];
 
-/// Crête de référence d'une pose dans `sfx.rs` (`0.45 * 0.7`).
-pub const CRETE_POSE_REF: f32 = 0.315;
+/// Le niveau des notes de la voix dans la banque, entendues d'un téléphone ([`niveau_telephone`], dB). Au 2e cran,
+/// les notes jouées tombent entre -30 et -24 dB : le niveau des notes des pièces (retour du propriétaire, 24/12 :
+/// « quand on lance une partie c'est comme s'il n'y a pas de musique »).
+pub const NIVEAU_VOIX: f32 = -17.5;
+/// Le niveau des bourdons et du pouls, mesuré de même : sous la voix, mais un petit haut-parleur les rend.
+pub const NIVEAU_BOURDON: f32 = -32.0;
+pub const NIVEAU_POULS: f32 = -26.0;
 
-/// Plafond de crête d'une ambiance (−6 dB sous la pose de référence).
-pub const SEUIL_CRETE_AMBIANCE: f32 = CRETE_POSE_REF * 0.5;
+/// Plafond de crête de la musique seule, au 3e cran : il laisse la place d'une pièce, d'une croix et de la mélodie
+/// de fin sans saturer (`rien_ne_sature_tout_ensemble`).
+pub const SEUIL_CRETE_AMBIANCE: f32 = 0.65;
 
 /// Plage horaire de la version du soir : de 21 h à 9 h.
 pub const HEURE_SOIR_DEBUT: u8 = 21;
@@ -57,8 +64,9 @@ pub const DEGRE_VOIX1_MAX: i32 = DEGRE_VOIX1_MIN + NB_NOTES_VOIX1 as i32 - 1;
 /// Nombre maximal d'airs gagnés gardés en mémoire.
 pub const MAX_AIRS_GAGNES: usize = 8;
 
-/// Courtoisie : délai minimal après une pose avant la note suivante (secondes).
-pub const COURTOISIE_SECS: f32 = 2.0;
+/// Courtoisie : après une pose, la note suivante de la voix attend au plus ce temps (secondes). Jamais deux fois :
+/// qui pose vite ne fait pas taire la musique.
+pub const COURTOISIE_SECS: f32 = 0.5;
 
 /// Paramètres de l'écho rare sur une pose (3 poses sur 10, délai minimal 6 s, retard 1,5 s).
 const PROBA_ECHO_POSE: f32 = 0.30;
@@ -69,8 +77,11 @@ const RETARD_ECHO_POSE_SECS: f32 = 1.5;
 const FONDU_PAUSE_SECS: f32 = 0.3;
 const FONDU_VICTOIRE_SECS: f32 = 0.5;
 const FONDU_REPRISE_SECS: f32 = 0.8;
+/// Après une pause, la voix reprend au bout de ce temps.
+const REPRISE_VOIX_SECS: f32 = 0.8;
 const FONDU_ACCORD_SECS: f32 = 5.0;
 const DUREE_BAISSE_INDICE_SECS: f32 = 2.0;
+const GAIN_BAISSE_INDICE: f32 = 0.7;
 
 // ---------------------------------------------------------------------------------------------------
 // Hasard déterministe en u32
@@ -654,9 +665,100 @@ fn pousser_son(
     degre: i32,
     freq_hz: f32,
 ) {
+    let ech = match role {
+        Role::Voix(_) => pour_petit_haut_parleur(ech, freq_hz, &CORPS_VOIX, NIVEAU_VOIX),
+        Role::Bourdon if !boucle => pour_petit_haut_parleur(ech, freq_hz, &CORPS_BOURDON, NIVEAU_BOURDON),
+        _ => ech,
+    };
     let duree = ech.len() as f32 / FREQ_ECH as f32;
     echantillons.push(ech);
     infos.push(InfoSon { role, boucle, degre, freq_hz, duree });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Les petits haut-parleurs
+// ---------------------------------------------------------------------------------------------------
+
+/// Ce qu'un haut-parleur de téléphone rend d'un son (modèle grossier : deux passe-haut simples à 500 Hz). C'est
+/// aussi le filtre de l'outil de mesure.
+pub fn par_un_telephone(ech: &[f32]) -> Vec<f32> {
+    let a = (-TAU * 500.0 / FREQ_ECH as f32).exp();
+    let mut v = ech.to_vec();
+    for _ in 0..2 {
+        let (mut px, mut py) = (0.0f32, 0.0f32);
+        for s in v.iter_mut() {
+            let y = a * (py + *s - px);
+            px = *s;
+            py = y;
+            *s = y;
+        }
+    }
+    v
+}
+
+/// Le niveau d'un son (dB) : ses 50 ms les plus fortes.
+pub fn niveau_fort(ech: &[f32]) -> f32 {
+    let w = n_ech(0.05);
+    let rms = |v: &[f32]| (v.iter().map(|s| s * s).sum::<f32>() / w as f32).sqrt();
+    let m = if ech.len() < w { rms(ech) } else { (0..=ech.len() - w).step_by(w / 4).fold(0.0f32, |m, i| m.max(rms(&ech[i..i + w]))) };
+    20.0 * m.max(1e-9).log10()
+}
+
+/// Le niveau d'un son entendu d'un téléphone (dB).
+pub fn niveau_telephone(ech: &[f32]) -> f32 {
+    niveau_fort(&par_un_telephone(ech))
+}
+
+/// Les harmoniques qu'un son reçoit pour qu'un petit haut-parleur le rende.
+struct Corps {
+    /// `(rang, part)` : les octaves d'abord, les quintes à peine (elles changeraient la note entendue).
+    rangs: &'static [(f32, f32)],
+    /// La force de l'ensemble, pour une note d'amplitude 1.
+    force: f32,
+    /// Ce qui reste du son d'origine sous `plein_hz` : (part la plus basse, fréquence où il reste entier). Son grave
+    /// ne sort pas du téléphone, et au casque il gronderait.
+    grave: (f32, f32),
+}
+
+const CORPS_VOIX: Corps = Corps { rangs: &[(2.0, 1.0), (3.0, 0.30), (4.0, 1.0), (6.0, 0.25), (8.0, 0.7)], force: 1.5, grave: (0.38, 560.0) };
+const CORPS_BOURDON: Corps = Corps { rangs: &[(2.0, 0.6), (3.0, 0.4), (4.0, 1.0), (6.0, 0.6), (8.0, 0.4)], force: 1.0, grave: (0.22, 500.0) };
+
+/// Donne à un son ce qu'un petit haut-parleur sait rendre, puis le met à `niveau` ([`niveau_telephone`]).
+///
+/// Le grave d'une harpe (de 140 à 370 Hz au Pré) ne sort presque pas d'un téléphone. Monter le volume ne ferait que
+/// l'alourdir au casque. On ajoute donc à la note ses propres harmoniques entre 500 et 1 000 Hz, comme la caisse
+/// d'un instrument : la note reste la même (l'oreille retrouve le fondamental), et presque rien ne s'ajoute au-dessus de
+/// 1,5 kHz, où le son deviendrait dur. Elles suivent l'enveloppe du son et s'éteignent un peu plus vite que lui.
+fn pour_petit_haut_parleur(mut ech: Vec<f32>, hz: f32, corps: &Corps, niveau: f32) -> Vec<f32> {
+    let fe = FREQ_ECH as f32;
+    // Le centre de la caisse monte avec la note : la mélodie garde son dessin.
+    let centre = (560.0 * (hz / 139.0).max(0.1).sqrt()).clamp(520.0, 950.0);
+    let sinus: Vec<(f64, f64)> = corps
+        .rangs
+        .iter()
+        .filter(|&&(n, _)| n * hz < fe * 0.45)
+        .map(|&(n, part)| {
+            let ecart = (n * hz / centre).log2() / 0.65;
+            ((n * hz) as f64, (corps.force * part * (-ecart * ecart).exp()) as f64)
+        })
+        .collect();
+    let couche = somme_de_sinus(&sinus, ech.len());
+    let (lissage, fin) = (1.0 - (-1.0 / (0.015 * fe)).exp(), n_ech(0.06).min(ech.len().max(1)));
+    let (garde, len) = ((hz / corps.grave.1).clamp(corps.grave.0, 1.0), ech.len());
+    let mut puissance = 0.0f32;
+    for (i, (v, c)) in ech.iter_mut().zip(&couche).enumerate() {
+        puissance += (*v * *v - puissance) * lissage;
+        let bord = ((len - 1 - i) as f32 / fin as f32).min(1.0);
+        let env = (2.0 * puissance).sqrt() * (-0.6 * i as f32 / fe).exp() * bord;
+        *v = garde * *v + env * c;
+    }
+    let gain = 10.0f32.powf((niveau - niveau_telephone(&ech)) / 20.0);
+    if gain.is_finite() {
+        for v in ech.iter_mut() {
+            *v *= gain;
+        }
+    }
+    ech
 }
 
 /// Descend par octaves si une fréquence aiguë dépasse 4 200 Hz.
@@ -2206,10 +2308,6 @@ struct ProfilSeq {
     echo_gain: f32,
     silence_min: f32,
     silence_max: f32,
-    gp_min: f32,
-    gp_max: f32,
-    gp_proba: f32,
-    gp_max_phrases: u32,
     tex_premier_min: f32,
     tex_premier_max: f32,
     tex_base: f32,
@@ -2232,7 +2330,7 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             accord_initial: 0,
             accord_min: 45.0,
             accord_max: 110.0,
-            premier_silence: 2.6,
+            premier_silence: 1.0,
             premiere_vague: 0.4,
             vague_min: 8.6,
             vague_max: 12.8,
@@ -2246,12 +2344,8 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             note_vol_max: 0.78,
             echo_retard: 0.90,
             echo_gain: 0.28,
-            silence_min: 6.8,
-            silence_max: 16.8,
-            gp_min: 17.0,
-            gp_max: 33.0,
-            gp_proba: 0.30,
-            gp_max_phrases: 6,
+            silence_min: 1.6,
+            silence_max: 3.4,
             tex_premier_min: 10.0,
             tex_premier_max: 18.0,
             tex_base: 23.9,
@@ -2269,7 +2363,7 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             accord_initial: 1, // Couleur nocturne sur vi dès l'ouverture.
             accord_min: 55.0,
             accord_max: 110.0,
-            premier_silence: 3.0,
+            premier_silence: 1.2,
             premiere_vague: 0.5,
             vague_min: 11.4,
             vague_max: 16.6,
@@ -2283,12 +2377,8 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             note_vol_max: 0.72,
             echo_retard: 1.10,
             echo_gain: 0.26,
-            silence_min: 10.0,
-            silence_max: 20.0,
-            gp_min: 19.0,
-            gp_max: 35.0,
-            gp_proba: 0.36,
-            gp_max_phrases: 4,
+            silence_min: 2.4,
+            silence_max: 3.8,
             tex_premier_min: 4.0,
             tex_premier_max: 7.5,
             tex_base: 13.0,
@@ -2306,7 +2396,7 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             accord_initial: 0,
             accord_min: 48.0,
             accord_max: 100.0,
-            premier_silence: 2.4,
+            premier_silence: 1.0,
             premiere_vague: 0.3,
             vague_min: 8.4,
             vague_max: 12.4,
@@ -2320,12 +2410,8 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             note_vol_max: 0.75,
             echo_retard: 0.75,
             echo_gain: 0.26,
-            silence_min: 6.5,
-            silence_max: 14.5,
-            gp_min: 15.0,
-            gp_max: 27.0,
-            gp_proba: 0.28,
-            gp_max_phrases: 5,
+            silence_min: 1.6,
+            silence_max: 3.2,
             tex_premier_min: 5.0,
             tex_premier_max: 9.0,
             tex_base: 19.0,
@@ -2343,7 +2429,7 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             accord_initial: 0,
             accord_min: 50.0,
             accord_max: 105.0,
-            premier_silence: 2.8,
+            premier_silence: 1.0,
             premiere_vague: 0.3,
             vague_min: 8.8,
             vague_max: 13.2,
@@ -2357,12 +2443,8 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             note_vol_max: 0.74,
             echo_retard: 1.15,
             echo_gain: 0.30,
-            silence_min: 7.0,
-            silence_max: 15.5,
-            gp_min: 16.0,
-            gp_max: 29.0,
-            gp_proba: 0.28,
-            gp_max_phrases: 5,
+            silence_min: 1.8,
+            silence_max: 3.6,
             tex_premier_min: 4.5,
             tex_premier_max: 8.5,
             tex_base: 16.5,
@@ -2380,7 +2462,7 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             accord_initial: 0,
             accord_min: 55.0,
             accord_max: 110.0,
-            premier_silence: 2.4,
+            premier_silence: 1.0,
             premiere_vague: 0.3,
             vague_min: 8.6,
             vague_max: 12.6,
@@ -2394,12 +2476,8 @@ fn profil_pour(univers: Univers, soir: bool) -> ProfilSeq {
             note_vol_max: 0.74,
             echo_retard: 1.25,
             echo_gain: 0.22,
-            silence_min: 7.0,
-            silence_max: 15.0,
-            gp_min: 13.0,
-            gp_max: 22.0,
-            gp_proba: 0.26,
-            gp_max_phrases: 5,
+            silence_min: 2.0,
+            silence_max: 3.8,
             tex_premier_min: 4.0,
             tex_premier_max: 7.5,
             tex_base: 14.5,
@@ -2430,8 +2508,8 @@ fn profil_base(base: Base, deg_min: i32) -> ProfilSeq {
             p.phrase_max = 4;
             p.note_esp_min = 0.85;
             p.note_esp_max = 1.40;
-            p.silence_min = 4.5;
-            p.silence_max = 10.5;
+            p.silence_min = 1.6;
+            p.silence_max = 3.2;
             p.tex_base = 21.0;
             p.tex_premier_min = 8.0;
             p.tex_premier_max = 14.0;
@@ -2443,9 +2521,8 @@ fn profil_base(base: Base, deg_min: i32) -> ProfilSeq {
             p.phrase_max = 7;
             p.note_esp_min = 0.62;
             p.note_esp_max = 1.05;
-            p.silence_min = 8.0;
-            p.silence_max = 17.0;
-            p.gp_proba = 0.32;
+            p.silence_min = 1.6;
+            p.silence_max = 3.4;
             p.tex_base = 19.0;
             p.tex_premier_min = 6.0;
             p.tex_premier_max = 12.0;
@@ -2459,8 +2536,8 @@ fn profil_base(base: Base, deg_min: i32) -> ProfilSeq {
             p.phrase_max = 5;
             p.note_esp_min = 1.25;
             p.note_esp_max = 2.05;
-            p.silence_min = 7.0;
-            p.silence_max = 16.0;
+            p.silence_min = 1.8;
+            p.silence_max = 3.6;
             p.tex_base = 17.0;
             p.tex_premier_min = 5.0;
             p.tex_premier_max = 10.0;
@@ -2562,7 +2639,7 @@ fn generer_phrase_emboitee(
 pub struct NoteJouee {
     /// Indice dans `Banque::echantillons`.
     pub indice: usize,
-    /// Volume relatif dans `[0.0, 1.0]` (à multiplier par `GAIN_AMBIANCE` et le volume choisi).
+    /// Volume relatif dans `[0.0, 1.0]` (à multiplier par la montée, [`volume_note`], et le volume choisi).
     pub volume: f32,
     /// Rôle sonore.
     pub role: Role,
@@ -2587,6 +2664,8 @@ struct EtatVoix {
     prochaine_note: f32,
     degre: i32,
     silence_jusqua: f32,
+    /// L'heure prévue de la prochaine note, sans le retard d'une pose : ce retard ne se cumule jamais.
+    echeance: f32,
     notes_prevues: Vec<i32>,
     index_prevue: usize,
     en_citation: bool,
@@ -2604,6 +2683,7 @@ impl EtatVoix {
             prochaine_note: 0.0,
             degre: degre_init,
             silence_jusqua: premier_silence,
+            echeance: premier_silence,
             notes_prevues: Vec::new(),
             index_prevue: 0,
             en_citation: false,
@@ -2611,6 +2691,23 @@ impl EtatVoix {
             // Évite une grande pause dès la toute première phrase.
             apres_grande_pause: true,
         }
+    }
+
+    /// La prochaine note (dans la phrase, ou la première de la suivante) tombera à `t`.
+    fn attendre(&mut self, t: f32) {
+        if self.restantes > 0 {
+            self.prochaine_note = t;
+        } else {
+            self.silence_jusqua = t;
+        }
+        self.echeance = t;
+    }
+
+    /// Une pose : la prochaine note attend `t`, sans jamais dépasser son heure de plus de [`COURTOISIE_SECS`].
+    fn retarder(&mut self, t: f32) {
+        let t = t.min(self.echeance + COURTOISIE_SECS);
+        let heure = if self.restantes > 0 { &mut self.prochaine_note } else { &mut self.silence_jusqua };
+        *heure = heure.max(t);
     }
 }
 
@@ -2785,9 +2882,9 @@ impl Sequenceur {
         self.phrases_jouees
     }
 
-    /// Gain courant (fondu de pause/victoire × baisse d'indice de −6 dB).
+    /// Gain courant (fondu de pause/victoire × baisse d'indice de −3 dB : la voix s'écarte, elle ne disparaît pas).
     pub fn gain_courant(&self) -> f32 {
-        let ind = if self.baisse_indice > 0.0 { 0.5 } else { 1.0 };
+        let ind = if self.baisse_indice > 0.0 { GAIN_BAISSE_INDICE } else { 1.0 };
         self.fondu * ind
     }
 
@@ -2832,7 +2929,7 @@ impl Sequenceur {
         self.vitesse_fondu = 1.0 / FONDU_REPRISE_SECS;
         self.citer_prochain = !self.airs_gagnes.is_empty();
         self.voix1.restantes = 0;
-        self.voix1.silence_jusqua = self.temps + 2.5;
+        self.voix1.attendre(self.temps + self.profil.premier_silence);
     }
 
     /// Met en pause ou reprend (arrêt en 0,3 s, aucune note émise en pause).
@@ -2848,13 +2945,8 @@ impl Sequenceur {
         } else {
             self.cible_fondu = 1.0;
             self.vitesse_fondu = 1.0 / FONDU_REPRISE_SECS;
-            let marge = self.temps + 1.0;
-            if self.voix1.prochaine_note < marge {
-                self.voix1.prochaine_note = marge;
-            }
-            if self.voix1.silence_jusqua < marge {
-                self.voix1.silence_jusqua = marge;
-            }
+            // La voix revient tout de suite, où qu'elle en était.
+            self.voix1.attendre(self.temps + REPRISE_VOIX_SECS);
         }
     }
 
@@ -2874,25 +2966,22 @@ impl Sequenceur {
 
     /// Signale une pose sur la ligne `degre` (jamais la justesse).
     ///
-    /// Applique la courtoisie (2 s) et l'écho rare (3 poses sur 10, délai 6 s, retour à +1,5 s).
+    /// Applique la courtoisie (0,5 s, une seule fois par note) et l'écho rare (3 poses sur 10, délai 6 s, retour à
+    /// +1,5 s).
     pub fn on_pose(&mut self, degre: usize) {
         if self.en_pause || self.en_victoire {
             return;
         }
         let limite = self.temps + COURTOISIE_SECS;
-        if limite > self.courtoisie_jusqua {
-            self.courtoisie_jusqua = limite;
-        }
-        if self.voix1.restantes > 0 && self.voix1.prochaine_note < limite {
-            self.voix1.prochaine_note = limite;
-        }
-        if self.voix1.restantes == 0 && self.voix1.silence_jusqua < limite {
-            self.voix1.silence_jusqua = limite;
-        }
+        self.courtoisie_jusqua = limite;
+        self.voix1.retarder(limite);
 
-        // Écho rare : ne dépend que du geste, jamais de la justesse.
+        // Écho rare : ne dépend que du geste, jamais de la justesse. Seulement s'il tient dans le silence en cours :
+        // il ne repousse pas la phrase suivante.
+        let echo = self.temps + RETARD_ECHO_POSE_SECS;
         if self.voix.premiere
             && self.voix1.restantes == 0
+            && echo <= self.voix1.echeance
             && self.temps - self.derniere_reponse >= DELAI_ECHO_POSE_SECS
             && self.hasard.unite() < PROBA_ECHO_POSE
         {
@@ -2900,17 +2989,14 @@ impl Sequenceur {
             let d = plier_dans_tessiture(degre as i32, self.profil.degre_min);
             let indice = INDICE_VOIX1_DEBUT + (d - self.profil.degre_min) as usize;
             self.differees.push((
-                self.temps + RETARD_ECHO_POSE_SECS,
+                echo,
                 NoteJouee {
                     indice,
                     volume: 0.48,
                     role: Role::Voix(Voix::Premiere),
                 },
             ));
-            let apres_echo = self.temps + RETARD_ECHO_POSE_SECS + COURTOISIE_SECS;
-            if self.voix1.silence_jusqua < apres_echo {
-                self.voix1.silence_jusqua = apres_echo;
-            }
+            self.voix1.retarder(echo + COURTOISIE_SECS);
         }
     }
 
@@ -2983,13 +3069,12 @@ impl Sequenceur {
             }
         }
 
-        // 3. 1re voix : phrases espacées sans battue, entrecoupées de silences.
+        // 3. 1re voix : phrases sans battue, entrecoupées de courts silences (jamais plus de 5 s entre deux notes).
         if self.voix.premiere {
-            if self.voix1.restantes == 0 {
-                if now >= self.voix1.silence_jusqua && now >= self.courtoisie_jusqua {
-                    self.demarrer_phrase_voix1(now);
-                }
-            } else if now >= self.voix1.prochaine_note && now >= self.courtoisie_jusqua {
+            if self.voix1.restantes == 0 && now >= self.voix1.silence_jusqua {
+                self.demarrer_phrase_voix1(now);
+            }
+            if self.voix1.restantes > 0 && now >= self.voix1.prochaine_note {
                 self.jouer_note_voix1(now, gain_global, &mut out);
             }
         }
@@ -3048,14 +3133,7 @@ impl Sequenceur {
     fn demarrer_phrase_voix1(&mut self, now: f32) {
         if self.grande_pause {
             self.grande_pause = false;
-            match self.variante {
-                Variante::Boucle => {
-                    self.cible_bourdon[self.accord] = 1.0;
-                }
-                Variante::Vagues => {
-                    self.prochaine_vague = now + self.hasard.entre(0.5, 2.2);
-                }
-            }
+            self.cible_bourdon[self.accord] = 1.0;
         }
 
         let deg_min = self.profil.degre_min;
@@ -3211,7 +3289,7 @@ impl Sequenceur {
                     }
                 }
             };
-            self.voix1.prochaine_note = now + delai;
+            self.voix1.attendre(now + delai);
         }
     }
 
@@ -3279,47 +3357,25 @@ impl Sequenceur {
         }
     }
 
-    /// Choisit un silence court ou une grande pause après la fin d'une phrase.
+    /// Choisit le silence après la fin d'une phrase : court (l'ancienne variante `Boucle` garde ses grandes pauses).
     fn planifier_silence(&mut self, now: f32) {
-        self.voix1.phrases_sans_pause += 1;
-        let faire_grande_pause = match self.variante {
-            Variante::Boucle => {
-                !self.voix1.apres_grande_pause
-                    && (self.voix1.phrases_sans_pause >= 5 || self.hasard.unite() < 0.36)
-            }
-            Variante::Vagues => {
-                !self.voix1.apres_grande_pause
-                    && (self.voix1.phrases_sans_pause >= self.profil.gp_max_phrases
-                        || self.hasard.unite() < self.profil.gp_proba)
-            }
-        };
-
-        if faire_grande_pause {
-            self.grande_pause = true;
-            self.voix1.phrases_sans_pause = 0;
-            self.voix1.apres_grande_pause = true;
-            match self.variante {
-                Variante::Boucle => {
-                    self.cible_bourdon = [0.0, 0.0];
-                    self.voix1.silence_jusqua = now + self.hasard.entre(32.0, 66.0);
-                }
-                Variante::Vagues => {
-                    self.voix1.silence_jusqua =
-                        now + self.hasard.entre(self.profil.gp_min, self.profil.gp_max);
-                }
-            }
-        } else {
-            self.voix1.apres_grande_pause = false;
-            match self.variante {
-                Variante::Boucle => {
-                    self.voix1.silence_jusqua = now + self.hasard.entre(6.0, 20.0);
-                }
-                Variante::Vagues => {
-                    self.voix1.silence_jusqua =
-                        now + self.hasard.entre(self.profil.silence_min, self.profil.silence_max);
-                }
-            }
+        if self.variante == Variante::Vagues {
+            let silence = self.hasard.entre(self.profil.silence_min, self.profil.silence_max);
+            self.voix1.attendre(now + silence);
+            return;
         }
+        self.voix1.phrases_sans_pause += 1;
+        self.grande_pause = !self.voix1.apres_grande_pause
+            && (self.voix1.phrases_sans_pause >= 5 || self.hasard.unite() < 0.36);
+        self.voix1.apres_grande_pause = self.grande_pause;
+        let silence = if self.grande_pause {
+            self.voix1.phrases_sans_pause = 0;
+            self.cible_bourdon = [0.0, 0.0];
+            self.hasard.entre(32.0, 66.0)
+        } else {
+            self.hasard.entre(6.0, 20.0)
+        };
+        self.voix1.attendre(now + silence);
     }
 }
 
@@ -3405,7 +3461,8 @@ pub fn raccord_boucle(ech: &[f32]) -> (f32, f32) {
     (saut, max_pas)
 }
 
-/// Rend l'ambiance seule sur `secs` secondes (à `fps` images par seconde), pour tests ou mesures.
+/// Rend l'ambiance seule sur `secs` secondes (à `fps` images par seconde), à plein (dernier étage, 3e cran), pour
+/// tests ou mesures.
 pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) -> Vec<f32> {
     let len = n_ech(secs);
     let mut mix = vec![0.0f32; len];
@@ -3454,9 +3511,6 @@ pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) 
         i0 = fin;
     }
 
-    for v in &mut mix {
-        *v *= GAIN_AMBIANCE;
-    }
     mix
 }
 
@@ -3468,8 +3522,11 @@ pub fn rendre_ambiance_seule(banque: &Banque, secs: f32, fps: f32, graine: u32) 
 // La montée (`docs/idees/musique_evolutive/verdict.md`) : du silence à la victoire, au fil des pièces posées
 // ---------------------------------------------------------------------------------------------------
 
-/// Les étages de la montée : 0 silence, 1 le bourdon (au premier geste), 2 l'ambiance (à la première pièce,
-/// ou après 90 s), 3 le pouls (au tiers des pièces), 4 tout à plein (aux deux tiers).
+/// Les étages de la montée : 0 l'ouverture, 1 le premier geste, 2 la première pièce (ou après 90 s), 3 le pouls (au
+/// tiers des pièces), 4 tout à plein (aux deux tiers).
+///
+/// La voix, elle, joue dès l'ouverture et toujours aussi fort (retour du propriétaire, 24/12/2026) : ce sont les
+/// bourdons, les textures et le pouls qui montent.
 ///
 /// Seules comptent les pièces posées par le joueur (jamais la solution, ni la justesse, ni les croix, ni la
 /// vitesse) : `poses` sur `total`. Réfléchir ne fait jamais rien baisser.
@@ -3489,8 +3546,105 @@ pub fn etage(geste: bool, poses: u32, total: u32, secs: f32) -> u8 {
     }
 }
 
-/// Le volume de chaque étage (la montée tient surtout au volume).
-pub const GAINS_ETAGES: [f32; 5] = [0.0, 0.35, 0.55, 0.8, 1.0];
+/// Le volume du fond (bourdons, textures, pouls) à chaque étage.
+pub const GAINS_ETAGES: [f32; 5] = [0.35, 0.35, 0.55, 0.8, 1.0];
+
+/// Le volume d'une note du séquenceur quand le fond est à `montee` : la voix n'en dépend pas.
+pub fn volume_note(note: &NoteJouee, montee: f32) -> f32 {
+    match note.role {
+        Role::Voix(_) => note.volume,
+        _ => note.volume * montee,
+    }
+}
+
+/// Le volume de chaque note du bouquet de victoire : l'accord reste sous la mélodie de la grille.
+pub const VOLUME_BOUQUET: f32 = 0.25;
+
+/// Ce que la musique sait de la partie, à une image.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Partie {
+    /// Rien ne doit sonner : pause, rideau du défi, leçon.
+    pub arret: bool,
+    /// La grille est finie.
+    pub finie: bool,
+    /// Une croix ou une pièce est sur la grille.
+    pub geste: bool,
+    /// Les pièces posées, sur toutes celles de la grille.
+    pub poses: u32,
+    pub total: u32,
+    /// Le temps de jeu (s).
+    pub secs: f32,
+    /// L'horloge du pouls (s), qui ne s'arrête jamais.
+    pub t: f32,
+    /// La banque est chargée.
+    pub prete: bool,
+}
+
+/// Ce que la musique lance à une image : des volumes d'avant le réglage du joueur.
+#[derive(Clone, Debug, Default)]
+pub struct Image {
+    /// `(indice dans la banque, volume)`.
+    pub notes: Vec<(usize, f32)>,
+    /// Une mesure de pouls.
+    pub pouls: Option<f32>,
+    /// Le fond qui joue encore passe à cette part de son volume.
+    pub fondu: Option<f32>,
+}
+
+/// La musique d'une partie : elle joue dès l'ouverture, et son fond monte au fil des pièces posées.
+#[derive(Clone, Debug)]
+pub struct Musique {
+    pub seq: Sequenceur,
+    pouls: Pouls,
+    /// La montée du fond (elle suit l'étage : vite en montant, lentement en descendant).
+    montee: f32,
+    /// Un premier geste a eu lieu.
+    geste: bool,
+    /// L'arrêt est signalé au séquenceur.
+    arret: bool,
+    /// Le fondu de ce qui joue encore, en pause et à la fin de la grille (1 : plein).
+    fondu: f32,
+}
+
+impl Musique {
+    pub fn new(seq: Sequenceur, graine: u32) -> Self {
+        Self { seq, pouls: Pouls::new(graine), montee: GAINS_ETAGES[0], geste: false, arret: false, fondu: 1.0 }
+    }
+
+    /// Une image de `dt` secondes.
+    pub fn image(&mut self, dt: f32, p: Partie) -> Image {
+        let mut out = Image::default();
+        if p.arret != self.arret {
+            self.seq.on_pause(p.arret);
+            self.arret = p.arret;
+        }
+        // En pause et à la fin de la grille, ce qui joue encore (bourdons, textures, pouls : de 3 à 8 s)
+        // s'éteint en 1,5 s.
+        if p.arret || p.finie {
+            if self.fondu > 0.0 {
+                self.fondu = (self.fondu - dt / 1.5).max(0.0);
+                out.fondu = Some(self.fondu);
+            }
+        } else {
+            self.fondu = 1.0;
+        }
+        self.geste |= p.geste;
+        let e = etage(self.geste, p.poses, p.total, p.secs);
+        self.montee = suivre_gain(self.montee, e, dt);
+        if !p.prete || p.finie {
+            return out;
+        }
+        // Une note garde jusqu'au bout le volume qu'elle a en commençant : elle prend tout de suite celui de
+        // l'étage atteint (la montée ne fait que descendre lentement après une annulation).
+        let montee = self.montee.max(GAINS_ETAGES[(e as usize).min(4)]);
+        out.notes = self.seq.avancer(dt).iter().map(|n| (n.indice, volume_note(n, montee))).collect();
+        if self.pouls.avancer(p.t, e >= 3 && !p.arret) {
+            // Le pouls suit la baisse de l'indice et les fondus du séquenceur, comme les autres voix.
+            out.pouls = Some(0.9 * montee * self.seq.gain_courant());
+        }
+        out
+    }
+}
 
 /// Le gain qui suit l'étage : il monte vite (en 1 s) et descend lentement (en 10 s : une annulation ne fait
 /// pas tomber la musique).
@@ -3525,7 +3679,9 @@ pub fn figure_pouls(base_hz: f32) -> Vec<f32> {
             let t = i as f32 / FREQ_ECH as f32;
             ph += hz / FREQ_ECH as f32;
             let att = (t / 0.012).min(1.0);
-            let v = ((ph * std::f32::consts::TAU).sin() + 0.18 * (ph * 2.0 * std::f32::consts::TAU).sin() * (-t * 9.0).exp()) * att * (-t * 5.5).exp();
+            // Les octaves font la part qu'un téléphone rend ; elles s'éteignent plus vite que le grave.
+            let octaves = 0.35 * (ph * 2.0 * TAU).sin() + 0.55 * (ph * 4.0 * TAU).sin();
+            let v = (0.3 * (ph * TAU).sin() + octaves * (-t * 4.0).exp()) * att * (-t * 5.5).exp();
             if let Some(o) = out.get_mut(d0 + i) {
                 *o += v * acc * 0.30;
             }
@@ -3538,6 +3694,8 @@ pub fn figure_pouls(base_hz: f32) -> Vec<f32> {
             *o *= (len - i) as f32 / f as f32;
         }
     }
+    let gain = 10.0f32.powf((NIVEAU_POULS - niveau_telephone(&out)) / 20.0);
+    out.iter_mut().for_each(|v| *v *= gain);
     out
 }
 
@@ -3629,6 +3787,122 @@ mod tests_montee {
         assert!(g2 > 0.85, "descend lentement : {g2}");
     }
 
+    /// Les musiques qu'une partie peut jouer : la harpe de base et la musique propre, dans chaque univers.
+    fn musiques_du_jeu() -> Vec<(Option<Base>, Univers)> {
+        [Some(BASE_CHOISIE), None].into_iter().flat_map(|b| Univers::TOUS.map(|u| (b, u))).collect()
+    }
+
+    fn musique(base: Option<Base>, u: Univers, graine: u32) -> Musique {
+        Musique::new(base.map_or_else(|| Sequenceur::pour(u, false, graine), |b| Sequenceur::de_base(b, u, graine)), graine)
+    }
+
+    fn banque(base: Option<Base>, u: Univers) -> Banque {
+        base.map_or_else(|| Banque::pour(u, false), |b| Banque::de_base(b, u))
+    }
+
+    fn est_voix(indice: usize) -> bool {
+        (INDICE_VOIX1_DEBUT..INDICE_TEXTURE_DEBUT).contains(&indice)
+    }
+
+    /// Une partie de `duree` secondes, une pièce aux instants `poses`, en pause aux instants `pauses` (début, fin),
+    /// un indice toutes les 12 s si `indices` : les `(temps de jeu, indice, volume)` lancés.
+    fn partie(m: &mut Musique, duree: f32, poses: &[f32], pauses: &[(f32, f32)], indices: bool) -> Vec<(f32, usize, f32)> {
+        const DT: f32 = 1.0 / 60.0;
+        let (mut t, mut secs, mut faites, mut out) = (0.0f32, 0.0f32, 0usize, Vec::new());
+        while secs < duree {
+            let arret = pauses.iter().any(|&(a, b)| t >= a && t < b);
+            while !arret && faites < poses.len() && secs >= poses[faites] {
+                m.seq.on_pose(faites * 3 % 9);
+                faites += 1;
+            }
+            if indices && !arret && (secs / 12.0) as u32 != ((secs + DT) / 12.0) as u32 {
+                m.seq.on_indice();
+            }
+            let i = m.image(DT, Partie { arret, geste: faites > 0, poses: faites as u32, total: poses.len() as u32, secs, t, prete: true, ..Default::default() });
+            assert!(!arret || (i.notes.is_empty() && i.pouls.is_none()), "un son en pause");
+            out.extend(i.notes.into_iter().map(|(k, v)| (secs, k, v)));
+            t += DT;
+            secs += if arret { 0.0 } else { DT };
+        }
+        out
+    }
+
+    /// Commande du 24/12/2026 : la première note avant 3 s, sans attendre un geste, puis jamais plus de 5 s entre
+    /// deux notes, quelle que soit la façon de jouer.
+    #[test]
+    fn la_voix_joue_des_l_ouverture_et_ne_se_tait_jamais() {
+        let facile = [15.0f32, 24.0, 32.0, 40.0, 47.0, 54.0];
+        let vite: Vec<f32> = (0..220).map(|k| 1.0 + 0.4 * k as f32).collect();
+        let pauses = [(8.0f32, 12.0f32), (20.0, 21.0), (41.0, 60.0)];
+        for (base, u) in musiques_du_jeu() {
+            for graine in 1..=25u32 {
+                let cas: [(&str, &[f32], &[(f32, f32)], bool); 5] =
+                    [("sans toucher", &[], &[], false), ("facile", &facile, &[], false), ("vite", &vite, &[], false), ("pauses", &facile, &pauses, false), ("indices", &facile, &[], true)];
+                for (nom, poses, pauses, indices) in cas {
+                    let lances = partie(&mut musique(base, u, graine), 90.0, poses, pauses, indices);
+                    // L'écho d'une fin de phrase, tout bas, ne comble pas un silence.
+                    let notes: Vec<f32> = lances.iter().filter(|n| est_voix(n.1) && n.2 >= 0.3).map(|n| n.0).collect();
+                    assert!(notes[0] < 3.0, "{base:?} {u:?} {nom} graine {graine} : première note à {:.1} s", notes[0]);
+                    let trou = notes.windows(2).map(|w| w[1] - w[0]).fold(90.0 - notes[notes.len() - 1], f32::max);
+                    assert!(trou <= 5.0, "{base:?} {u:?} {nom} graine {graine} : {trou:.1} s sans une note");
+                }
+            }
+        }
+    }
+
+    /// Même commande : au 2e cran, chaque note de la voix s'entend d'un téléphone entre -30 et -22 dB, du début à la
+    /// fin ; au 3e, nettement plus. C'est le fond qui monte avec les pièces, pas la voix.
+    #[test]
+    fn la_voix_s_entend_d_un_telephone_et_le_fond_monte() {
+        let db = |v: f32| 20.0 * v.log10();
+        assert!(db(GAINS_CRANS[3] / GAINS_CRANS[2]) >= 4.0 && db(GAINS_CRANS[2] / GAINS_CRANS[1]) >= 4.5 && GAINS_CRANS[0] == 0.0);
+        let poses: Vec<f32> = (0..9).map(|k| 20.0 + 8.0 * k as f32).collect();
+        for (base, u) in musiques_du_jeu() {
+            let b = banque(base, u);
+            let niveaux: Vec<f32> = b.echantillons.iter().map(|e| niveau_telephone(e)).collect();
+            let (mut debut, mut fin) = (Vec::new(), Vec::new());
+            for graine in 1..=8 {
+                for (t, k, v) in partie(&mut musique(base, u, graine), 100.0, &poses, &[], false) {
+                    if est_voix(k) && v >= 0.3 {
+                        let n = niveaux[k] + db(v * GAINS_CRANS[2]);
+                        assert!((-30.0..=-22.0).contains(&n), "{base:?} {u:?} à {t:.0} s : {n:.1} dB");
+                    } else if !est_voix(k) && t < 20.0 {
+                        debut.push(v);
+                    } else if !est_voix(k) && t > 75.0 {
+                        fin.push(v);
+                    }
+                }
+            }
+            let moyenne = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+            assert!(moyenne(&fin) > 1.8 * moyenne(&debut), "{base:?} {u:?} : le fond passe de {:.2} à {:.2}", moyenne(&debut), moyenne(&fin));
+        }
+    }
+
+    /// Ce que la caisse ajoute aux notes reste doux : au-dessus de 1,5 kHz, là où un son devient dur, il y a au moins
+    /// 9 dB de moins que dans la note.
+    #[test]
+    fn la_voix_reste_douce() {
+        for (base, u) in musiques_du_jeu() {
+            let b = banque(base, u);
+            for k in INDICE_VOIX1_DEBUT..INDICE_TEXTURE_DEBUT {
+                let e = &b.echantillons[k];
+                // Ce qui reste au-dessus de 1,5 kHz (deux passe-haut simples, comme le modèle du téléphone).
+                let a = (-TAU * 1500.0 / FREQ_ECH as f32).exp();
+                let mut v = e.clone();
+                for _ in 0..2 {
+                    let (mut px, mut py) = (0.0f32, 0.0f32);
+                    for s in v.iter_mut() {
+                        let y = a * (py + *s - px);
+                        (px, py) = (*s, y);
+                        *s = y;
+                    }
+                }
+                assert!(niveau_fort(&v) < niveau_fort(e) - 9.0, "{base:?} {u:?} note {k} : {:.1} dB d'aigu sur {:.1}", niveau_fort(&v), niveau_fort(e));
+                assert!(mesurer_audio(e).crete < 0.7);
+            }
+        }
+    }
+
     #[test]
     fn le_pouls_respire() {
         let mut p = Pouls::new(7);
@@ -3650,7 +3924,7 @@ mod tests_montee {
         for u in Univers::TOUS {
             let f = figure_pouls(u.base_hz());
             let crete = f.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            assert!(crete * GAIN_AMBIANCE < SEUIL_CRETE_AMBIANCE, "{u:?} : {crete}");
+            assert!(crete < SEUIL_CRETE_AMBIANCE, "{u:?} : {crete}");
             assert!(f.iter().all(|v| v.is_finite()));
             assert!((f.len() as f32 / FREQ_ECH as f32) < 3.5);
         }
@@ -3736,7 +4010,7 @@ mod tests {
                 derniere_case_b = c0;
                 let vols = seq.volumes_bourdon();
                 for k in 0..2 {
-                    let r = vols[k] * 0.9 * GAIN_AMBIANCE * rms_bourdon[k];
+                    let r = vols[k] * 0.9 * rms_bourdon[k];
                     energie[c0] += r * r;
                 }
             }
@@ -3744,7 +4018,7 @@ mod tests {
                 if ev.indice >= rms_tranches.len() {
                     continue;
                 }
-                let gain = ev.volume * GAIN_AMBIANCE;
+                let gain = ev.volume;
                 for (j, &r_seg) in rms_tranches[ev.indice].iter().enumerate() {
                     let c = c0 + j;
                     if c < nb_cases {
@@ -3935,9 +4209,10 @@ mod tests {
             let banque = Banque::pour(univers, false);
             for &graine in &graines {
                 let part = simuler_part_silence(&banque, 1800.0, graine);
+                // Une musique qu'on entend (24/12/2026) : elle respire, sans jamais disparaître.
                 assert!(
-                    (0.30..=0.50).contains(&part),
-                    "silence hors [30%, 50%] pour {univers:?} (graine {graine}) : {:.1}%",
+                    part <= 0.15,
+                    "plus de 15 % de silence pour {univers:?} (graine {graine}) : {:.1}%",
                     part * 100.0
                 );
                 if univers == Univers::Pre {
@@ -3950,14 +4225,14 @@ mod tests {
         for &graine in &graines {
             let part = simuler_part_silence(&banque_soir, 1800.0, graine);
             assert!(
-                (0.42..=0.62).contains(&part),
-                "silence hors [42%, 62%] pour Le Pré soir (graine {graine}) : {:.1}%",
+                part <= 0.25,
+                "plus de 25 % de silence pour Le Pré soir (graine {graine}) : {:.1}%",
                 part * 100.0
             );
             sil_pre_soir_moy += part / graines.len() as f32;
         }
         assert!(
-            sil_pre_soir_moy > sil_pre_jour_moy + 0.05,
+            sil_pre_soir_moy > sil_pre_jour_moy,
             "le soir du Pré ({:.1}%) doit avoir plus de silence que le jour ({:.1}%)",
             sil_pre_soir_moy * 100.0,
             sil_pre_jour_moy * 100.0
@@ -4013,8 +4288,10 @@ mod tests {
         }
     }
 
+    /// Jusqu'au 24/12/2026, la musique devait rester 6 dB sous une pose : un téléphone ne la rendait pas. Son plafond
+    /// est maintenant ce qui laisse sonner le reste sans saturer.
     #[test]
-    fn volume_crete_sous_pose_et_budget_30s() {
+    fn volume_crete_sous_plafond_et_budget_30s() {
         for (univers, soir) in CINQ_AMBIANCES {
             let banque = Banque::pour(univers, soir);
             let dur = banque.duree_totale();
@@ -4028,7 +4305,7 @@ mod tests {
             assert!(!m.a_nan, "NaN ou Inf détecté pour {univers:?} (soir={soir})");
             assert!(
                 m.crete <= SEUIL_CRETE_AMBIANCE,
-                "crête {univers:?} (soir={soir}) trop forte ({:.3} > {:.3}, −6 dB sous pose)",
+                "crête {univers:?} (soir={soir}) trop forte ({:.3} > {:.3})",
                 m.crete,
                 SEUIL_CRETE_AMBIANCE
             );
@@ -4585,7 +4862,7 @@ mod tests {
                     assert!(ech[0].abs() < 1e-3 && ech[ech.len() - 1].abs() < 1e-3, "{base:?} {grandeur:?} éch. {i} : bords");
                     let m = mesurer_audio(ech);
                     assert!(!m.a_nan && m.composante_continue.abs() < 1e-3, "{base:?} {grandeur:?} éch. {i} : DC");
-                    assert!(m.crete <= 0.30, "{base:?} {grandeur:?} éch. {i} : crête {:.3}", m.crete);
+                    assert!(m.crete <= 0.70, "{base:?} {grandeur:?} éch. {i} : crête {:.3}", m.crete);
                 }
                 // La queue d'une note s'éteint : sa dernière demi-seconde est au moins 30 dB sous la note.
                 let note = &b.echantillons[INDICE_VOIX1_DEBUT + 3];
@@ -4617,7 +4894,7 @@ mod tests {
             let b = Banque::de_base(base, Univers::Pre);
             for graine in [1u32, 3, 7] {
                 let part = simuler_part_silence(&b, 1800.0, graine);
-                assert!((0.30..=0.50).contains(&part), "{base:?} graine {graine} : silence {:.1} %", part * 100.0);
+                assert!(part <= 0.15, "{base:?} graine {graine} : silence {:.1} %", part * 100.0);
             }
         }
     }
@@ -4779,47 +5056,46 @@ mod tests {
         }
     }
 
+    /// Une pose retarde la note suivante de 0,5 s au plus (2 s au moins jusqu'au 24/12/2026 : qui jouait vite
+    /// n'entendait plus rien), et y répond parfois, 1,5 s plus tard, seulement dans un silence.
     #[test]
     fn courtoisie_et_echo_pose() {
         let dt = 1.0 / 60.0;
-        let indice_mi5 = INDICE_VOIX1_DEBUT + (8 - DEGRE_VOIX1_MIN) as usize;
-        let mut echos_declenches = 0usize;
-
-        for graine in 0..30u32 {
-            let mut seq = Sequenceur::new(Variante::Boucle, graine);
-            for _ in 0..150 {
-                seq.avancer(dt);
-            }
-            let t_pose = seq.temps();
-            seq.on_pose(3);
-            let mut t_phrase = None;
-            let mut echo_vu = false;
-            for _ in 0..360 {
-                for ev in seq.avancer(dt) {
-                    if ev.role == Role::Voix(Voix::Premiere) {
-                        if (seq.temps() - t_pose - RETARD_ECHO_POSE_SECS).abs() < 0.05 {
-                            assert_eq!(ev.indice, indice_mi5);
-                            echo_vu = true;
-                        } else if t_phrase.is_none() {
-                            t_phrase = Some(seq.temps());
-                        }
-                    }
+        let voix = |evs: Vec<NoteJouee>| evs.into_iter().find(|e| matches!(e.role, Role::Voix(_)) && e.volume >= 0.35).map(|e| e.indice);
+        let (mut echos, mut poses) = (0usize, 0usize);
+        for (univers, soir) in CINQ_AMBIANCES {
+            for graine in 0..60u32 {
+                let mut avec = Sequenceur::pour(univers, soir, graine);
+                for _ in 0..(400 + 37 * graine) {
+                    avec.avancer(dt);
                 }
+                // Le même séquenceur, sans la pose : l'heure qu'aurait eue la note suivante.
+                let mut sans = avec.clone();
+                let t_pose = avec.temps();
+                avec.on_pose(3);
+                poses += 1;
+                let prevue = loop {
+                    if voix(sans.avancer(dt)).is_some() {
+                        break sans.temps();
+                    }
+                };
+                let repond = plier_dans_tessiture(3, avec.profil.degre_min) - avec.profil.degre_min;
+                let entendue = loop {
+                    if let Some(indice) = voix(avec.avancer(dt)) {
+                        let t = avec.temps();
+                        if (t - t_pose - RETARD_ECHO_POSE_SECS).abs() < 0.03 && indice == INDICE_VOIX1_DEBUT + repond as usize && t < prevue - dt {
+                            echos += 1;
+                            continue;
+                        }
+                        break t;
+                    }
+                };
+                assert!(entendue >= prevue - 2.0 * dt, "{univers:?} graine {graine} : la pose avance la note");
+                assert!(entendue <= prevue + COURTOISIE_SECS + 2.0 * dt, "{univers:?} graine {graine} : {:.2} s de retard", entendue - prevue);
+                assert!(entendue >= t_pose + COURTOISIE_SECS - 2.0 * dt || entendue >= prevue + COURTOISIE_SECS - 2.0 * dt, "{univers:?} graine {graine} : pas de courtoisie");
             }
-            if echo_vu {
-                echos_declenches += 1;
-            }
-            let tp = t_phrase.expect("la phrase doit démarrer après la courtoisie");
-            assert!(
-                tp - t_pose >= COURTOISIE_SECS - 0.03,
-                "courtoisie non respectée : écart {:.2} s",
-                tp - t_pose
-            );
         }
-        assert!(
-            (2..=18).contains(&echos_declenches),
-            "taux d'écho inhabituel : {echos_declenches}/30"
-        );
+        assert!((3..=poses / 5).contains(&echos), "taux d'écho inhabituel : {echos}/{poses}");
     }
 
     #[test]
@@ -4886,7 +5162,7 @@ mod tests {
             let dt = 1.0 / 60.0;
             seq.on_indice();
             seq.avancer(dt);
-            assert!((seq.gain_courant() - 0.5).abs() < 1e-4, "baisse d'indice attendue à −6 dB");
+            assert!((seq.gain_courant() - GAIN_BAISSE_INDICE).abs() < 1e-4, "baisse d'indice attendue à −3 dB");
             for _ in 0..130 {
                 seq.avancer(dt);
             }

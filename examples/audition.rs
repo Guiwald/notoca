@@ -8,7 +8,7 @@
 
 use regions::ambiance::{
     degre_hz, mesurer_audio, n_ech, Banque, Hasard, Role, Sequenceur, Univers, FREQ_ECH,
-    GAIN_AMBIANCE, INDICE_BOURDON_I, INDICE_BOURDON_VI, PLAFOND_BANQUE_SECS, SEUIL_CRETE_AMBIANCE,
+    INDICE_BOURDON_I, INDICE_BOURDON_VI, PLAFOND_BANQUE_SECS, SEUIL_CRETE_AMBIANCE,
 };
 use std::f32::consts::{PI, TAU};
 use std::fs;
@@ -335,10 +335,6 @@ fn rendre_ambiance(
         i0 = fin;
     }
 
-    for s in &mut piste_amb {
-        *s *= GAIN_AMBIANCE;
-    }
-
     // Mesures et contrôles sur l'ambiance seule.
     let mes_amb = mesurer_audio(&piste_amb);
     let ecart_pose_db = if mes_amb.crete > 1e-9 && crete_pose > 1e-9 {
@@ -348,8 +344,8 @@ fn rendre_ambiance(
     };
     assert!(!mes_amb.a_nan, "{nom_fichier} : NaN ou Inf dans l'ambiance");
     assert!(
-        mes_amb.crete <= SEUIL_CRETE_AMBIANCE && ecart_pose_db <= -6.0,
-        "{nom_fichier} : crête {:.3} trop proche de la pose {:.3} ({ecart_pose_db:.1} dB)",
+        mes_amb.crete <= SEUIL_CRETE_AMBIANCE,
+        "{nom_fichier} : crête {:.3} au-dessus du plafond (pose {:.3}, {ecart_pose_db:.1} dB)",
         mes_amb.crete,
         crete_pose
     );

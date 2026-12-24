@@ -7,7 +7,7 @@
 //! prête un volume si « Ambiance » est éteint (`main.rs`).
 
 use macroquad::prelude::*;
-use regions::ambiance::{Base, Pouls, Sequenceur, Univers, GAINS_ETAGES, GAIN_AMBIANCE};
+use regions::ambiance::{Base, Musique, Partie, Sequenceur, Univers, GAINS_CRANS};
 use std::cell::RefCell;
 
 use crate::sfx::Audio;
@@ -18,7 +18,7 @@ const FONDU: f32 = 1.5;
 /// Une pose simulée toutes les `POSE` secondes.
 const POSE: f32 = 1.1;
 /// Le volume prêté quand « Ambiance » est éteint (celui que « Essayer » allumerait : le 2e cran sur 3).
-pub const VOLUME_PRETE: f32 = 2.0 / 3.0;
+pub const VOLUME_PRETE: f32 = GAINS_CRANS[2];
 /// Au-delà, la banque n'a pas pu se préparer : l'aperçu renonce (s).
 const ATTENTE_MAX: f32 = 10.0;
 
@@ -28,8 +28,7 @@ struct Apercu {
     base: Option<Base>,
     /// Les notes et mesures de pouls lancées (pour la vérification).
     notes: u32,
-    seq: Sequenceur,
-    pouls: Pouls,
+    musique: Musique,
     /// Temps écoulé depuis que la banque est prête.
     t: f32,
     attente: f32,
@@ -90,7 +89,7 @@ fn lancer_avec(k: usize, base: Option<Base>) {
         None => Sequenceur::pour(u, false, graine),
     };
     APERCU.with(|a| {
-        *a.borrow_mut() = Some(Apercu { univers: k.min(3), base, notes: 0, seq, pouls: Pouls::new(graine), t: 0.0, attente: 0.0, pose: 0.3 });
+        *a.borrow_mut() = Some(Apercu { univers: k.min(3), base, notes: 0, musique: Musique::new(seq, graine), t: 0.0, attente: 0.0, pose: 0.3 });
     });
 }
 
@@ -152,21 +151,19 @@ pub fn image(audio: &Audio) {
         // Les poses simulées : une note de pièce, et la mélodie qui y répond.
         if a.t >= a.pose {
             let degre = rand::gen_range(0usize, 8);
-            a.seq.on_pose(degre);
+            a.musique.seq.on_pose(degre);
             if !verif() {
                 audio.place(a.univers, degre);
             }
             a.pose += POSE;
         }
-        let g = GAIN_AMBIANCE * GAINS_ETAGES[4] * if verif() { 0.001 } else { 1.0 };
-        for note in a.seq.avancer(dt) {
-            audio.ambient_note(note.indice, note.volume * g);
-            a.notes += 1;
+        // La montée est à son sommet : comme une grille dont toutes les pièces sont posées.
+        let mut image = a.musique.image(dt, Partie { geste: true, poses: 1, total: 1, secs: a.t, t: a.t, prete: true, ..Default::default() });
+        a.notes += image.notes.len() as u32 + image.pouls.is_some() as u32;
+        if verif() {
+            image.notes.iter_mut().map(|n| &mut n.1).chain(image.pouls.as_mut()).for_each(|v| *v *= 0.001);
         }
-        if a.pouls.avancer(a.t, true) {
-            audio.ambient_pulse(0.9 * g * a.seq.gain_courant());
-            a.notes += 1;
-        }
+        audio.musique(&image);
         false
     });
     if fini {

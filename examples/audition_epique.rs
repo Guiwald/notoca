@@ -19,8 +19,8 @@
 
 use regions::ambiance::effets::Biquad;
 use regions::ambiance::{
-    bouquet, etage, figure_pouls, rendre_ambiance_seule, suivre_gain, Banque, Base, Grandeur, Pouls, Role, Sequenceur, Univers, FREQ_ECH,
-    GAINS_ETAGES, GAIN_AMBIANCE, INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT, NB_NOTES_VOIX1,
+    bouquet, figure_pouls, rendre_ambiance_seule, Banque, Base, Grandeur, Musique, Partie, Sequenceur, Univers, FREQ_ECH,
+    GAINS_CRANS, INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT, NB_NOTES_VOIX1, VOLUME_BOUQUET,
 };
 use std::fmt::Write as _;
 use std::path::Path;
@@ -33,7 +33,7 @@ const ECART_POSES: f32 = 2.4;
 const POSES: u32 = 12;
 const VICTOIRE: f32 = 31.0;
 /// « Ambiance » au 2e cran sur 3 ; « Mélodie » à plein.
-const AMB: f32 = 2.0 / 3.0;
+const AMB: f32 = GAINS_CRANS[2];
 const MELODIE: f32 = 1.0;
 const FS: f32 = FREQ_ECH as f32;
 
@@ -80,14 +80,14 @@ struct Voix {
 }
 
 /// Une partie simulée au Pré : `(piste de la musique, piste des poses, instants des poses en s)`.
-fn partie(banque: &Banque, mut seq: Sequenceur) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+fn partie(banque: &Banque, seq: Sequenceur) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
     let dt = 1.0 / 60.0;
     let total = (DUREE * FS) as usize;
     let (mut musique, mut poses_piste) = (vec![0.0f32; total], vec![0.0f32; total]);
     let mut voix: Vec<Voix> = Vec::new();
     let pouls_son = figure_pouls(Univers::Pre.base_hz());
-    let mut pouls = Pouls::new(7);
-    let (mut gain, mut poses, mut fondu) = (0.0f32, 0u32, 1.0f32);
+    let mut musique_jeu = Musique::new(seq, 7);
+    let (mut poses, mut fondu) = (0u32, 1.0f32);
     let lignes = [3usize, 0, 6, 2, 7, 4, 1, 5, 2, 6, 0, 4];
     let mut instants = Vec::new();
     let mut victoire = false;
@@ -98,15 +98,15 @@ fn partie(banque: &Banque, mut seq: Sequenceur) -> (Vec<f32>, Vec<f32>, Vec<f32>
         let fin = ((t * FS) as usize).min(total);
         while poses < POSES && t >= PREMIERE_POSE + poses as f32 * ECART_POSES {
             let l = lignes[poses as usize];
-            seq.on_pose(l);
+            musique_jeu.seq.on_pose(l);
             voix.push(Voix { son: note_pose(l), pos: 0, vol: 0.7 * MELODIE, fond: false, pose: true });
             instants.push(i0 as f32 / FS);
             poses += 1;
         }
         if !victoire && t >= VICTOIRE {
             victoire = true;
-            seq.on_victoire();
-            let vol = 0.45 * GAIN_AMBIANCE * gain.max(0.55) * AMB;
+            musique_jeu.seq.on_victoire();
+            let vol = VOLUME_BOUQUET * AMB;
             for idx in bouquet(banque) {
                 voix.push(Voix { son: banque.echantillons[idx].clone(), pos: 0, vol, fond: false, pose: false });
             }
@@ -116,24 +116,14 @@ fn partie(banque: &Banque, mut seq: Sequenceur) -> (Vec<f32>, Vec<f32>, Vec<f32>
                 voix.push(Voix { son, pos: 0, vol: 0.7 * MELODIE, fond: false, pose: true });
             }
         }
-        if victoire {
-            fondu = (fondu - dt / 1.5).max(0.0);
-        } else {
-            let e = etage(t >= GESTE, poses, POSES, t);
-            gain = suivre_gain(gain, e, dt);
-            if e > 0 {
-                let g = GAIN_AMBIANCE * gain.max(GAINS_ETAGES[e as usize]) * AMB;
-                for note in seq.avancer(dt) {
-                    if e <= 1 && note.role != Role::Bourdon {
-                        continue;
-                    }
-                    let fond = note.indice < INDICE_VOIX1_DEBUT || note.indice >= INDICE_TEXTURE_DEBUT;
-                    voix.push(Voix { son: banque.echantillons[note.indice].clone(), pos: 0, vol: note.volume * g, fond, pose: false });
-                }
-                if pouls.avancer(t, e >= 3) {
-                    voix.push(Voix { son: pouls_son.clone(), pos: 0, vol: 0.9 * g * seq.gain_courant(), fond: true, pose: false });
-                }
-            }
+        let image = musique_jeu.image(dt, Partie { finie: victoire, geste: t >= GESTE, poses, total: POSES, secs: t, t, prete: true, ..Default::default() });
+        fondu = image.fondu.unwrap_or(fondu);
+        for (indice, volume) in image.notes {
+            let fond = !(INDICE_VOIX1_DEBUT..INDICE_TEXTURE_DEBUT).contains(&indice);
+            voix.push(Voix { son: banque.echantillons[indice].clone(), pos: 0, vol: volume * AMB, fond, pose: false });
+        }
+        if let Some(volume) = image.pouls {
+            voix.push(Voix { son: pouls_son.clone(), pos: 0, vol: volume * AMB, fond: true, pose: false });
         }
         for v in &mut voix {
             let f = if v.fond { fondu } else { 1.0 };

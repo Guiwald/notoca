@@ -150,6 +150,19 @@ impl Audio {
         }
     }
 
+    /// Lance ce que la musique d'une partie joue à cette image.
+    pub fn musique(&self, image: &regions::ambiance::Image) {
+        if let Some(f) = image.fondu {
+            self.ambient_fade(f);
+        }
+        for &(idx, volume) in &image.notes {
+            self.ambient_note(idx, volume);
+        }
+        if let Some(v) = image.pouls {
+            self.ambient_pulse(v);
+        }
+    }
+
     /// Une note de la musique d'ambiance (`idx` dans sa banque), à `volume` (déjà réglé par la montée).
     pub fn ambient_note(&self, idx: usize, volume: f32) {
         let v = (volume * self.amb).clamp(0.0, 1.0);
@@ -621,4 +634,85 @@ fn synth_unlock() -> Vec<f32> {
 fn synth_hint() -> Vec<f32> {
     let c = 880.0;
     notes(&[(c, 1.0), (c * 1.5, 2.0)], 0.09, 0.3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use regions::ambiance::*;
+
+    /// La croix qu'on entend au départ (dans l'essai du son de la croix, le premier choix).
+    fn la_croix() -> Vec<f32> {
+        #[cfg(feature = "croix-essai")]
+        return regions::croix_essai::croix(1);
+        #[cfg(not(feature = "croix-essai"))]
+        synth_rustle()
+    }
+
+    /// Le pire cas, tout à 3 crans : la musique à son sommet, le pouls, une pièce et une croix ensemble, puis la fête
+    /// (la mélodie des colonnes, le bouquet, le reniflement, les étoiles, un secret). Le mélangeur additionne sans
+    /// limiteur : au-dessus de 1, il sature.
+    #[test]
+    fn rien_ne_sature_tout_ensemble() {
+        const FIN: f32 = 45.0;
+        const DT: f32 = 1.0 / 60.0;
+        let degres = [0, 2, 4, 7, 9, 12, 14, 16];
+        for base in [Some(BASE_CHOISIE), None] {
+            for (k, u) in Univers::TOUS.into_iter().enumerate() {
+                let b = base.map_or_else(|| Banque::pour(u, false), |x| Banque::de_base(x, u));
+                let pouls = figure_pouls(b.base_hz);
+                let timbre = crate::univers::UNIVERSES[k].timbre;
+                let notes: Vec<Vec<f32>> = degres.iter().map(|d| synth_note(timbre, timbre.base * 2f32.powf(*d as f32 / 12.0))).collect();
+                let (croix, reniflement, etoile, secret) = (la_croix(), synth_sniff(), synth_star(), synth_secret());
+                for graine in 1..=100u32 {
+                    // Chaque son joué : son nom, son début, son volume, et s'il est du fond (bourdons, textures, pouls),
+                    // qui s'éteint en 1,5 s à la fin.
+                    let mut joues: Vec<(&str, &[f32], f32, f32, bool)> = Vec::new();
+                    let seq = base.map_or_else(|| Sequenceur::pour(u, false, graine), |x| Sequenceur::de_base(x, u, graine));
+                    let mut m = Musique::new(seq, graine);
+                    let mut faites = 0u32;
+                    for i in 0..=(FIN / DT).round() as usize {
+                        let t = i as f32 * DT;
+                        // La musique passe avant le toucher, comme dans le jeu : la dernière pièce finit la partie.
+                        let image = m.image(DT, Partie { geste: true, poses: faites, total: 8, secs: t, t, prete: true, ..Default::default() });
+                        for (e, v) in image.notes {
+                            let voix = (INDICE_VOIX1_DEBUT..INDICE_TEXTURE_DEBUT).contains(&e);
+                            joues.push((if voix { "voix" } else { "fond" }, &b.echantillons[e], t, v * GAINS_CRANS[3], !voix));
+                        }
+                        if let Some(v) = image.pouls {
+                            joues.push(("pouls", &pouls, t, v * GAINS_CRANS[3], true));
+                        }
+                        if faites < 8 && t >= FIN - 21.0 + 3.0 * faites as f32 - 0.5 * DT {
+                            m.seq.on_pose(faites as usize);
+                            joues.push(("pièce", &notes[(faites * 3 + graine) as usize % 8], t, 0.7, false));
+                            joues.push(("croix", &croix, t, 1.0, false));
+                            faites += 1;
+                        }
+                    }
+                    assert_eq!(faites, 8);
+                    joues.extend(bouquet(&b).into_iter().map(|e| ("bouquet", &b.echantillons[e][..], FIN, VOLUME_BOUQUET * GAINS_CRANS[3], false)));
+                    joues.extend((0..8).map(|c| ("colonne", &notes[(c * 5 + graine as usize) % 8][..], FIN + 0.16 + 0.09 * c as f32, 0.7, false)));
+                    joues.push(("reniflement", &reniflement, FIN + 1.03, 1.0, false));
+                    joues.extend((0..3).map(|e| ("étoile", &etoile[..], FIN + 1.1 + 0.17 * e as f32, 1.0, false)));
+                    joues.push(("secret", &secret, FIN + 1.7, 1.0, false));
+                    assert!(joues.iter().all(|j| (0.0..=1.0).contains(&j.3)), "volumes bornés par le jeu");
+                    let valeur = |&(_, son, t, vol, fond): &(&str, &[f32], f32, f32, bool), i: usize| {
+                        let f = if fond { (1.0 - (i as f32 / RATE as f32 - FIN).max(0.0) / 1.5).max(0.0) } else { 1.0 };
+                        i.checked_sub(n(t)).and_then(|k| son.get(k)).map_or(0.0, |v| v * vol * f)
+                    };
+                    let mut mix = vec![0.0f32; n(FIN + 6.0)];
+                    for j in &joues {
+                        for (i, o) in mix.iter_mut().enumerate().skip(n(j.2)).take(j.1.len()) {
+                            *o += valeur(j, i);
+                        }
+                    }
+                    let pire = (0..mix.len()).max_by(|a, b| mix[*a].abs().total_cmp(&mix[*b].abs())).unwrap();
+                    if mix[pire].abs() >= 1.0 {
+                        let qui: Vec<_> = joues.iter().map(|j| (j.0, j.2 - FIN, valeur(j, pire))).filter(|x| x.2.abs() > 0.03).collect();
+                        panic!("{base:?} {u:?} graine {graine} : crête {:.2} à {:+.2} s, {qui:.2?}", mix[pire], pire as f32 / RATE as f32 - FIN);
+                    }
+                }
+            }
+        }
+    }
 }

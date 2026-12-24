@@ -358,7 +358,7 @@ async fn main() {
             audio_ready = true;
         }
         if audio_ready {
-            ctx.audio.amb = ctx.save.ambient_level.min(3) as f32 / 3.0;
+            ctx.audio.amb = regions::ambiance::GAINS_CRANS[ctx.save.ambient_level.min(3) as usize];
             // L'aperçu d'une musique gagnée s'entend même avec « Ambiance » éteinte (rien n'est sauvegardé).
             if apercu::actif() && ctx.audio.amb <= 0.0 {
                 ctx.audio.amb = apercu::VOLUME_PRETE;

@@ -3,17 +3,17 @@
 //! `cargo run --release --example audition_bases -- <dossier>` écrit, pour chaque candidate, une partie simulée
 //! de 37 s au Pré : un premier geste à 1 s, 12 pièces posées (une toutes les 2,4 s, chacune avec sa note de
 //! pose, la corde pincée du Pré), la victoire à 31 s (l'accord, puis la mélodie de la grille). La musique monte
-//! comme dans `play.rs` : le bourdon au premier geste, la voix à la première pièce, le pouls au tiers, tout à
-//! plein aux deux tiers. Les volumes sont ceux du jeu, « Ambiance » au 2e cran (sur 3). Il écrit aussi la
+//! comme dans `play.rs` : la voix dès l'ouverture, le fond qui grandit, le pouls au tiers, tout à plein aux deux
+//! tiers. Les volumes sont ceux du jeu, « Ambiance » au 2e cran (sur 3). Il écrit aussi la
 //! musique du Pré, pour comparer. Puis chaque musique seule (sans les poses, à plein, 35 s), plus forte, pour bien
-//! l'entendre. Pour chaque musique, la graine est celle (parmi 30) qui laisse le moins de silence sur 35 s : en
-//! partie, de longues pauses sont voulues, mais un extrait d'écoute ne doit pas tomber dessus.
+//! l'entendre. Pour chaque musique, la graine est celle (parmi 30) qui laisse le moins de silence sur 35 s : les
+//! silences d'une partie ne dépassent plus 5 s, mais un extrait d'écoute gagne à en avoir peu.
 //!
 //! Rien de ce qui est écrit n'entre dans le dépôt.
 
 use regions::ambiance::{
-    bouquet, etage, figure_pouls, mesurer_audio, rendre_ambiance_seule, suivre_gain, Banque, Base, Pouls, Role, Sequenceur, Univers, FREQ_ECH,
-    GAINS_ETAGES, GAIN_AMBIANCE, INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT,
+    bouquet, figure_pouls, mesurer_audio, rendre_ambiance_seule, Banque, Base, Musique, Partie, Sequenceur, Univers, FREQ_ECH,
+    GAINS_CRANS, INDICE_TEXTURE_DEBUT, INDICE_VOIX1_DEBUT, VOLUME_BOUQUET,
 };
 use std::path::Path;
 
@@ -24,7 +24,7 @@ const ECART_POSES: f32 = 2.4;
 const POSES: u32 = 12;
 const VICTOIRE: f32 = 31.0;
 /// « Ambiance » au 2e cran sur 3 ; « Mélodie » à plein.
-const AMB: f32 = 2.0 / 3.0;
+const AMB: f32 = GAINS_CRANS[2];
 const MELODIE: f32 = 1.0;
 
 /// La corde pincée du Pré (`sfx.rs`, `synth_pluck`), recopiée : Karplus-Strong, 0,45 s.
@@ -69,15 +69,15 @@ struct Voix {
 }
 
 /// Une partie simulée au Pré avec l'ambiance `banque` (et son séquenceur `seq`).
-fn partie(banque: &Banque, mut seq: Sequenceur) -> Vec<f32> {
+fn partie(banque: &Banque, seq: Sequenceur) -> Vec<f32> {
     let fps = 60.0f32;
     let dt = 1.0 / fps;
     let total = (DUREE * FREQ_ECH as f32) as usize;
     let mut mix = vec![0.0f32; total];
     let mut voix: Vec<Voix> = Vec::new();
     let pouls_son = figure_pouls(Univers::Pre.base_hz());
-    let mut pouls = Pouls::new(7);
-    let (mut gain, mut poses, mut fondu) = (0.0f32, 0u32, 1.0f32);
+    let mut musique_jeu = Musique::new(seq, 7);
+    let (mut poses, mut fondu) = (0u32, 1.0f32);
     // Les lignes des pièces posées : une suite fixe, comme une grille de 8 lignes.
     let lignes = [3usize, 0, 6, 2, 7, 4, 1, 5, 2, 6, 0, 4];
     let mut victoire = false;
@@ -90,15 +90,15 @@ fn partie(banque: &Banque, mut seq: Sequenceur) -> Vec<f32> {
         // Les poses.
         while poses < POSES && t >= PREMIERE_POSE + poses as f32 * ECART_POSES {
             let l = lignes[poses as usize];
-            seq.on_pose(l);
+            musique_jeu.seq.on_pose(l);
             voix.push(Voix { son: note_pose(l), pos: 0, vol: 0.7 * MELODIE, fond: false });
             poses += 1;
         }
         // La victoire : l'accord, puis la mélodie de la grille (une note par colonne).
         if !victoire && t >= VICTOIRE {
             victoire = true;
-            seq.on_victoire();
-            let vol = 0.45 * GAIN_AMBIANCE * gain.max(0.55) * AMB;
+            musique_jeu.seq.on_victoire();
+            let vol = VOLUME_BOUQUET * AMB;
             for idx in bouquet(banque) {
                 voix.push(Voix { son: banque.echantillons[idx].clone(), pos: 0, vol, fond: false });
             }
@@ -108,25 +108,15 @@ fn partie(banque: &Banque, mut seq: Sequenceur) -> Vec<f32> {
                 voix.push(Voix { son, pos: 0, vol: 0.7 * MELODIE, fond: false });
             }
         }
-        // La montée, comme `Play::ambient_tick`.
-        if victoire {
-            fondu = (fondu - dt / 1.5).max(0.0);
-        } else {
-            let e = etage(t >= GESTE, poses, POSES, t);
-            gain = suivre_gain(gain, e, dt);
-            if e > 0 {
-                let g = GAIN_AMBIANCE * gain.max(GAINS_ETAGES[e as usize]) * AMB;
-                for note in seq.avancer(dt) {
-                    if e <= 1 && note.role != Role::Bourdon {
-                        continue;
-                    }
-                    let fond = note.indice < INDICE_VOIX1_DEBUT || note.indice >= INDICE_TEXTURE_DEBUT;
-                    voix.push(Voix { son: banque.echantillons[note.indice].clone(), pos: 0, vol: note.volume * g, fond });
-                }
-                if pouls.avancer(t, e >= 3) {
-                    voix.push(Voix { son: pouls_son.clone(), pos: 0, vol: 0.9 * g * seq.gain_courant(), fond: true });
-                }
-            }
+        // La montée : la même logique que `Play::ambient_tick`.
+        let image = musique_jeu.image(dt, Partie { finie: victoire, geste: t >= GESTE, poses, total: POSES, secs: t, t, prete: true, ..Default::default() });
+        fondu = image.fondu.unwrap_or(fondu);
+        for (indice, volume) in image.notes {
+            let fond = !(INDICE_VOIX1_DEBUT..INDICE_TEXTURE_DEBUT).contains(&indice);
+            voix.push(Voix { son: banque.echantillons[indice].clone(), pos: 0, vol: volume * AMB, fond });
+        }
+        if let Some(volume) = image.pouls {
+            voix.push(Voix { son: pouls_son.clone(), pos: 0, vol: volume * AMB, fond: true });
         }
         for v in &mut voix {
             let f = if v.fond { fondu } else { 1.0 };
