@@ -8,11 +8,14 @@ use std::cell::Cell;
 
 const RATE: u32 = 22050;
 
-/// Le volume des effets à chaque cran du réglage (0 à 3) : coupé, -20 dB, -10 dB, plein. En tiers, le premier cran
-/// n'était qu'à 9,5 dB du plein (« effets sonores à 1 est déjà trop fort », retour du 24/12/2026).
-pub const GAINS_EFFETS: [f32; 4] = [0.0, 0.1, 0.32, 1.0];
+/// Le volume des effets à chaque cran du réglage (0 à 3) : coupé, -14 dB, -7 dB, plein. En tiers, le premier cran
+/// n'était qu'à 9,5 dB du plein (« effets sonores à 1 est déjà trop fort », retour du 24/12/2026) ; à -20 dB, on
+/// n'entendait plus la croix.
+pub const GAINS_EFFETS: [f32; 4] = [0.0, 0.2, 0.447, 1.0];
 /// Le volume d'une note de pièce, effets au plein.
 const VOLUME_PIECE: f32 = 0.7;
+/// Le volume d'un tic du glissé, effets au plein.
+const VOLUME_TIC: f32 = 0.6;
 /// La gamme des pièces, en demi-tons : pentatonique, sur trois octaves.
 const GAMME: [u8; 15] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33];
 
@@ -108,7 +111,7 @@ impl Audio {
         }
         let mut ticks = Vec::new();
         for k in 0..7 {
-            if let Ok(snd) = load_sound_from_bytes(&wav(&synth_tap(1100.0 * 2f32.powf(k as f32 * 2.0 / 12.0), 0.03, 0.22))).await {
+            if let Ok(snd) = load_sound_from_bytes(&wav(&synth_tic(k))).await {
                 ticks.push(snd);
             }
         }
@@ -243,7 +246,7 @@ impl Audio {
     /// Tic du glissé : `step` monte d'un cran par case (7 crans au plus).
     pub fn tick(&self, step: usize) {
         if self.enabled && self.fx > 0.0 && !self.ticks.is_empty() {
-            play_sound(&self.ticks[step.min(self.ticks.len() - 1)], PlaySoundParams { looped: false, volume: 0.6 * self.fx });
+            play_sound(&self.ticks[step.min(self.ticks.len() - 1)], PlaySoundParams { looped: false, volume: VOLUME_TIC * self.fx });
         }
     }
 
@@ -436,9 +439,14 @@ fn synth_tap(f: f32, dur: f32, vol: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Clic d'un bouton, au niveau de la croix (24/12/2026 : il était 11 dB au-dessus d'elle).
+/// Clic d'un bouton, au niveau de la croix (24/12/2026 : il était 11 dB au-dessus d'elle, puis les deux ont pris 6 dB).
 fn synth_clic() -> Vec<f32> {
-    synth_tap(1200.0, 0.05, 0.084)
+    synth_tap(1200.0, 0.05, 0.168)
+}
+
+/// Tic du glissé, au cran `k` (0 à 6) : il monte d'un ton à chaque cran.
+fn synth_tic(k: usize) -> Vec<f32> {
+    synth_tap(1100.0 * 2f32.powf(k as f32 * 2.0 / 12.0), 0.03, 0.44)
 }
 
 /// Erreur : petit glissando de 900 à 600 Hz en 120 ms.
@@ -678,42 +686,66 @@ mod tests {
         20.0 * v.log10()
     }
 
-    /// Retour du 24/12/2026 : au 1er cran, aucun effet courant ne passe devant la musique au 2e cran, dont la note la
-    /// plus faible est à -30 dB (`la_voix_s_entend_d_un_telephone_et_le_fond_monte`). Le clic est au niveau de la croix.
+    /// Les crans des effets, et le clic : au niveau de la croix, et au 1er cran 9 dB au moins sous celui de l'essai
+    /// n° 4 (amplitude 0,3, au tiers du volume), que le propriétaire trouvait trop fort.
     #[test]
-    fn les_effets_au_premier_cran_passent_sous_la_musique() {
-        let courants = [
-            ("clic", synth_clic()),
-            ("croix", la_croix()),
-            ("effacer", synth_tap(900.0, 0.04, 0.2)),
-            ("indice", synth_hint()),
-            ("tic", synth_tap(1100.0 * 2.0, 0.03, 0.22).iter().map(|v| v * 0.6).collect()),
-        ];
-        for (nom, son) in &courants {
-            let n = niveau_telephone(son) + db(GAINS_EFFETS[1]);
-            assert!(n < -34.0, "{nom} au 1er cran : {n:.1} dB");
-        }
-        // Les notes des pièces suivent les effets : toute la gamme de chaque univers, dans chaque timbre qu'on peut
-        // équiper.
-        for u in &crate::univers::UNIVERSES {
-            for t in (0..8).map(|wave| Timbre { wave, ..u.timbre }) {
-                for st in GAMME {
-                    let note = synth_note(t, t.base * 2f32.powf(st as f32 / 12.0));
-                    let n = niveau_telephone(&note) + db(VOLUME_PIECE * GAINS_EFFETS[1]);
-                    assert!(n < -34.0, "la note {st} de {t:?} au 1er cran : {n:.1} dB");
+    fn les_crans_des_effets() {
+        assert!(GAINS_EFFETS[0] == 0.0 && GAINS_EFFETS[3] == 1.0);
+        assert!((db(GAINS_EFFETS[1]) + 14.0).abs() < 0.5 && (db(GAINS_EFFETS[2]) + 7.0).abs() < 0.5);
+        let clic = niveau_entendu(&synth_clic());
+        let n4 = niveau_entendu(&synth_tap(1200.0, 0.05, 0.3)) + db(1.0 / 3.0);
+        assert!(clic + db(GAINS_EFFETS[1]) < n4 - 9.0, "le clic au 1er cran : {:.1} dB, {n4:.1} dans le n° 4", clic + db(GAINS_EFFETS[1]));
+        #[cfg(feature = "croix-essai")]
+        assert!((clic - niveau_entendu(&la_croix())).abs() < 1.5);
+    }
+
+    /// Ce que l'oreille entend (retour du 24/12/2026 : « Musique à 1 et effets à 3, la musique est trop forte, et on
+    /// entend à peine les effets ») : au milieu d'une partie, effets au plein, la croix passe de 8 dB au moins devant la
+    /// musique au 1er cran, et de 3 dB au 2e. Son niveau seul, contre le plus fort de la musique pendant 150 ms.
+    #[test]
+    fn la_croix_s_entend_devant_la_musique() {
+        const DT: f32 = 1.0 / 60.0;
+        let croix = niveau_entendu(&la_croix());
+        for base in [Some(BASE_CHOISIE), None] {
+            for u in Univers::TOUS {
+                let b = base.map_or_else(|| Banque::pour(u, false), |x| Banque::de_base(x, u));
+                let pouls = figure_pouls(b.base_hz);
+                let mut ecarts = Vec::new();
+                for graine in 1..=6u32 {
+                    let mut m = Musique::new(base.map_or_else(|| Sequenceur::pour(u, false, graine), |x| Sequenceur::de_base(x, u, graine)), graine);
+                    let (mut mix, mut faites) = (vec![0.0f32; n(46.0)], 0u32);
+                    for i in 0..(40.0 / DT) as usize {
+                        let t = i as f32 * DT;
+                        if faites < 5 && t >= 7.0 * (faites + 1) as f32 {
+                            m.seq.on_pose(faites as usize * 3 % 9);
+                            faites += 1;
+                        }
+                        let image = m.image(DT, Partie { geste: t > 2.0, poses: faites, total: 6, secs: t, t, prete: true, ..Default::default() });
+                        let notes = image.notes.iter().map(|&(e, v)| (&b.echantillons[e], v));
+                        for (son, v) in notes.chain(image.pouls.map(|v| (&pouls, v))) {
+                            for (o, x) in mix[n(t)..].iter_mut().zip(son) {
+                                *o += x * v;
+                            }
+                        }
+                    }
+                    let courbe = courbe_entendue(&mix);
+                    // Une croix toutes les 0,7 s, du milieu de la partie.
+                    ecarts.extend((0..36).map(|k| n(10.0 + 0.7 * k as f32)).map(|d| croix - courbe[d..d + n(0.15)].iter().fold(-120.0f32, |a, x| a.max(*x))));
+                }
+                ecarts.sort_by(f32::total_cmp);
+                let milieu = ecarts[ecarts.len() / 2];
+                for (cran, voulu) in [(1, 8.0), (2, 3.0)] {
+                    let e = milieu - db(GAINS_CRANS[cran]);
+                    assert!(e >= voulu, "{base:?} {u:?}, musique à {cran} : la croix à {e:+.1} dB de la musique");
                 }
             }
         }
-        assert!((db(GAINS_EFFETS[1]) + 20.0).abs() < 1.0 && GAINS_EFFETS[0] == 0.0 && GAINS_EFFETS[3] == 1.0);
-        assert!(db(GAINS_EFFETS[3] / GAINS_EFFETS[2]) > 8.0 && db(GAINS_EFFETS[2] / GAINS_EFFETS[1]) > 8.0);
-        #[cfg(feature = "croix-essai")]
-        assert!((niveau_telephone(&courants[0].1) - niveau_telephone(&courants[1].1)).abs() < 1.5);
     }
 
-    /// Le pire cas, tout à 3 crans : la musique à son sommet, le pouls, une pièce et une croix ensemble, puis la fête
-    /// (la mélodie des colonnes, le bouquet, le reniflement, les étoiles, un secret). Le mélangeur additionne sans
-    /// limiteur : au-dessus de 1, il sature. Avec la croix Goutte seulement (celle de l'essai, et de `main` depuis
-    /// b92287c) : l'ancien froissement dépassait déjà 1 avec une pièce, sans musique.
+    /// Le pire cas, tout à 3 crans : la musique à son sommet, le pouls, une pièce et une croix ensemble, un glissé
+    /// aussitôt après, puis la fête (la mélodie des colonnes, le bouquet, le reniflement, les étoiles, un secret).
+    /// Le mélangeur additionne sans limiteur : au-dessus de 1, il sature. Avec la croix Goutte seulement (celle de
+    /// l'essai, et de `main` depuis b92287c) : l'ancien froissement dépassait déjà 1 avec une pièce, sans musique.
     #[cfg(feature = "croix-essai")]
     #[test]
     fn rien_ne_sature_tout_ensemble() {
@@ -727,6 +759,7 @@ mod tests {
                 let timbre = crate::univers::UNIVERSES[k].timbre;
                 let notes: Vec<Vec<f32>> = degres.iter().map(|d| synth_note(timbre, timbre.base * 2f32.powf(*d as f32 / 12.0))).collect();
                 let (croix, reniflement, etoile, secret) = (la_croix(), synth_sniff(), synth_star(), synth_secret());
+                let tics: Vec<Vec<f32>> = (0..7).map(synth_tic).collect();
                 for graine in 1..=100u32 {
                     // Chaque son joué : son nom, son début, son volume, et s'il est du fond (bourdons, textures, pouls),
                     // qui s'éteint en 1,5 s à la fin.
@@ -747,14 +780,15 @@ mod tests {
                         }
                         if faites < 8 && t >= FIN - 21.0 + 3.0 * faites as f32 - 0.5 * DT {
                             m.seq.on_pose(faites as usize);
-                            joues.push(("pièce", &notes[(faites * 3 + graine) as usize % 8], t, 0.7, false));
+                            joues.push(("pièce", &notes[(faites * 3 + graine) as usize % 8], t, VOLUME_PIECE, false));
                             joues.push(("croix", &croix, t, 1.0, false));
+                            joues.extend(tics.iter().enumerate().map(|(k, tic)| ("tic", &tic[..], t + 0.1 + k as f32 / 30.0, VOLUME_TIC, false)));
                             faites += 1;
                         }
                     }
                     assert_eq!(faites, 8);
                     joues.extend(bouquet(&b).into_iter().map(|e| ("bouquet", &b.echantillons[e][..], FIN, VOLUME_BOUQUET * GAINS_CRANS[3], false)));
-                    joues.extend((0..8).map(|c| ("colonne", &notes[(c * 5 + graine as usize) % 8][..], FIN + 0.16 + 0.09 * c as f32, 0.7, false)));
+                    joues.extend((0..8).map(|c| ("colonne", &notes[(c * 5 + graine as usize) % 8][..], FIN + 0.16 + 0.09 * c as f32, VOLUME_PIECE, false)));
                     joues.push(("reniflement", &reniflement, FIN + 1.03, 1.0, false));
                     joues.extend((0..3).map(|e| ("étoile", &etoile[..], FIN + 1.1 + 0.17 * e as f32, 1.0, false)));
                     joues.push(("secret", &secret, FIN + 1.7, 1.0, false));

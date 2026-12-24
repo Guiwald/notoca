@@ -23,13 +23,15 @@ pub const BASE_JARDIN: f32 = 225.0;
 /// Plafond de durée totale d'une banque d'ambiance (secondes).
 pub const PLAFOND_BANQUE_SECS: f32 = 30.0;
 
-/// Le volume de la musique à chaque cran du réglage (0 à 3) : 0 coupé, puis 12 dB et 4 dB sous le 3e. Des pas
-/// qu'on entend (l'oreille compte en décibels). Le 3e s'arrête à 0,9 pour ne jamais saturer avec les pièces.
-pub const GAINS_CRANS: [f32; 4] = [0.0, 0.22, 0.56, 0.9];
+/// Le volume de la musique à chaque cran du réglage (0 à 3) : coupé, puis 16 dB et 8 dB sous le 3e. Le seul endroit
+/// où il se règle. Chaque cran vaut celui d'en dessous d'avant (retour du 24/12/2026 : « Musique à 1 et effets à 3, la
+/// musique est trop forte, et on entend à peine les effets »).
+pub const GAINS_CRANS: [f32; 4] = [0.0, 0.09, 0.22, 0.56];
 
-/// Le niveau des notes de la voix dans la banque, entendues d'un téléphone ([`niveau_telephone`], dB). Au 2e cran,
-/// les notes jouées tombent entre -30 et -24 dB : le niveau des notes des pièces (retour du propriétaire, 24/12 :
-/// « quand on lance une partie c'est comme s'il n'y a pas de musique »).
+/// Le niveau des notes de la voix dans la banque, entendues d'un téléphone ([`niveau_telephone`], dB). Au 3e cran,
+/// les notes jouées tombent entre -30 et -24 dB : le niveau des notes des pièces, effets au plein. Le fond en est
+/// assez près pour qu'on l'entende (retour du propriétaire, 24/12 : « quand on lance une partie c'est comme s'il n'y a
+/// pas de musique »).
 pub const NIVEAU_VOIX: f32 = -17.5;
 /// Le niveau des bourdons et du pouls, mesuré de même : sous la voix, mais un petit haut-parleur les rend.
 pub const NIVEAU_BOURDON: f32 = -32.0;
@@ -707,6 +709,25 @@ pub fn niveau_fort(ech: &[f32]) -> f32 {
 /// Le niveau d'un son entendu d'un téléphone (dB).
 pub fn niveau_telephone(ech: &[f32]) -> f32 {
     niveau_fort(&par_un_telephone(ech))
+}
+
+/// Le niveau entendu d'un téléphone, à chaque échantillon (dB) : l'énergie lissée sur 125 ms. L'oreille entend moins
+/// fort un son très court : la croix (95 ms) perd 5 dB sur [`niveau_telephone`], une note de musique 2 environ.
+pub fn courbe_entendue(ech: &[f32]) -> Vec<f32> {
+    let a = 1.0 - (-1.0 / (0.125 * FREQ_ECH as f32)).exp();
+    let mut e = 0.0f32;
+    par_un_telephone(ech)
+        .into_iter()
+        .map(|s| {
+            e += a * (s * s - e);
+            10.0 * e.max(1e-12).log10()
+        })
+        .collect()
+}
+
+/// Le niveau entendu d'un son seul : le plus fort de sa [`courbe_entendue`].
+pub fn niveau_entendu(ech: &[f32]) -> f32 {
+    courbe_entendue(ech).into_iter().fold(-120.0, f32::max)
 }
 
 /// Les harmoniques qu'un son reçoit pour qu'un petit haut-parleur le rende.
@@ -3850,12 +3871,13 @@ mod tests_montee {
         }
     }
 
-    /// Même commande : au 2e cran, chaque note de la voix s'entend d'un téléphone entre -30 et -22 dB, du début à la
-    /// fin ; au 3e, nettement plus. C'est le fond qui monte avec les pièces, pas la voix.
+    /// Même commande : chaque note de la voix s'entend d'un téléphone, à 8 dB près la même du début à la fin (de -25 à
+    /// -17 dB avant le réglage du volume). C'est le fond qui monte avec les pièces, pas la voix. Les crans se
+    /// distinguent, et le 1er reste devant l'ancienne musique, qu'on n'entendait pas (-54 à -48 dB au 2e cran).
     #[test]
     fn la_voix_s_entend_d_un_telephone_et_le_fond_monte() {
         let db = |v: f32| 20.0 * v.log10();
-        assert!(db(GAINS_CRANS[3] / GAINS_CRANS[2]) >= 4.0 && db(GAINS_CRANS[2] / GAINS_CRANS[1]) >= 4.5 && GAINS_CRANS[0] == 0.0);
+        assert!(db(GAINS_CRANS[3] / GAINS_CRANS[2]) >= 6.0 && db(GAINS_CRANS[2] / GAINS_CRANS[1]) >= 6.0 && GAINS_CRANS[0] == 0.0);
         let poses: Vec<f32> = (0..9).map(|k| 20.0 + 8.0 * k as f32).collect();
         for (base, u) in musiques_du_jeu() {
             let b = banque(base, u);
@@ -3864,8 +3886,9 @@ mod tests_montee {
             for graine in 1..=8 {
                 for (t, k, v) in partie(&mut musique(base, u, graine), 100.0, &poses, &[], false) {
                     if est_voix(k) && v >= 0.3 {
-                        let n = niveaux[k] + db(v * GAINS_CRANS[2]);
-                        assert!((-30.0..=-22.0).contains(&n), "{base:?} {u:?} à {t:.0} s : {n:.1} dB");
+                        let n = niveaux[k] + db(v);
+                        assert!((-25.0..=-17.0).contains(&n), "{base:?} {u:?} à {t:.0} s : {n:.1} dB");
+                        assert!(n + db(GAINS_CRANS[1]) > -54.0, "{base:?} {u:?} au 1er cran : {:.1} dB", n + db(GAINS_CRANS[1]));
                     } else if !est_voix(k) && t < 20.0 {
                         debut.push(v);
                     } else if !est_voix(k) && t > 75.0 {

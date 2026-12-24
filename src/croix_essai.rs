@@ -9,6 +9,8 @@
 //! Pré et, à peu près, le Jardin ; do pour l'Atelier et la Flotte). La croix s'entend juste avant chaque note de
 //! pose : elle est donc dans sa gamme, quel que soit l'univers.
 //!
+//! Leur niveau a doublé (+6 dB) le 24/12/2026 : on les entendait à peine derrière la musique.
+//!
 //! Sans dépendance : l'outil de mesure (hors du dépôt) inclut ce fichier tel quel.
 
 const RATE: f32 = 22050.0;
@@ -25,18 +27,18 @@ pub const NOMS: [&str; 4] = ["Actuel", "Goutte", "Marimba", "Papier"];
 /// Le son de la croix pour le choix `k` (1 à 3 ; 0 est le son de la v1.4.2, dans `sfx.rs`).
 pub fn croix(k: usize) -> Vec<f32> {
     match k {
-        1 => goutte(LA4, LA5, 0.095, 0.0930),
-        2 => marimba(MI5, MI4, 0.14, 0.095, 0.0940),
-        _ => papier(77, 1000.0, 0.095, 0.028, 0.67),
+        1 => goutte(LA4, LA5, 0.095, 0.1860),
+        2 => marimba(MI5, MI4, 0.14, 0.095, 0.1880),
+        _ => papier(77, 1000.0, 0.095, 0.028, 1.34),
     }
 }
 
 /// Le son d'une croix qu'on enlève, assorti au choix `k` : le même geste à l'envers, un peu plus bas de niveau.
 pub fn efface(k: usize) -> Vec<f32> {
     match k {
-        1 => goutte(LA5, LA4, 0.085, 0.0680),
-        2 => marimba(LA4, LA4 * 0.5, 0.65, 0.085, 0.0800),
-        _ => papier(78, 800.0, 0.075, 0.020, 0.77),
+        1 => goutte(LA5, LA4, 0.085, 0.1360),
+        2 => marimba(LA4, LA4 * 0.5, 0.65, 0.085, 0.1600),
+        _ => papier(78, 800.0, 0.075, 0.020, 1.54),
     }
 }
 
