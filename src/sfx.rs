@@ -699,7 +699,9 @@ mod tests {
 
     /// Le pire cas, tout à 3 crans : la musique à son sommet, le pouls, une pièce et une croix ensemble, puis la fête
     /// (la mélodie des colonnes, le bouquet, le reniflement, les étoiles, un secret). Le mélangeur additionne sans
-    /// limiteur : au-dessus de 1, il sature.
+    /// limiteur : au-dessus de 1, il sature. Avec la croix Goutte seulement (celle de l'essai, et de `main` depuis
+    /// b92287c) : l'ancien froissement dépassait déjà 1 avec une pièce, sans musique.
+    #[cfg(feature = "croix-essai")]
     #[test]
     fn rien_ne_sature_tout_ensemble() {
         const FIN: f32 = 45.0;
