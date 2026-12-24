@@ -23,7 +23,7 @@ pub enum Volume {
 }
 
 /// Les rangées, dans l'ordre où on les voit.
-pub const RANGEES: [Volume; 3] = [Volume::Effets, Volume::Notes, Volume::Musique];
+pub const RANGEES: [Volume; 3] = [Volume::Musique, Volume::Effets, Volume::Notes];
 
 impl Volume {
     fn nom(self) -> T {
