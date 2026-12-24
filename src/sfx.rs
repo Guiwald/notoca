@@ -8,6 +8,10 @@ use std::cell::Cell;
 
 const RATE: u32 = 22050;
 
+/// Le volume des effets à chaque cran du réglage (0 à 3) : coupé, -20 dB, -10 dB, plein. En tiers, le premier cran
+/// n'était qu'à 9,5 dB du plein (« effets sonores à 1 est déjà trop fort », retour du 24/12/2026).
+pub const GAINS_EFFETS: [f32; 4] = [0.0, 0.1, 0.32, 1.0];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sfx {
     Cross,
@@ -83,7 +87,7 @@ impl Audio {
             (Sfx::Wrong, synth_wrong()),
             (Sfx::Win, synth_win()),
             (Sfx::Lose, synth_lose()),
-            (Sfx::Click, synth_tap(1200.0, 0.05, 0.3)),
+            (Sfx::Click, synth_clic()),
             (Sfx::Unlock, synth_unlock()),
             (Sfx::Hint, synth_hint()),
             (Sfx::Tick, synth_tap(2400.0, 0.02, 0.18)),
@@ -115,7 +119,7 @@ impl Audio {
     /// Reprend le son et les deux volumes de la sauvegarde (crans baissés : 0 plein, 3 coupé).
     pub fn configure(&mut self, on: bool, fx_down: u8, melody_down: u8) {
         self.enabled = on;
-        self.fx = (3 - fx_down.min(3)) as f32 / 3.0;
+        self.fx = GAINS_EFFETS[3 - fx_down.min(3) as usize];
         self.melody = (3 - melody_down.min(3)) as f32 / 3.0;
     }
 
@@ -416,6 +420,11 @@ fn synth_tap(f: f32, dur: f32, vol: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Clic d'un bouton, au niveau de la croix (24/12/2026 : il était 11 dB au-dessus d'elle).
+fn synth_clic() -> Vec<f32> {
+    synth_tap(1200.0, 0.05, 0.084)
+}
+
 /// Erreur : petit glissando de 900 à 600 Hz en 120 ms.
 fn synth_wrong() -> Vec<f32> {
     let dur = 0.12;
@@ -647,6 +656,31 @@ mod tests {
         return regions::croix_essai::croix(1);
         #[cfg(not(feature = "croix-essai"))]
         synth_rustle()
+    }
+
+    fn db(v: f32) -> f32 {
+        20.0 * v.log10()
+    }
+
+    /// Retour du 24/12/2026 : au 1er cran, aucun effet courant ne passe devant la musique au 2e cran, dont la note la
+    /// plus faible est à -30 dB (`la_voix_s_entend_d_un_telephone_et_le_fond_monte`). Le clic est au niveau de la croix.
+    #[test]
+    fn les_effets_au_premier_cran_passent_sous_la_musique() {
+        let courants = [
+            ("clic", synth_clic()),
+            ("croix", la_croix()),
+            ("effacer", synth_tap(900.0, 0.04, 0.2)),
+            ("indice", synth_hint()),
+            ("tic", synth_tap(1100.0 * 2.0, 0.03, 0.22).iter().map(|v| v * 0.6).collect()),
+        ];
+        for (nom, son) in &courants {
+            let n = niveau_telephone(son) + db(GAINS_EFFETS[1]);
+            assert!(n < -34.0, "{nom} au 1er cran : {n:.1} dB");
+        }
+        assert!((db(GAINS_EFFETS[1]) + 20.0).abs() < 1.0 && GAINS_EFFETS[0] == 0.0 && GAINS_EFFETS[3] == 1.0);
+        assert!(db(GAINS_EFFETS[3] / GAINS_EFFETS[2]) > 8.0 && db(GAINS_EFFETS[2] / GAINS_EFFETS[1]) > 8.0);
+        #[cfg(feature = "croix-essai")]
+        assert!((niveau_telephone(&courants[0].1) - niveau_telephone(&courants[1].1)).abs() < 1.5);
     }
 
     /// Le pire cas, tout à 3 crans : la musique à son sommet, le pouls, une pièce et une croix ensemble, puis la fête
