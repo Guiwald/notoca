@@ -90,7 +90,7 @@ impl Audio {
         let mut sounds = Vec::new();
         for (kind, samples) in [
             (Sfx::Cross, synth_croix()),
-            (Sfx::Uncross, synth_drop(LA5, LA4, 0.085, 0.0680)),
+            (Sfx::Uncross, synth_drop(LA5, LA4, 0.085, 0.1360)),
             (Sfx::Sniff, synth_sniff()),
             (Sfx::Star, synth_star()),
             (Sfx::Erase, synth_tap(900.0, 0.04, 0.2)),
@@ -645,10 +645,9 @@ fn synth_drop(de: f32, a: f32, dur: f32, gain: f32) -> Vec<f32> {
         .collect()
 }
 
-/// La croix posée. Deux fois moins forte (6 dB) que la Goutte de l'essai n° 6 (0,1860 ; 0,1360 pour la croix enlevée) :
-/// son niveau final attend l'avis du propriétaire sur cet essai.
+/// La croix posée : le niveau de la Goutte de l'essai n° 6.
 fn synth_croix() -> Vec<f32> {
-    synth_drop(LA4, LA5, 0.095, 0.0930)
+    synth_drop(LA4, LA5, 0.095, 0.1860)
 }
 
 /// Reniflement : deux bouffées de bruit autour de 3 kHz, 50 ms chacune.
