@@ -1,5 +1,6 @@
 //! Les trois boîtes d'un niveau (essai, de Facile à Expert) : la règle, le dessin des boîtes, le choix de la version et
-//! l'ouverture. Menthe : finir. Lilas : finir la version corsée. Dorée : finir l'ardue sous le temps affiché.
+//! l'ouverture. Menthe : finir. Lilas : finir la version corsée. Dorée : finir l'ardue sous le temps affiché,
+//! sans erreur ni indice.
 //!
 //! Tout est derrière [`ACTIF`] (la fonctionnalité Cargo « boites-essai ») : sans elle, rien de ceci ne se voit. La
 //! forme des boîtes tient dans trois fonctions ([`corps`], [`couvercle`], [`ruban_de`]) : la changer ne touche à rien
@@ -29,13 +30,30 @@ pub fn concerne(skill: Skill) -> bool {
 }
 
 /// Les boîtes que donne une grille finie : celle de sa version, et celles des plus faciles. `version` : 0 normale, 1
-/// corsée, 2 ardue. Avec les croix automatiques, aucune (la règle d'aujourd'hui pour les étoiles).
-pub fn gagnees(version: u8, dans_les_temps: bool, auto: bool) -> u8 {
+/// corsée, 2 ardue. La dorée demande l'ardue dans les temps et propre ([`propre`]). Avec les croix automatiques, aucune
+/// (la règle d'aujourd'hui pour les étoiles).
+pub fn gagnees(version: u8, dans_les_temps: bool, propre: bool, auto: bool) -> u8 {
     match version {
         _ if auto => 0,
         0 => 1,
         1 => 2,
-        _ => 2 + dans_les_temps as u8,
+        _ => 2 + (dans_les_temps && propre) as u8,
+    }
+}
+
+/// Une grille propre : aucune pose refusée, et aucun indice, même payé par une ampoule. Les cœurs, eux, ne changent
+/// pas : on peut finir l'ardue avec une ou deux erreurs, et garder les deux autres boîtes.
+pub fn propre(erreurs: u32, indices: u32) -> bool {
+    erreurs == 0 && indices == 0
+}
+
+/// Pourquoi l'ardue finie n'a pas donné la dorée. Rien si elle l'a donnée.
+pub fn manque(dans_les_temps: bool, propre: bool) -> Option<T> {
+    match (dans_les_temps, propre) {
+        (true, true) => None,
+        (false, true) => Some(T::TropTard),
+        (true, false) => Some(T::DoreePropre),
+        (false, false) => Some(T::DoreeTout),
     }
 }
 
@@ -621,17 +639,30 @@ fn dessine_choix(ctx: &Ctx, inp: &Input, u: &Universe, skill: Skill, i: usize, t
         let boite = vec2(r.x + 104.0, r.y + 178.0 + dy);
         draw_ellipse(boite.x, boite.y + 2.0, 66.0, 8.0, 0.0, Color::new(0.0, 0.0, 0.1, 0.1));
         icone(v + 1, boite, 142.0, gagnee, u.panel, u.ink);
-        // Le nom, et sa difficulté en points.
+        // Le nom, et sa difficulté en points. L'ardue a deux lignes de règle : tout remonte un peu, au-dessus du bouton.
+        let haut = if v == 2 { 41.0 } else { 44.0 };
         let x = r.x + 206.0;
         let nom = tr(ctx.lang, nom_version(v));
         let s = fit_size(f, nom, 42.0, 260.0);
-        draw_text_left(f, nom, x, r.y + 44.0 + dy, s, u.ink);
+        draw_text_left(f, nom, x, r.y + haut + dy, s, u.ink);
         let fin = x + text_size(f, nom, s).x + 26.0;
         for k in 0..3u8 {
-            draw_circle(fin + k as f32 * 22.0, r.y + 46.0 + dy, 7.0, if k <= v { u.accent } else { alpha(u.ink, 0.16) });
+            draw_circle(fin + k as f32 * 22.0, r.y + haut + 2.0 + dy, 7.0, if k <= v { u.accent } else { alpha(u.ink, 0.16) });
         }
         let regle = if v == 2 { fill(tr(ctx.lang, T::CondArdue), &[&fmt_time(temps_vise(skill, 2, &ctx.versions[skill.index()][i][1]))]) } else { tr(ctx.lang, T::CondFinir).to_string() };
-        draw_text_left(f, &regle, x, r.y + 92.0 + dy, fit_size(f, &regle, 30.0, r.right() - 28.0 - x), alpha(u.ink, 0.85));
+        let large = r.right() - 28.0 - x;
+        match regle.rsplit_once(", ") {
+            // L'ardue : ce qu'il faut éviter, puis le temps, chacun sur sa ligne.
+            Some((sans, temps)) if v == 2 => {
+                let sans = format!("{sans},");
+                let s = fit_size(f, &sans, 27.0, large).min(fit_size(f, temps, 27.0, large));
+                draw_text_left(f, &sans, x, r.y + 77.0 + dy, s, alpha(u.ink, 0.85));
+                draw_text_left(f, temps, x, r.y + 105.0 + dy, s, alpha(u.ink, 0.85));
+            }
+            _ => {
+                draw_text_left(f, &regle, x, r.y + 92.0 + dy, fit_size(f, &regle, 30.0, large), alpha(u.ink, 0.85));
+            }
+        }
         // Le meilleur temps, ou « Gagnée » quand elle l'a été par une version plus dure.
         let best = ctx.save.version_best(skill, i, v);
         let bouton = Rect::new(r.right() - 224.0, r.y + 128.0 + dy, 200.0, 66.0);
@@ -666,14 +697,37 @@ mod tests {
 
     #[test]
     fn chaque_version_donne_ses_boites() {
-        assert_eq!(gagnees(0, false, false), 1);
-        assert_eq!(gagnees(0, true, false), 1, "la normale ne donne que la menthe, même vite");
-        assert_eq!(gagnees(1, false, false), 2);
-        assert_eq!(gagnees(1, true, false), 2);
-        assert_eq!(gagnees(2, true, false), 3);
-        assert_eq!(gagnees(2, false, false), 2, "trop tard : les deux pastel");
+        for p in [false, true] {
+            assert_eq!(gagnees(0, false, p, false), 1);
+            assert_eq!(gagnees(0, true, p, false), 1, "la normale ne donne que la menthe, même vite");
+            assert_eq!(gagnees(1, false, p, false), 2);
+            assert_eq!(gagnees(1, true, p, false), 2, "la corsée ne demande ni temps ni grille propre");
+        }
         for v in 0..3 {
-            assert_eq!(gagnees(v, true, true), 0, "croix automatiques : aucune boîte");
+            assert_eq!(gagnees(v, true, true, true), 0, "croix automatiques : aucune boîte");
+        }
+    }
+
+    /// La dorée : dans les temps, sans erreur et sans indice. Sinon les deux pastel, et la phrase de fin dit pourquoi.
+    #[test]
+    fn la_doree_demande_ni_erreur_ni_indice() {
+        let fin = |a_l_heure: bool, erreurs: u32, indices: u32| {
+            let p = propre(erreurs, indices);
+            (gagnees(2, a_l_heure, p, false), manque(a_l_heure, p))
+        };
+        assert_eq!(fin(true, 0, 0), (3, None));
+        assert_eq!(fin(true, 1, 0), (2, Some(T::DoreePropre)), "une erreur, à l'heure");
+        assert_eq!(fin(true, 0, 1), (2, Some(T::DoreePropre)), "un indice, payé par une ampoule ou par un cœur");
+        assert_eq!(fin(false, 0, 0), (2, Some(T::TropTard)));
+        assert_eq!(fin(false, 2, 1), (2, Some(T::DoreeTout)));
+    }
+
+    /// La carte coupe la règle de l'ardue à sa dernière virgule : il en faut une dans chaque langue, avant le temps.
+    #[test]
+    fn la_regle_de_l_ardue_se_coupe_en_deux() {
+        for l in crate::i18n::Lang::ALL {
+            let (sans, temps) = tr(l, T::CondArdue).rsplit_once(", ").unwrap();
+            assert!(!sans.contains("{}") && temps.contains("{}"), "{sans} / {temps}");
         }
     }
 
@@ -681,7 +735,7 @@ mod tests {
     #[test]
     fn la_doree_se_gagne_a_la_seconde_pres() {
         let l = &regions::versions::load()[Skill::Hard.index()][3][1];
-        let boites = |secs: u32| gagnees(2, secs <= temps_vise(Skill::Hard, 2, l), false);
+        let boites = |secs: u32| gagnees(2, secs <= temps_vise(Skill::Hard, 2, l), true, false);
         assert_eq!((boites(73), boites(74)), (3, 2));
     }
 

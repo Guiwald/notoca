@@ -1066,7 +1066,7 @@ mod tests {
     }
 
     /// Une boîte dorée gagnée avant que le temps de l'ardue raccourcisse (essai n° 7) reste gagnée, et son temps aussi,
-    /// même rejouée trop lentement pour le nouveau.
+    /// même rejouée trop lentement pour le nouveau, ou avec une erreur.
     #[test]
     fn une_doree_d_avant_le_nouveau_temps_reste() {
         let l = &regions::versions::load()[Skill::Hard.index()][3][1];
@@ -1077,8 +1077,19 @@ mod tests {
         let mut s = SaveData::parse(&s.to_json()).unwrap();
         let etoiles = s.stars_total;
         assert_eq!((s.level_stars(Skill::Hard, 3), s.version_best(Skill::Hard, 3, 2)), (3, avant));
-        s.version_won(Skill::Hard, 3, 2, crate::boites::gagnees(2, false, false), 160, true);
+        s.version_won(Skill::Hard, 3, 2, crate::boites::gagnees(2, false, false, false), 160, false);
         assert_eq!((s.level_stars(Skill::Hard, 3), s.version_best(Skill::Hard, 3, 2), s.stars_total), (3, avant, etoiles));
+    }
+
+    /// Une ardue quittée après une erreur ou un indice les garde à la reprise : la dorée reste perdue.
+    #[test]
+    fn une_ardue_reprise_garde_ses_erreurs_et_ses_indices() {
+        for (errors, hints, bulb_hints, boites) in [(0, 0, 0, 3), (1, 0, 0, 2), (0, 1, 1, 2), (0, 1, 0, 2)] {
+            let mut s = SaveData::parse(V011).unwrap();
+            s.current = Some(Resume { skill: 2, level: 3, version: 2, stars: vec![4], errors, hints, bulb_hints, elapsed: 20.0, ..Default::default() });
+            let r = SaveData::parse(&s.to_json()).unwrap().current.unwrap();
+            assert_eq!(crate::boites::gagnees(r.version, true, crate::boites::propre(r.errors, r.hints), false), boites);
+        }
     }
 
     /// Une sauvegarde telle que l'écrivait l'essai n° 2 : des boîtes aux dix premiers niveaux de Facile (0, 1, 2 et 3),

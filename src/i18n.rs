@@ -368,7 +368,8 @@ table! {
     VersionCorsee => ["Corsée", "Tricky", "Impegnativa", "Complicada", "Complicada", "Casta"],
     VersionArdue => ["Ardue", "Tough", "Ardua", "Ardua", "Àrdua", "Dian"],
     CondFinir => ["Finis la grille.", "Finish the grid.", "Finisci la griglia.", "Termina el tablero.", "Acaba la graella.", "Críochnaigh an ghreille."],
-    CondArdue => ["Finis-la en {} au plus.", "Finish it within {}.", "Finiscila entro {}.", "Termínala en {} como mucho.", "Acaba-la en {} com a molt.", "Críochnaigh í laistigh de {}."],
+    // La carte coupe cette phrase à sa dernière virgule : les deux conditions, puis le temps.
+    CondArdue => ["Sans erreur ni indice, en {} au plus.", "No mistakes, no hints, within {}.", "Senza errori né indizi, entro {}.", "Sin errores ni pistas, en {} como mucho.", "Sense errors ni pistes, en {} com a molt.", "Gan bhotún ná leid, laistigh de {}."],
     BoiteGagnee => ["Gagnée", "Won", "Vinta", "Ganada", "Guanyada", "Buaite"],
     VersionsAussi => ["En finissant une version, tu gagnes aussi les boîtes des plus faciles.", "Finishing a version also wins you the boxes of the easier ones.", "Finendo una versione vinci anche le scatole di quelle più facili.", "Al terminar una versión ganas también las cajas de las más fáciles.", "En acabar una versió guanyes també les caixes de les més fàcils.", "Buann tú boscaí na leaganacha níos éasca freisin."],
     BoitesAuto => ["Croix automatiques allumées : aucune boîte à gagner.", "Automatic crosses are on: no box to win.", "Croci automatiche attive: nessuna scatola da vincere.", "Cruces automáticas activadas: no se ganan cajas.", "Creus automàtiques activades: no es guanyen caixes.", "Crosa uathoibríocha ar siúl: gan bosca le buachan."],
@@ -376,6 +377,8 @@ table! {
     SuiteLilas => ["Boîte lilas : version corsée", "Lilac box: tricky version", "Scatola lilla: versione impegnativa", "Caja lila: versión complicada", "Caixa lila: versió complicada", "Bosca liathchorcra: leagan casta"],
     SuiteDoree => ["Boîte dorée : version ardue", "Golden box: tough version", "Scatola dorata: versione ardua", "Caja dorada: versión ardua", "Caixa daurada: versió àrdua", "Bosca órga: leagan dian"],
     TropTard => ["Trop tard pour la dorée : {} au plus.", "Too late for the golden box: {} at most.", "Troppo tardi per la dorata: {} al massimo.", "Demasiado tarde para la dorada: {} como mucho.", "Massa tard per a la daurada: {} com a molt.", "Rómhall don bhosca órga: {} ar a mhéad."],
+    DoreePropre => ["La dorée se gagne sans erreur ni indice.", "Golden box: no mistakes, no hints.", "La dorata si vince senza errori né indizi.", "La dorada se gana sin errores ni pistas.", "La daurada es guanya sense errors ni pistes.", "An bosca órga: gan bhotún ná leid."],
+    DoreeTout => ["Dorée : sans erreur ni indice, en {}.", "Golden box: no mistakes or hints, in {}.", "Dorata: senza errori né indizi, entro {}.", "Dorada: sin errores ni pistas, en {}.", "Daurada: sense errors ni pistes, en {}.", "Bosca órga: gan bhotún ná leid, laistigh de {}."],
     SonCroix => ["Son de la croix", "Cross sound", "Suono della croce", "Sonido de la cruz", "So de la creu", "Fuaim na croise"],
     CroixActuel => ["Actuel", "Current", "Attuale", "Actual", "Actual", "Reatha"],
     CroixGoutte => ["Goutte", "Drop", "Goccia", "Gota", "Gota", "Braon"],

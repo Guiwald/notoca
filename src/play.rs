@@ -157,6 +157,8 @@ struct Outcome {
     errors: u32,
     record: bool,
     under: bool,
+    /// Ni erreur ni indice (`crate::boites::propre`) : la boîte dorée le demande.
+    propre: bool,
     t: f32,
 }
 
@@ -959,7 +961,7 @@ impl Play {
         // Un niveau à boîtes : le compte est celui des boîtes que donne cette version.
         let boites = self.boites();
         let stars = match boites {
-            Some(_) if won => crate::boites::gagnees(self.version, under, wand),
+            Some(_) if won => crate::boites::gagnees(self.version, under, self.propre(), wand),
             _ if won && !wand && !postcard => 1 + (errors == 0) as u8 + under as u8,
             _ => 0,
         };
@@ -1200,7 +1202,7 @@ impl Play {
             }
             ctx.save.store();
         }
-        self.outcome = Some(Outcome { won, wand: won && wand, stars, secs, errors, record, under, t: self.t });
+        self.outcome = Some(Outcome { won, wand: won && wand, stars, secs, errors, record, under, propre: self.propre(), t: self.t });
     }
 
     /// Dessine d'avance la carte de fin, pendant le préchauffage des glyphes (`prechauffer_grille`) : sans cela, la
@@ -1208,7 +1210,7 @@ impl Play {
     /// et sa médaille, puis sans médaille.
     pub fn prechauffer_fin(&self, ctx: &Ctx, inp: &Input, view: Rect) {
         for secs in [1, 5999] {
-            let o = Outcome { won: true, wand: false, stars: 3, secs, errors: 0, record: secs == 1, under: true, t: -100.0 };
+            let o = Outcome { won: true, wand: false, stars: 3, secs, errors: 0, record: secs == 1, under: true, propre: true, t: -100.0 };
             self.draw_outcome(ctx, &univers::UNIVERSES[self.uni], inp, view, &o);
         }
         if let Some((s, i)) = self.boites() {
@@ -1222,6 +1224,11 @@ impl Play {
             PlayKind::Campaign(s, i) if crate::boites::concerne(s) => Some((s, i)),
             _ => None,
         }
+    }
+
+    /// La grille est encore propre : ni erreur ni indice.
+    fn propre(&self) -> bool {
+        crate::boites::propre(self.board.errors, self.board.hints)
     }
 
     /// Le temps à tenir, en secondes : celui de la boîte dorée pour l'ardue, celui de la troisième étoile ailleurs.
@@ -2037,11 +2044,12 @@ impl Play {
         let mut ecart = if n > 11 { 14.0 } else { 22.0 };
         let mut x0 = V_W * 0.5 - (n as f32 - 1.0) * ecart * 0.5;
         if self.version == 2 {
-            // L'ardue : le temps de la boîte dorée, toujours à l'écran. Passé ce temps, le coffre s'éteint.
+            // L'ardue : le temps de la boîte dorée, toujours à l'écran. Passé ce temps, le coffre s'éteint et le temps
+            // rougit ; à la première erreur ou au premier indice, seul le coffre s'éteint.
             let secs = self.outcome.as_ref().map_or(self.elapsed.round() as u32, |o| o.secs);
             let but = self.temps_vise();
             let encore = secs <= but;
-            crate::boites::icone(3, vec2(58.0, y + 20.0), 42.0, encore, u.bg_top, u.ink);
+            crate::boites::icone(3, vec2(58.0, y + 20.0), 42.0, encore && self.propre(), u.bg_top, u.ink);
             let txt = format!("{} / {}", fmt_time(secs), fmt_time(but));
             let taille = fit_size(f, &txt, 32.0, 176.0);
             draw_text_left(f, &txt, 90.0, y, taille, if encore { u.ink } else { rgb(200, 60, 60) });
@@ -3126,9 +3134,10 @@ impl Play {
                 crate::boites::phrase(ctx, txt, card.y + 507.0, u.ink);
             }
         }
-        let trop_tard = self.version == 2 && !o.under && !o.wand && n < 3;
-        let (txt, col) = if trop_tard {
-            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::TropTard), &[&fmt_time(self.temps_vise())])), rgb(190, 66, 52))
+        // L'ardue finie sans donner la dorée : dire ce qui a manqué.
+        let manque = if self.version == 2 && !o.wand && n < 3 { crate::boites::manque(o.under, o.propre) } else { None };
+        let (txt, col) = if let Some(m) = manque {
+            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, m), &[&fmt_time(self.temps_vise())])), rgb(190, 66, 52))
         } else if o.record {
             (format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord)), u.accent)
         } else if self.best_before > 0 {
