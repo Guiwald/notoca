@@ -476,3 +476,17 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
        (point 4). À lui demander quand on ouvrira le sujet.
      - Un indice, pas une réponse : en anglais, le bouton « Univers » s'appelle « Worlds » (`T::Universes`,
        `src/i18n.rs`), et c'est le mot qu'il employait le 06/12 pour ce menu.
+
+- **Retours du 25/12/2026, sur l'essai des boîtes n° 6** (`760a3ad`, pas publié), transmis par le propriétaire.
+  1. **L'équilibre du son est validé** par le propriétaire : « Oui, c'est bon ». La croix prend ce niveau aussi hors de
+     l'essai (`1130ed5`, en local).
+  2. **La version ardue est trop facile en Difficile**, pour une joueuse qui va vite. Les mots du propriétaire : « La
+     version ardue (souvent de 3 minutes) est un peu trop facile, elle le fait en moins d'une minute souvent. »
+     - Ses temps à Difficile 4 (capture) : normale 0:34, corsée 0:47, ardue 0:45, pour 3:03 affichées.
+     - Le temps affiché est donc quatre fois trop long pour elle. Il vient de la formule de la troisième étoile
+       (`target_secs`), qui sert aussi au jeu publié et au Chrono : l'ardue doit avoir la sienne, sans toucher à
+       l'autre.
+     - La grille non plus ne la ralentit pas : l'ardue lui prend autant de temps que la corsée, alors que son score est
+       plus haut de moitié (96 contre 65). Le score additionne les pas ; ces grilles en ont plus, à peine plus durs.
+     - Un seul niveau mesuré, une seule joueuse. En Facile, le propriétaire trouvait l'ardue « au bon niveau » (22/12).
+     - À décider par le propriétaire : le temps, la grille, ou les deux.
