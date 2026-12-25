@@ -44,6 +44,8 @@ pub enum Sfx {
     Knock,
     /// Un secret trouvé : un accord, puis le déclic d'une serrure.
     Secret,
+    /// Le rideau d'un tableau qui s'ouvre : un froissement de velours, d'un peu plus d'une seconde.
+    Rideau,
 }
 
 /// Le timbre d'un univers.
@@ -99,6 +101,7 @@ impl Audio {
             (Sfx::Mascleta, synth_mascleta()),
             (Sfx::Knock, synth_knock()),
             (Sfx::Secret, synth_secret()),
+            (Sfx::Rideau, synth_rideau()),
         ] {
             if let Ok(s) = load_sound_from_bytes(&wav(&samples)).await {
                 sounds.push((kind, s));
@@ -675,6 +678,27 @@ fn synth_lose() -> Vec<f32> {
     notes(&[(c, 1.5), (c * 0.89, 1.5), (c * 0.75, 4.0)], 0.14, 0.4)
 }
 
+/// Le velours : un souffle sans attaque, qui monte puis retombe, et le petit frottement des plis.
+fn synth_rideau() -> Vec<f32> {
+    use std::f32::consts::{PI, TAU};
+    const DUR: f32 = 1.35;
+    let mut bruit = Noise(0x5E1D_A7E5);
+    let (mut lp1, mut lp2) = (0.0f32, 0.0f32);
+    (0..n(DUR))
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let k = t / DUR;
+            // La coupure suit le geste : sourde, plus claire au milieu, sourde à la fin.
+            let gonfle = (PI * k.powf(0.8)).sin().max(0.0);
+            let coupure = |hz: f32| 1.0 - (-TAU * hz / RATE as f32).exp();
+            lp1 += (bruit.next() - lp1) * coupure(700.0 + 1500.0 * gonfle);
+            lp2 += (lp1 - lp2) * coupure(320.0);
+            let plis = 1.0 + 0.28 * (TAU * (7.0 * t - 1.6 * t * t)).sin();
+            (lp1 - lp2) * gonfle.powi(2) * plis * 0.2
+        })
+        .collect()
+}
+
 fn synth_unlock() -> Vec<f32> {
     let c = 659.25;
     notes(&[(c, 1.0), (c * 1.335, 1.0), (c * 1.682, 1.0), (c * 2.0, 2.5)], 0.075, 0.45)
@@ -704,6 +728,15 @@ mod tests {
         let n4 = niveau_entendu(&synth_tap(1200.0, 0.05, 0.3)) + db(1.0 / 3.0);
         assert!(clic + db(GAINS_EFFETS[1]) < n4 - 9.0, "le clic au 1er cran : {:.1} dB, {n4:.1} dans le n° 4", clic + db(GAINS_EFFETS[1]));
         assert!((clic - niveau_entendu(&synth_croix())).abs() < 1.5);
+    }
+
+    /// Le rideau est doux : ni claquement au début ni à la fin, et pas plus fort que l'étoile.
+    #[test]
+    fn le_rideau_est_doux() {
+        let (r, e) = (synth_rideau(), synth_star());
+        assert!(r[..n(0.02)].iter().chain(&r[r.len() - n(0.02)..]).all(|x| x.abs() < 0.01));
+        let (r, e) = (niveau_entendu(&r), niveau_entendu(&e));
+        assert!(r < e && r > e - 14.0, "le rideau : {r:.1} dB, l'étoile : {e:.1}");
     }
 
     /// Ce que l'oreille entend (retour du 24/12/2026 : « Musique à 1 et effets à 3, la musique est trop forte, et on

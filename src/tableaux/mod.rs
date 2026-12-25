@@ -266,13 +266,6 @@ fn eclats(pied: Vec2, o: &Objet, g: f32, t: f32, calme: bool) {
     }
 }
 
-/// Le cadre blanc d'une image encadrée, sous la scène ; `coins` se dessine par-dessus.
-pub fn cadre(c: Vec2, g: f32) {
-    let (l, h) = (L * g, H * g);
-    rrect(c.x - 10.0 * g, c.y - 2.0 * g, l + 20.0 * g, h + 20.0 * g, 34.0 * g, Color::new(0.0, 0.0, 0.1, 0.14));
-    rrect(c.x - 10.0 * g, c.y - 10.0 * g, l + 20.0 * g, h + 20.0 * g, 34.0 * g, WHITE);
-}
-
 /// Le bord du cadre et ses quatre coins arrondis, pris dans le blanc : rien de la scène n'en dépasse.
 pub fn coins(c: Vec2, g: f32) {
     let (r, l, h) = (26.0 * g, L * g, H * g);

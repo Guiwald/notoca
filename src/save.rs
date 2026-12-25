@@ -243,6 +243,8 @@ pub struct SaveData {
     /// Les corsées et les ardues finies avec les croix automatiques (`version × 100 000 + difficulté × 10 000 +
     /// niveau`) : ni boîte ni temps, mais le niveau est fini, et ouvre la suite.
     pub versions_auto: Vec<u32>,
+    /// Les tableaux dont le joueur a levé le rideau (`difficulté × 5 + dizaine`), pour toujours : [`SaveData::rideau`].
+    pub rideaux: Vec<u8>,
     /// Les étoiles d'avant les boîtes sont devenues des boîtes (une seule fois : [`SaveData::etoiles_en_boites`]).
     pub boites_partout: bool,
     /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
@@ -463,6 +465,7 @@ impl Default for SaveData {
             boites_best: Vec::new(),
             boites_temps: Vec::new(),
             versions_auto: Vec::new(),
+            rideaux: Vec::new(),
             boites_partout: false,
             vitrine_seen: 0,
             reserve_won: Vec::new(),
@@ -723,6 +726,25 @@ impl SaveData {
     /// jeu demande à `crate::niveau_ouvert`, qui y ajoute l'APK d'essai.)
     pub fn niveau_ouvert(&self, skill: Skill, i: usize) -> bool {
         self.skill_open(skill) && self.level_open(skill, i)
+    }
+
+    /// Où en est le rideau du tableau `d` (0 pour les niveaux 1 à 10). La règle est celle du jeu, même dans l'APK d'essai
+    /// où tout est ouvert : sinon rien n'y resterait caché.
+    pub fn rideau(&self, skill: Skill, d: usize) -> Rideau {
+        let niveaux = d * 10..(d + 1) * 10;
+        if self.rideaux.contains(&cle_tableau(skill, d)) {
+            Rideau::Leve
+        } else if self.niveau_ouvert(skill, niveaux.start) || niveaux.clone().any(|i| self.level_done(skill, i)) {
+            Rideau::ALever
+        } else {
+            Rideau::Baisse
+        }
+    }
+
+    pub fn leve_rideau(&mut self, skill: Skill, d: usize) {
+        if !self.rideaux.contains(&cle_tableau(skill, d)) {
+            self.rideaux.push(cle_tableau(skill, d));
+        }
     }
 
     /// Enregistre une grille de campagne finie. Renvoie les étoiles nouvellement gagnées.
@@ -1025,6 +1047,21 @@ impl SaveData {
     }
 }
 
+/// Les trois états d'un tableau.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rideau {
+    /// Caché : son premier niveau est encore fermé. Rien n'en montre ni la scène ni le nom.
+    Baisse,
+    /// À dévoiler : son premier niveau est ouvert, le joueur n'a pas encore levé le rideau.
+    ALever,
+    /// Dévoilé, pour toujours.
+    Leve,
+}
+
+fn cle_tableau(skill: Skill, d: usize) -> u8 {
+    (skill.index() * 5 + d) as u8
+}
+
 fn cle_version(skill: Skill, i: usize, version: u8) -> u32 {
     version as u32 * 100_000 + skill.index() as u32 * 10_000 + i as u32
 }
@@ -1201,6 +1238,47 @@ mod tests {
         assert_eq!(ouverts(&relue, Skill::Easy), 6);
         s.give(OWN_TRIAL);
         assert_eq!((ouverts(&s, Skill::Expert), ouverts(&s, Skill::Lucifer)), (3, 0));
+    }
+
+    /// Un tableau est caché, puis à dévoiler quand son premier niveau s'ouvre, puis dévoilé pour toujours.
+    #[test]
+    fn les_tableaux_se_devoilent_un_a_un() {
+        use Rideau::*;
+        let etats = |s: &SaveData, skill| (0..5).map(|d| s.rideau(skill, d)).collect::<Vec<_>>();
+        let mut s = SaveData::default();
+        assert_eq!(etats(&s, Skill::Easy), [ALever, Baisse, Baisse, Baisse, Baisse]);
+        assert_eq!(etats(&s, Skill::Expert), [Baisse; 5], "Expert fermé : même son premier tableau");
+        s.leve_rideau(Skill::Easy, 0);
+        s.leve_rideau(Skill::Easy, 0);
+        for i in 0..8 {
+            assert_eq!(s.rideau(Skill::Easy, 1), if s.niveau_ouvert(Skill::Easy, 10) { ALever } else { Baisse }, "{i} niveaux finis");
+            s.version_won(Skill::Easy, i, 0, 1, 90, true);
+        }
+        assert_eq!(etats(&s, Skill::Easy), [Leve, ALever, Baisse, Baisse, Baisse], "le niveau 11 vient de s'ouvrir");
+        assert_eq!(etats(&s, Skill::Medium)[0], ALever, "chaque difficulté a les siens");
+        s.leve_rideau(Skill::Easy, 1);
+        // Levé une fois, il l'est encore après un nouveau lancement.
+        let mut relue = SaveData::parse(&s.to_json()).unwrap();
+        relue.upgrade();
+        assert_eq!((etats(&relue, Skill::Easy), relue.rideaux.len()), (vec![Leve, Leve, Baisse, Baisse, Baisse], 2));
+        // L'APK d'essai laisse jouer plus loin : un niveau joué suffit à rendre son tableau « à dévoiler ».
+        s.version_won(Skill::Expert, 34, 2, 3, 90, true);
+        assert_eq!(etats(&s, Skill::Expert), [Baisse, Baisse, Baisse, ALever, Baisse]);
+        s.version_won_auto(Skill::Hard, 25, 1);
+        assert_eq!(etats(&s, Skill::Hard), [ALever, Baisse, ALever, Baisse, Baisse]);
+    }
+
+    /// Une progression de la v1.4.2 : les tableaux déjà atteints sont à dévoiler, les autres cachés, aucun n'est dévoilé.
+    #[test]
+    fn les_rideaux_d_une_sauvegarde_v142() {
+        use Rideau::*;
+        let mut s = SaveData::parse(&V142.replace("CAMPAGNES", &format!("{CAMPAIGN_VERSION:?}"))).unwrap();
+        s.upgrade();
+        assert!(s.rideaux.is_empty());
+        let etats = Skill::ALL.map(|skill| (0..5).map(|d| s.rideau(skill, d)).collect::<Vec<_>>());
+        assert_eq!(etats[0], [ALever, ALever, Baisse, Baisse, Baisse]);
+        assert_eq!((&etats[1], &etats[2]), (&etats[2], &vec![ALever, Baisse, Baisse, Baisse, Baisse]));
+        assert_eq!(etats[3], [Baisse; 5]);
     }
 
     /// Une partie neuve n'a rien à convertir : les boîtes gagnées ensuite restent aux lancements suivants.

@@ -21,6 +21,7 @@ mod objets;
 mod platform;
 mod play;
 mod plume;
+mod rideau;
 mod retours; // module-retours : le module Retours, copié tel quel (src/retours/, sa version dans mod.rs)
 mod save;
 mod tableau;
@@ -194,6 +195,8 @@ fn ouvre_niveau(ctx: &mut Ctx, skill: Skill, i: usize, reprend: bool) -> Screen 
     }
     match boites::en_cours(ctx, skill, i).filter(|_| reprend) {
         Some(v) => Screen::Play(Box::new(Play::version(skill, i, v, ctx))),
+        // La première fois qu'on arrive à un tableau, on lève d'abord son rideau.
+        None if ctx.save.rideau(skill, i / tableau::DIX) != save::Rideau::Leve => Screen::Tableau { tableau: tableau::Tableau::avant(ctx, skill, i), de: None },
         None => Screen::Versions(skill, i),
     }
 }

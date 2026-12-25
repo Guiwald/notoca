@@ -79,6 +79,13 @@ fn fond() {
     terrain(&[vec2(-400.0, -200.0), vec2(1200.0, -200.0)], 1500.0, hex(0xDCEAF2), hex(0xF4EEDC));
 }
 
+/// Le cadre blanc d'une image encadrée, sous la scène ; `coins` se dessine par-dessus.
+fn cadre(c: Vec2, g: f32) {
+    let (l, h) = (L * g, H * g);
+    rrect(c.x - 10.0 * g, c.y - 2.0 * g, l + 20.0 * g, h + 20.0 * g, 34.0 * g, Color::new(0.0, 0.0, 0.1, 0.14));
+    rrect(c.x - 10.0 * g, c.y - 10.0 * g, l + 20.0 * g, h + 20.0 * g, 34.0 * g, WHITE);
+}
+
 fn page_tableau(f: &Font, s: &Scene, e: &Etat) {
     text_c(f, s.nom, V_W * 0.5, 66.0, fit_size(f, s.nom, 56.0, 440.0), hex(0x382C23));
     let compte = format!("{} boîtes sur 30", e.total());

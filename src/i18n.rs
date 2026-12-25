@@ -340,6 +340,8 @@ table! {
     Tableau => ["Le tableau", "The picture", "Il quadro", "El cuadro", "El quadre", "An pictiúr"],
     TableauCompte => ["{} · niveaux {} à {} · boîtes : {} / 30", "{} · levels {} to {} · boxes: {} / 30", "{} · livelli {}-{} · scatole: {} / 30", "{} · niveles {} a {} · cajas: {} / 30", "{} · nivells {} a {} · caixes: {} / 30", "{} · leibhéil {}-{} · boscaí: {} / 30"],
     NiveauxDeA => ["Niveaux {} à {}", "Levels {} to {}", "Livelli {}-{}", "Niveles {} a {}", "Nivells {} a {}", "Leibhéil {}-{}"],
+    RideauAu => ["Se dévoile au niveau {}", "Unveiled at level {}", "Si svela al livello {}", "Se descubre en el nivel {}", "Es descobrix al nivell {}", "Nochtfar é ag leibhéal {}"],
+    RideauLever => ["Lever le rideau", "Raise the curtain", "Alza il sipario", "Levantar el telón", "Alçar el teló", "Ardaigh an cuirtín"],
     TableauVenir => ["Tableau à venir", "Picture coming soon", "Quadro in arrivo", "Cuadro en camino", "Quadre en camí", "Pictiúr ag teacht"],
     TableauVenirSous => ["Tes boîtes y sont déjà comptées.", "Your boxes already count.", "Le tue scatole contano già.", "Tus cajas ya cuentan.", "Les teues caixes ja compten.", "Tá do bhoscaí san áireamh cheana."],
     TableauMenthe => ["L'objet arrive", "The object appears", "L'oggetto arriva", "El objeto llega", "L'objecte arriba", "Tagann an rud"],
