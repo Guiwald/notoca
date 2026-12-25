@@ -503,3 +503,27 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
      un rideau, par exemple comme dans une expo/musé, qu'on dévoile lorsqu'on arrive au premier niveau qui peut les utiliser ».
      - Fait en local pour la v1.5.0 : un tableau reste caché, nom compris, tant que son premier niveau est fermé ; puis le
        joueur lève lui-même le rideau.
+
+- **Retour du 26/12/2026, sur l'essai n° 8 (v1.5.0)**, du propriétaire, après l'avoir essayé sur son téléphone,
+  transmis par la session qui coordonne Notoca. **Pour une version future**, c'est lui qui le dit : pas dans la
+  1.5, rien à coder.
+  1. **La mélodie de la musique est irritante.** Ses mots : « j'ai testé la 8, ça va. Dans le futur, il faudra
+     changer des choses de la musique, la "mélodie". Le fond va bien, mais la mélodie avec juste des notes toutes
+     les 2 ou 3 secondes environs, c"est irritant. L'arpaggio derrière ça va »
+     - À garder : le fond et l'arpège. À changer : la mélodie, des notes isolées.
+     - Vérifié dans le code du tag `v1.5.0` (`src/ambiance.rs`) : cette mélodie est la 1re voix (`voix1`). Elle joue
+       de courtes phrases séparées par des silences, au hasard, sans rythme fixe. L'écart entre deux notes :
+
+       | Musique | Dans une phrase | Entre deux phrases |
+       |---|---|---|
+       | Flotte | 3 à 5 notes, une toutes les 1,35 à 2,25 s | 1,8 à 3,6 s |
+       | Musique de base (harpe) | 4 à 7 notes, une toutes les 0,6 à 1 s | 1,6 à 3,4 s |
+
+     - L'arpège est sans doute le pouls (`figure_pouls`) : huit notes pincées régulières par mesure, le même motif
+       pour tous les univers, à partir du tiers des pièces posées. À confirmer avec lui.
+     - Attention en la changeant : depuis son retour du 24/12 (« c'est comme s'il n'y a pas de musique »), la voix
+       joue dès l'ouverture et toujours aussi fort, alors que le fond monte avec les pièces. Au début d'une grille,
+       c'est donc surtout elle qu'on entend. La baisser sans rien mettre à la place ramènerait ce problème.
+     - À éclaircir le jour où on s'en occupera : sa remarque vise-t-elle seulement la Flotte, ou aussi la musique de
+       base ? Ses essais partaient de la Flotte, et « toutes les 2 ou 3 secondes » lui correspond mieux qu'à la
+       harpe. C'est un indice, pas une réponse.
