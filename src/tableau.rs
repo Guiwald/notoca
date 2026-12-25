@@ -12,7 +12,7 @@ use crate::i18n::{fill, tr, Lang, T};
 use crate::objets::OBJETS;
 use crate::plume::*;
 use crate::sfx::Sfx;
-use crate::tableaux::{self, Etat, Scene, TABLEAUX};
+use crate::tableaux::{self, noms, Etat, Scene, TABLEAUX};
 use crate::ui::{self, Input};
 use crate::univers::{self, Universe};
 use crate::Ctx;
@@ -36,9 +36,9 @@ fn scene(skill: Skill, d: usize) -> Option<&'static Scene> {
     TABLEAUX.get(skill.index() * 5 + d).copied().flatten()
 }
 
-/// Le titre d'un tableau : son nom (en français pour l'instant dans toutes les langues), ou ses niveaux.
+/// Le titre d'un tableau : son nom, ou ses niveaux.
 fn titre(ctx: &Ctx, skill: Skill, d: usize) -> String {
-    scene(skill, d).map_or_else(|| fill(tr(ctx.lang, T::NiveauxDeA), &[&(d * DIX + 1).to_string(), &((d + 1) * DIX).to_string()]), |s| s.nom.to_string())
+    scene(skill, d).map_or_else(|| fill(tr(ctx.lang, T::NiveauxDeA), &[&(d * DIX + 1).to_string(), &((d + 1) * DIX).to_string()]), |s| noms::dans(ctx.lang, s.nom, false).0.to_string())
 }
 
 fn etat(ctx: &Ctx, skill: Skill, d: usize, t: f32) -> Etat {
@@ -57,7 +57,7 @@ pub struct Motif {
     pub dessin: fn(&Plume, Option<f32>),
     pub encre: Color,
     pub nom: String,
-    /// « Les moufles arrivent », et non « arrive ».
+    /// « Les moufles arrivent », et non « arrive » : dans la langue du jeu.
     pub pluriel: bool,
 }
 
@@ -67,8 +67,8 @@ pub fn motif(ctx: &Ctx, skill: Skill, i: usize) -> Motif {
         Some(s) => {
             let o = &s.objets[k];
             // Les objets du premier tableau ont déjà leur nom dans les six langues.
-            let nom = if skill == Skill::Easy && d == 0 { tr(ctx.lang, OBJETS[k].nom).to_string() } else { o.nom.to_string() };
-            Motif { l: o.l, h: o.h, dessin: o.dessin, encre: hex(s.encre), nom, pluriel: o.pluriel }
+            let (nom, pluriel) = if skill == Skill::Easy && d == 0 { (tr(ctx.lang, OBJETS[k].nom), false) } else { noms::dans(ctx.lang, o.nom, o.pluriel) };
+            Motif { l: o.l, h: o.h, dessin: o.dessin, encre: hex(s.encre), nom: nom.to_string(), pluriel }
         }
         None => Motif { l: 176.0, h: 172.0, dessin: etoile, encre: hex(0x7B5114), nom: tr(ctx.lang, T::ObjEtoile).to_string(), pluriel: false },
     }

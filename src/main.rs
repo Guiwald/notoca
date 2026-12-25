@@ -1537,7 +1537,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
     let half = (V_W - 100.0) / 2.0;
     let mut next = None;
     let lr = Rect::new(40.0, y, half, 100.0);
-    if ui::text_button(inp, ctx, lr, &format!("{} : {}", tr(ctx.lang, T::Language), ctx.lang.name()), u.panel, u.ink) && inp.pos.y > 150.0 {
+    if ui::text_button(inp, ctx, lr, &format!("{}{} {}", tr(ctx.lang, T::Language), if ctx.lang == Lang::Fr { " :" } else { ":" }, ctx.lang.name()), u.panel, u.ink) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Langs);
     }
@@ -1752,7 +1752,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
         draw_date_icon(d.icon, vec2(r.x + 60.0, r.center().y), 64.0, u, t);
         draw_text_left(f, &format!("{:02}/{:02}", d.day, d.month), r.x + 110.0, r.center().y, 44.0, u.ink);
         // Offrir (le code cadeau par la feuille de partage), puis effacer.
-        let gift = Rect::new(r.right() - 250.0, r.y + 16.0, 160.0, 64.0);
+        let gift = Rect::new(r.right() - 330.0, r.y + 16.0, 240.0, 64.0);
         if ui::text_button(inp, ctx, gift, tr(ctx.lang, T::GiftSend), shade(u.panel, 0.92), u.ink) {
             ctx.audio.play(Sfx::Click);
             let code = d.gift_code();
@@ -1766,7 +1766,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
         if ui::round_button_clicked(inp, del, 26.0) {
             ctx.audio.play(Sfx::Erase);
             remove = Some(i);
-        } else if ui::clicked(inp, Rect::new(r.x, r.y, r.w - 270.0, r.h)) {
+        } else if ui::clicked(inp, Rect::new(r.x, r.y, r.w - 350.0, r.h)) {
             ctx.audio.play(Sfx::Click);
             *edit = Some(i);
         }

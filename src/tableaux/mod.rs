@@ -16,6 +16,7 @@ pub mod gouter;
 pub mod jungle;
 pub mod kiosque;
 pub mod machines;
+pub mod noms;
 pub mod outils;
 pub mod petit_moulin;
 pub mod pirates;
@@ -76,6 +77,7 @@ pub enum Pose {
 }
 
 pub struct Objet {
+    /// En français ; les autres langues sont dans `noms.rs`.
     pub nom: &'static str,
     /// « Les moufles arrivent », et non « arrive ».
     pub pluriel: bool,

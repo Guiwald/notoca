@@ -13,6 +13,7 @@ use {
     macroquad::prelude::*,
 };
 
+use crate::i18n::{tr, T};
 use crate::sfx::Sfx;
 use crate::{save, Ctx};
 use regions::croix_essai::{croix, efface, NOMS};
@@ -73,6 +74,11 @@ pub fn toucher(inp: &Input, ctx: &Ctx) {
     }
 }
 
+/// Le nom d'un choix à l'écran (`NOMS` reste celui du journal).
+fn libelle(ctx: &Ctx, k: usize) -> &'static str {
+    tr(ctx.lang, [T::CroixActuel, T::CroixGoutte, T::CroixMarimba, T::CroixPapier][k.min(3)])
+}
+
 /// Le choix suivant, pour la ligne des réglages (l'essai des boîtes n'a pas de rangée sous la grille) ; et son nom.
 #[cfg(feature = "boites-essai")]
 pub fn suivant(ctx: &Ctx) {
@@ -84,7 +90,7 @@ pub fn suivant(ctx: &Ctx) {
 
 #[cfg(feature = "boites-essai")]
 pub fn nom(ctx: &Ctx) -> &'static str {
-    NOMS[ctx.audio.essai.choix.get().min(NOMS.len() - 1)]
+    libelle(ctx, ctx.audio.essai.choix.get())
 }
 
 #[cfg(not(feature = "boites-essai"))]
@@ -94,7 +100,8 @@ pub fn dessiner(inp: &Input, ctx: &Ctx, u: &Universe) {
         let choisi = ctx.audio.essai.choix.get() == k;
         let fond = if choisi { u.accent } else { u.panel };
         rrect(r.x, r.y, r.w, r.h, r.h * 0.5, alpha(fond, if ui::pressed_on(inp, r) { 0.6 } else { 0.95 }));
-        text_c(f, NOMS[k], r.center().x, r.center().y - 2.0, 25.0, if choisi { u.on_accent } else { u.ink });
+        let nom = libelle(ctx, k);
+        text_c(f, nom, r.center().x, r.center().y - 2.0, fit_size(f, nom, 25.0, r.w - 16.0), if choisi { u.on_accent } else { u.ink });
     }
 }
 
