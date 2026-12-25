@@ -1019,6 +1019,12 @@ impl Play {
                 PlayKind::Postcard(k) => ctx.postcards.get(k).map_or(false, |c| !ctx.save.postcards_done.contains(&c.forme)),
                 _ => true,
             };
+            // Et jamais finie, même avec les croix automatiques : pour les modes secrets, plus bas. Lu ici, avant que la
+            // victoire soit enregistrée (jusqu'à la v1.4.2, lu après : aucune grille de campagne ne comptait).
+            let first_secret = match self.kind {
+                PlayKind::Campaign(skill, i) if self.version == 0 => first && !ctx.save.level_done(skill, i),
+                _ => first,
+            };
             match self.kind {
                 PlayKind::Campaign(..) if wand && self.version > 0 => ctx.save.solved_total += 1,
                 PlayKind::Campaign(s, i) if self.version > 0 => ctx.save.version_won(s, i, self.version, stars, secs, errors == 0),
@@ -1111,10 +1117,6 @@ impl Play {
             // Les modes secrets : encore fermés, comptés en silence (le mode ombre, verdict §6). Seulement à la
             // première victoire d'une grille (même gagnée avec les croix automatiques) : rejouée, sa solution est
             // connue.
-            let first_secret = match self.kind {
-                PlayKind::Campaign(skill, i) => first && !ctx.save.level_done(skill, i),
-                _ => first,
-            };
             if first_secret && !matches!(self.kind, PlayKind::Tutorial(_) | PlayKind::Chrono(..)) {
                 let order: Vec<usize> = self.log.entries.iter().map(|&(c, _)| c as usize).collect();
                 let won = regions::secrets::Won {
