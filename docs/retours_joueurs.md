@@ -490,3 +490,16 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
        plus haut de moitié (96 contre 65). Le score additionne les pas ; ces grilles en ont plus, à peine plus durs.
      - Un seul niveau mesuré, une seule joueuse. En Facile, le propriétaire trouvait l'ardue « au bon niveau » (22/12).
      - À décider par le propriétaire : le temps, la grille, ou les deux.
+     - **Décidé par le propriétaire le 25/12** : le temps. En Difficile et en Expert, la dorée se gagne en 40 % du temps de
+       la troisième étoile (Difficile 4 : 1:13). Et partout, elle se gagne **sans erreur ni indice**.
+  3. **La Porte se répète**, pour la même joueuse. Les mots transmis : « dans "la porte", c'est souvent les mêmes niveaux qui
+     reviennent donc elle connait déjà les solutions ». C'est la suite de la remarque de la joueuse rapide (§4, point 9 :
+     « c'est répétitif »).
+     - Vérifié : cinq grilles à tour de rôle (`gate_tries`), donc la première revient au sixième essai. L'Épreuve
+       d'entrée avait le même défaut.
+     - Fait en local pour la v1.5.0 : 60 grilles pour chacune. Les cinq d'avant restent les premières, et un sixième essai
+       continue à la sixième. Pour l'Épreuve, c'est une proposition de la session qui coordonne Notoca.
+  4. **Les tableaux derrière un rideau**, demande du propriétaire (25/12) : les « dévoiler » petit à petit, « par exemple derrière
+     un rideau, par exemple comme dans une expo/musé, qu'on dévoile lorsqu'on arrive au premier niveau qui peut les utiliser ».
+     - Fait en local pour la v1.5.0 : un tableau reste caché, nom compris, tant que son premier niveau est fermé ; puis le
+       joueur lève lui-même le rideau.

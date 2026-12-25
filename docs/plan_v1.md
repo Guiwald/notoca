@@ -455,5 +455,21 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     signée avec la clé de release, même certificat que la v1.4.1 : elle s'installe par-dessus et garde la
     sauvegarde. Non vérifié : un vrai téléphone ; sur Android, la vibration d'une pièce refusée réglage
     allumé et celle d'une grille résolue (vue seulement dans le navigateur).
+- **v1.5.0 préparée, en local, pas publiée** (25/12/2026, branche `version-1.5` ; demande du propriétaire : les boîtes et
+  « Donner mon avis », « Oui, les deux »). Publier attend son feu vert.
+  - **Trois boîtes par niveau**, de Facile à Expert : la même grille en version normale, corsée, puis ardue, au lieu des
+    étoiles. La dorée se gagne sans erreur ni indice, et dans le temps affiché. Lucifer garde ses flammes. Un niveau fini
+    dans n'importe quelle version ouvre la suite, comme en v1.4.2 (`SaveData::niveau_ouvert`, seule règle).
+  - **Une sauvegarde de la v1.4.2** : chaque niveau fini y vaut une boîte menthe, une seule fois ; ses temps, son univers, ses
+    réglages et sa grille en cours ne bougent pas. Ce qui était ouvert le reste. Le compteur du Sentier baisse (une étoile
+    devient une boîte), mais les cadeaux déjà reçus restent.
+  - **Vingt tableaux**, un par dizaine de niveaux, dans un cadre doré. Chacun est derrière un rideau de musée jusqu'à
+    son premier niveau, et c'est le joueur qui le lève (`SaveData::rideau`, `src/rideau.rs`).
+  - **« Donner mon avis »** dans la pause et les réglages (module `src/retours/`, lignes marquées `module-retours`).
+  - **Le son** : la croix est une goutte douce, la musique s'entend dès l'ouverture, et il reste deux réglages, « Musique » et
+    « Effets sonores », aussi sur la pause.
+  - **La Porte et l'Épreuve** : 60 grilles chacune, au lieu de 5.
+  - L'option de compilation `boites-essai` ne fait plus que l'APK d'essai (`scripts/apk_boites_essai.sh`) : son paquet, son
+    dossier de sauvegarde, son icône, et tous les niveaux ouverts. L'option `croix-essai` n'existe plus.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
