@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille, une boîte et, de chaque côté, des
-ondes sonores (l'essai n° 6, l'équilibre du son), pour la distinguer du jeu publié quand les deux sont installés.
+"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille, une boîte et un petit
+chronomètre (l'essai n° 7, le temps de la boîte dorée), pour la distinguer du jeu publié quand les deux sont installés.
 
 Usage : icone_boites.py <dossier res du jeu> <dossier res de l'essai>
 
@@ -34,12 +34,14 @@ def boite(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, corps, ruban):
     rect(-0.10, -0.34, 0.10, 0.58, 0.0, ruban)
 
 
-def ondes(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, couleur):
-    """Deux ondes sonores de chaque côté de la boîte."""
-    for rayon in (0.60, 0.84):
-        cadre = [cx - rayon * r, cy - rayon * r, cx + rayon * r, cy + rayon * r]
-        for milieu in (0, 180):
-            d.arc(cadre, milieu - 38, milieu + 38, fill=couleur, width=round(0.13 * r))
+def chrono(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cadran, trait):
+    """Un petit chronomètre de face : son bouton, son cadran cerclé et son aiguille."""
+    d.rounded_rectangle([cx - 0.34 * r, cy - 1.62 * r, cx + 0.34 * r, cy - 1.30 * r], radius=0.1 * r, fill=trait)
+    d.rectangle([cx - 0.15 * r, cy - 1.40 * r, cx + 0.15 * r, cy - 0.9 * r], fill=trait)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=trait)
+    d.ellipse([cx - 0.70 * r, cy - 0.70 * r, cx + 0.70 * r, cy + 0.70 * r], fill=cadran)
+    d.line([cx, cy, cx, cy - 0.52 * r], fill=trait, width=round(0.24 * r))
+    d.line([cx, cy, cx + 0.38 * r, cy], fill=trait, width=round(0.24 * r))
 
 
 def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool) -> Image.Image:
@@ -51,14 +53,16 @@ def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool)
     if monochrome:
         # Seule l'opacité compte (le système teinte) : un disque plein, la boîte découpée dedans, son ruban plein.
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLANC)
-        ondes(d, cx, cy, r, (0, 0, 0, 0))
-        boite(d, cx, cy + 0.04 * r, 0.72 * r, (0, 0, 0, 0), BLANC)
+        boite(d, cx - 0.22 * r, cy - 0.06 * r, 0.80 * r, (0, 0, 0, 0), BLANC)
+        # Un vide autour du chronomètre, pour le détacher de la boîte.
+        d.ellipse([cx - 0.06 * r, cy - 0.12 * r, cx + 0.94 * r, cy + 0.88 * r], fill=BLANC)
+        chrono(d, cx + 0.44 * r, cy + 0.38 * r, 0.40 * r, BLANC, (0, 0, 0, 0))
     else:
         bord = 0.12 * r
         d.ellipse([cx - r - bord, cy - r - bord, cx + r + bord, cy + r + bord], fill=BRUN)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=LILAS)
-        ondes(d, cx, cy, r, OR)
-        boite(d, cx, cy + 0.04 * r, 0.72 * r, BLANC, (232, 104, 120, 255))
+        boite(d, cx - 0.22 * r, cy - 0.06 * r, 0.80 * r, BLANC, (232, 104, 120, 255))
+        chrono(d, cx + 0.44 * r, cy + 0.38 * r, 0.42 * r, BLANC, OR)
     calque = calque.resize((w, h), Image.LANCZOS)
     sortie = im.convert("RGBA")
     if monochrome:
