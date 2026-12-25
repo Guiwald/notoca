@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille, une boîte et un petit
-chronomètre (l'essai n° 7, le temps de la boîte dorée), pour la distinguer du jeu publié quand les deux sont installés.
+"""L'icône de l'APK d'essai des trois boîtes : celle du jeu, avec une pastille, une boîte et une petite
+bulle (l'essai n° 8, « Donner mon avis »), pour la distinguer du jeu publié quand les deux sont installés.
 
 Usage : icone_boites.py <dossier res du jeu> <dossier res de l'essai>
 
@@ -34,14 +34,18 @@ def boite(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, corps, ruban):
     rect(-0.10, -0.34, 0.10, 0.58, 0.0, ruban)
 
 
-def chrono(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cadran, trait):
-    """Un petit chronomètre de face : son bouton, son cadran cerclé et son aiguille."""
-    d.rounded_rectangle([cx - 0.34 * r, cy - 1.62 * r, cx + 0.34 * r, cy - 1.30 * r], radius=0.1 * r, fill=trait)
-    d.rectangle([cx - 0.15 * r, cy - 1.40 * r, cx + 0.15 * r, cy - 0.9 * r], fill=trait)
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=trait)
-    d.ellipse([cx - 0.70 * r, cy - 0.70 * r, cx + 0.70 * r, cy + 0.70 * r], fill=cadran)
-    d.line([cx, cy, cx, cy - 0.52 * r], fill=trait, width=round(0.24 * r))
-    d.line([cx, cy, cx + 0.38 * r, cy], fill=trait, width=round(0.24 * r))
+def bulle(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, fond, points, bord=None):
+    """Une petite bulle de bande dessinée : sa queue en bas à droite, et trois points."""
+    def forme(e, couleur):
+        d.polygon([(cx + (0.05 - e) * r, cy + 0.5 * r), (cx + (0.8 + e) * r, cy + 0.5 * r), (cx + (0.86 + e) * r, cy + (1.2 + 1.4 * e) * r)], fill=couleur)
+        d.rounded_rectangle([cx - (1.1 + e) * r, cy - (0.8 + e) * r, cx + (1.1 + e) * r, cy + (0.72 + e) * r], radius=(0.6 + e) * r, fill=couleur)
+
+    if bord:
+        forme(0.16, bord)
+    forme(0.0, fond)
+    for k in (-1, 0, 1):
+        x, p = cx + 0.54 * k * r, 0.19 * r
+        d.ellipse([x - p, cy - 0.04 * r - p, x + p, cy - 0.04 * r + p], fill=points)
 
 
 def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool) -> Image.Image:
@@ -54,15 +58,14 @@ def pastille(im: Image.Image, fx: float, fy: float, fr: float, monochrome: bool)
         # Seule l'opacité compte (le système teinte) : un disque plein, la boîte découpée dedans, son ruban plein.
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=BLANC)
         boite(d, cx - 0.22 * r, cy - 0.06 * r, 0.80 * r, (0, 0, 0, 0), BLANC)
-        # Un vide autour du chronomètre, pour le détacher de la boîte.
-        d.ellipse([cx - 0.06 * r, cy - 0.12 * r, cx + 0.94 * r, cy + 0.88 * r], fill=BLANC)
-        chrono(d, cx + 0.44 * r, cy + 0.38 * r, 0.40 * r, BLANC, (0, 0, 0, 0))
+        # Un bord plein autour de la bulle, pour la détacher de la boîte.
+        bulle(d, cx + 0.40 * r, cy + 0.34 * r, 0.42 * r, (0, 0, 0, 0), BLANC, BLANC)
     else:
         bord = 0.12 * r
         d.ellipse([cx - r - bord, cy - r - bord, cx + r + bord, cy + r + bord], fill=BRUN)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=LILAS)
         boite(d, cx - 0.22 * r, cy - 0.06 * r, 0.80 * r, BLANC, (232, 104, 120, 255))
-        chrono(d, cx + 0.44 * r, cy + 0.38 * r, 0.42 * r, BLANC, OR)
+        bulle(d, cx + 0.40 * r, cy + 0.34 * r, 0.44 * r, OR, BRUN, BRUN)
     calque = calque.resize((w, h), Image.LANCZOS)
     sortie = im.convert("RGBA")
     if monochrome:
