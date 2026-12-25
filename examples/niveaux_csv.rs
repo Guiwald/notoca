@@ -36,7 +36,7 @@ fn main() {
                 impasses[0],
                 impasses[1],
                 impasses[2],
-                a.target_secs(),
+                versions::temps_vise(sk, 2, a),
             );
         }
     }

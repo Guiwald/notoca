@@ -19,6 +19,7 @@ use crate::ui::{self, Input};
 use crate::univers::{self, Universe};
 use crate::Ctx;
 use regions::campaign::Skill;
+use regions::versions::temps_vise;
 
 pub const ACTIF: bool = cfg!(feature = "boites-essai");
 
@@ -629,7 +630,7 @@ fn dessine_choix(ctx: &Ctx, inp: &Input, u: &Universe, skill: Skill, i: usize, t
         for k in 0..3u8 {
             draw_circle(fin + k as f32 * 22.0, r.y + 46.0 + dy, 7.0, if k <= v { u.accent } else { alpha(u.ink, 0.16) });
         }
-        let regle = if v == 2 { fill(tr(ctx.lang, T::CondArdue), &[&fmt_time(ctx.versions[skill.index()][i][1].target_secs())]) } else { tr(ctx.lang, T::CondFinir).to_string() };
+        let regle = if v == 2 { fill(tr(ctx.lang, T::CondArdue), &[&fmt_time(temps_vise(skill, 2, &ctx.versions[skill.index()][i][1]))]) } else { tr(ctx.lang, T::CondFinir).to_string() };
         draw_text_left(f, &regle, x, r.y + 92.0 + dy, fit_size(f, &regle, 30.0, r.right() - 28.0 - x), alpha(u.ink, 0.85));
         // Le meilleur temps, ou « Gagnée » quand elle l'a été par une version plus dure.
         let best = ctx.save.version_best(skill, i, v);
@@ -674,6 +675,14 @@ mod tests {
         for v in 0..3 {
             assert_eq!(gagnees(v, true, true), 0, "croix automatiques : aucune boîte");
         }
+    }
+
+    /// Difficile 4 : 73 secondes gagnent la dorée, 74 non.
+    #[test]
+    fn la_doree_se_gagne_a_la_seconde_pres() {
+        let l = &regions::versions::load()[Skill::Hard.index()][3][1];
+        let boites = |secs: u32| gagnees(2, secs <= temps_vise(Skill::Hard, 2, l), false);
+        assert_eq!((boites(73), boites(74)), (3, 2));
     }
 
     #[test]

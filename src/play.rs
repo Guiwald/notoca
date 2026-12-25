@@ -949,7 +949,7 @@ impl Play {
         // Au moins une seconde : 0 veut dire « pas de record » dans la sauvegarde.
         let secs = (self.elapsed.round() as u32).max(1);
         let errors = self.errors_total();
-        let under = secs <= self.level.target_secs();
+        let under = secs <= self.temps_vise();
         // Les croix automatiques (🪄) : la grille compte comme finie, mais sans étoiles ; ses temps vont dans un
         // tableau à part. Seuls la campagne (hors Lucifer), la réserve et le défi les permettent (une reprise
         // d'avant la v1.0 ne compte pas ailleurs).
@@ -1221,6 +1221,14 @@ impl Play {
         match self.kind {
             PlayKind::Campaign(s, i) if crate::boites::concerne(s) => Some((s, i)),
             _ => None,
+        }
+    }
+
+    /// Le temps à tenir, en secondes : celui de la boîte dorée pour l'ardue, celui de la troisième étoile ailleurs.
+    fn temps_vise(&self) -> u32 {
+        match self.boites() {
+            Some((s, _)) => regions::versions::temps_vise(s, self.version, &self.level),
+            None => self.level.target_secs(),
         }
     }
 
@@ -2031,7 +2039,7 @@ impl Play {
         if self.version == 2 {
             // L'ardue : le temps de la boîte dorée, toujours à l'écran. Passé ce temps, le coffre s'éteint.
             let secs = self.outcome.as_ref().map_or(self.elapsed.round() as u32, |o| o.secs);
-            let but = self.level.target_secs();
+            let but = self.temps_vise();
             let encore = secs <= but;
             crate::boites::icone(3, vec2(58.0, y + 20.0), 42.0, encore, u.bg_top, u.ink);
             let txt = format!("{} / {}", fmt_time(secs), fmt_time(but));
@@ -3008,7 +3016,7 @@ impl Play {
             let lines = [
                 (true, tr(ctx.lang, T::Solved).to_string()),
                 (o.errors == 0, tr(ctx.lang, T::NoMistake).to_string()),
-                (o.under, fill(tr(ctx.lang, T::UnderTime), &[&fmt_time(self.level.target_secs())])),
+                (o.under, fill(tr(ctx.lang, T::UnderTime), &[&fmt_time(self.temps_vise())])),
             ];
             // Croix automatiques : à la place des étoiles, la baguette et une phrase ; le temps compte dans
             // le tableau 🪄, à part.
@@ -3120,7 +3128,7 @@ impl Play {
         }
         let trop_tard = self.version == 2 && !o.under && !o.wand && n < 3;
         let (txt, col) = if trop_tard {
-            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::TropTard), &[&fmt_time(self.level.target_secs())])), rgb(190, 66, 52))
+            (format!("{} · {}", fmt_time(o.secs), fill(tr(ctx.lang, T::TropTard), &[&fmt_time(self.temps_vise())])), rgb(190, 66, 52))
         } else if o.record {
             (format!("{} · {}", fmt_time(o.secs), tr(ctx.lang, T::NewRecord)), u.accent)
         } else if self.best_before > 0 {

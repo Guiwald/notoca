@@ -3,7 +3,7 @@
 //! `boites_easy_suite.json`, `boites_medium.json`, `boites_hard.json` et `boites_expert.json`, fabriqués par
 //! `examples/genboites_tous.rs`. La version normale est la grille publiée, inchangée ; Lucifer n'a qu'elle.
 
-use crate::campaign::Level;
+use crate::campaign::{Level, Skill};
 use nanoserde::DeJson;
 
 /// Les premiers niveaux de Facile, ceux du premier essai : leurs grilles et leurs temps ont leur propre place.
@@ -30,10 +30,21 @@ pub fn load() -> Vec<Vec<[Level; 2]>> {
     ]
 }
 
+/// Le temps à tenir (secondes) pour une version d'un niveau : 0 normale, 1 corsée, 2 ardue. C'est `target_secs`, sauf
+/// pour l'ardue de Difficile et d'Expert, trop large avec trois vies : 40 %, au plus proche. Le jeu ne lit le temps de
+/// la boîte dorée qu'ici ; `target_secs` reste la troisième étoile, les médailles et le Chrono.
+pub fn temps_vise(skill: Skill, version: u8, l: &Level) -> u32 {
+    let t = l.target_secs();
+    match (version, skill) {
+        (2, Skill::Hard | Skill::Expert) => (t * 2 + 2) / 5,
+        _ => t,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::campaign::{self, Skill};
+    use crate::campaign;
     use crate::human::{self, Tech};
 
     /// Les vingt grilles : même taille que la normale, une seule solution, dans leur fenêtre, jamais d'Impasse, et
@@ -59,6 +70,26 @@ mod tests {
             assert!(s[0] != s[1] && s[1] != s[2] && s[0] != s[2], "niveau {} : deux solutions pareilles", i + 1);
             assert!(n.score < paire[0].score && paire[0].score < paire[1].score);
             assert!((60..=80).contains(&paire[1].target_secs()), "le temps doré du niveau {}", i + 1);
+        }
+    }
+
+    /// Le temps de la boîte dorée : 40 % en Difficile et en Expert, inchangé ailleurs. `target_secs` ne bouge pas.
+    #[test]
+    fn le_temps_dore_est_plus_court_en_difficile_et_en_expert() {
+        let v = load();
+        let d4 = &v[Skill::Hard.index()][3][1];
+        assert_eq!((d4.target_secs(), temps_vise(Skill::Hard, 2, d4)), (183, 73), "Difficile 4 : 3:03 devient 1:13");
+        assert_eq!((d4.medal(100), d4.medal(101), d4.medal(183), d4.medal(184)), (3, 2, 2, 1), "les médailles ne bougent pas");
+        for sk in [Skill::Easy, Skill::Medium, Skill::Hard, Skill::Expert] {
+            for (n, [c, a]) in campaign::load(sk).iter().zip(&v[sk.index()]) {
+                assert_eq!((temps_vise(sk, 0, n), temps_vise(sk, 1, c)), (n.target_secs(), c.target_secs()));
+                let (avant, dore) = (a.target_secs(), temps_vise(sk, 2, a));
+                if matches!(sk, Skill::Hard | Skill::Expert) {
+                    assert_eq!(dore, (avant as f64 * 0.4).round() as u32);
+                } else {
+                    assert_eq!(dore, avant);
+                }
+            }
         }
     }
 

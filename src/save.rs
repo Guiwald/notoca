@@ -1065,6 +1065,22 @@ mod tests {
         assert_eq!(relue.level_stars(Skill::Easy, 6), 3);
     }
 
+    /// Une boîte dorée gagnée avant que le temps de l'ardue raccourcisse (essai n° 7) reste gagnée, et son temps aussi,
+    /// même rejouée trop lentement pour le nouveau.
+    #[test]
+    fn une_doree_d_avant_le_nouveau_temps_reste() {
+        let l = &regions::versions::load()[Skill::Hard.index()][3][1];
+        let (vise, avant) = (regions::versions::temps_vise(Skill::Hard, 2, l), 150);
+        assert!(avant > vise && avant <= l.target_secs());
+        let mut s = SaveData::parse(V011).unwrap();
+        s.version_won(Skill::Hard, 3, 2, 3, avant, true);
+        let mut s = SaveData::parse(&s.to_json()).unwrap();
+        let etoiles = s.stars_total;
+        assert_eq!((s.level_stars(Skill::Hard, 3), s.version_best(Skill::Hard, 3, 2)), (3, avant));
+        s.version_won(Skill::Hard, 3, 2, crate::boites::gagnees(2, false, false), 160, true);
+        assert_eq!((s.level_stars(Skill::Hard, 3), s.version_best(Skill::Hard, 3, 2), s.stars_total), (3, avant, etoiles));
+    }
+
     /// Une sauvegarde telle que l'écrivait l'essai n° 2 : des boîtes aux dix premiers niveaux de Facile (0, 1, 2 et 3),
     /// de vraies étoiles partout ailleurs, une corsée en cours. Aucun des champs nouveaux.
     const ESSAI_2: &str = r#"{"lang":"fr","skill":1,"stars":[[1,2,3,0,3,1,0,0,0,2,3,2,3],[3,2,0,1],[3],[2,3],[1,3]],"best":[[41,60,52,0,70,33,0,0,0,80,90,95,99],[120,130,0,140],[300],[400,410],[500,600]],"campaign_ver":CAMPAGNES,"universe":"pre","owned":["uni:pre"],"stars_total":40,"solved_total":22,"perfect_total":9,"tips":["tuto_done"],"auto_best":[[0,0,0,0,0,0,0,0,0,0,0,0,0,77],[],[],[],[]],"boites_best":[[0,71,66,0,80],[0,0,58,0,64]],"geo_earned":true,"amb_base":true,"current":{"mode":0,"skill":0,"level":5,"version":1,"stars":[2],"crosses":[0,1],"auto":[],"wrong":[],"errors":0,"hints":0,"elapsed":12.5}}"#;
