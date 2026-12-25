@@ -261,7 +261,7 @@ static NOMS: &[[&str; 6]] = &[
     ["Les Machines volantes", "The Flying Machines", "Le Macchine volanti", "Las Máquinas voladoras", "Les Màquines voladores", ""],
     ["Les jumelles", "+The binoculars", "Il binocolo", "+Los prismáticos", "+Els prismàtics", "+Na déshúiligh"],
     ["La valise", "The suitcase", "La valigia", "La maleta", "La maleta", "An cás"],
-    ["Le casque d'aviateur", "The flying helmet", "Il casco da aviatore", "El casco de aviador", "El casc d'aviador", ""],
+    ["Le casque d'aviateur", "The aviator's helmet", "Il casco da aviatore", "El casco de aviador", "El casc d'aviador", ""],
     ["La manche à air", "The windsock", "La manica a vento", "La manga catavientos", "La mànega de vent", "An cochall gaoithe"],
     ["Le parachute", "The parachute", "Il paracadute", "El paracaídas", "El paracaigudes", "An paraisiút"],
     ["Le deltaplane", "The hang-glider", "Il deltaplano", "El ala delta", "L'ala delta", "An faoileoir foluana"],
