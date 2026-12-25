@@ -72,16 +72,11 @@ pub struct Audio {
     pub enabled: bool,
     /// Le volume des effets, de 0 à 1 ; les tics et les notes des pièces le suivent (24/12/2026).
     pub fx: f32,
-    /// L'essai du son de la croix : le choix et ses sons.
-    #[cfg(feature = "croix-essai")]
-    pub essai: crate::croix_choix::Sons,
 }
 
 impl Audio {
     pub fn silent() -> Audio {
         Audio {
-            #[cfg(feature = "croix-essai")]
-            essai: Default::default(),
             sounds: Vec::new(), scales: Vec::new(), ticks: Vec::new(), alt: None, ambient: None, amb: 0.0, enabled: false, fx: 1.0,
         }
     }
@@ -120,8 +115,6 @@ impl Audio {
             }
         }
         Audio {
-            #[cfg(feature = "croix-essai")]
-            essai: crate::croix_choix::charger().await,
             sounds, scales, ticks, alt: None, ambient: None, amb: 0.0, enabled: true, fx: 1.0,
         }
     }
@@ -141,21 +134,13 @@ impl Audio {
         !self.sounds.is_empty()
     }
 
-    /// Une croix enlevée : la goutte à l'envers (dans l'essai du son de la croix, celui qui va avec le son choisi).
+    /// Une croix enlevée : la goutte à l'envers.
     pub fn uncross(&self) {
-        #[cfg(feature = "croix-essai")]
-        if self.enabled && self.fx > 0.0 && self.essai.jouer(false, self.fx) {
-            return;
-        }
         self.play(Sfx::Uncross);
     }
 
     pub fn play_vol(&self, kind: Sfx, volume: f32) {
         if !self.enabled || self.fx <= 0.0 {
-            return;
-        }
-        #[cfg(feature = "croix-essai")]
-        if kind == Sfx::Cross && self.essai.jouer(true, volume * self.fx) {
             return;
         }
         if let Some((_, s)) = self.sounds.iter().find(|(k, _)| *k == kind) {
@@ -645,7 +630,8 @@ fn synth_drop(de: f32, a: f32, dur: f32, gain: f32) -> Vec<f32> {
         .collect()
 }
 
-/// La croix posée : le niveau de la Goutte de l'essai n° 6.
+/// La croix posée : la « Goutte », choisie par le propriétaire parmi quatre sons, au niveau de l'essai
+/// n° 6 (24/12/2026). Une octave qui monte, de la à la : la note est dans la gamme de tous les univers.
 fn synth_croix() -> Vec<f32> {
     synth_drop(LA4, LA5, 0.095, 0.1860)
 }
@@ -704,14 +690,6 @@ mod tests {
     use super::*;
     use regions::ambiance::*;
 
-    /// La croix qu'on entend au départ (dans l'essai du son de la croix, le premier choix).
-    fn la_croix() -> Vec<f32> {
-        #[cfg(feature = "croix-essai")]
-        return regions::croix_essai::croix(1);
-        #[cfg(not(feature = "croix-essai"))]
-        synth_croix()
-    }
-
     fn db(v: f32) -> f32 {
         20.0 * v.log10()
     }
@@ -725,8 +703,7 @@ mod tests {
         let clic = niveau_entendu(&synth_clic());
         let n4 = niveau_entendu(&synth_tap(1200.0, 0.05, 0.3)) + db(1.0 / 3.0);
         assert!(clic + db(GAINS_EFFETS[1]) < n4 - 9.0, "le clic au 1er cran : {:.1} dB, {n4:.1} dans le n° 4", clic + db(GAINS_EFFETS[1]));
-        #[cfg(feature = "croix-essai")]
-        assert!((clic - niveau_entendu(&la_croix())).abs() < 1.5);
+        assert!((clic - niveau_entendu(&synth_croix())).abs() < 1.5);
     }
 
     /// Ce que l'oreille entend (retour du 24/12/2026 : « Musique à 1 et effets à 3, la musique est trop forte, et on
@@ -735,7 +712,7 @@ mod tests {
     #[test]
     fn la_croix_s_entend_devant_la_musique() {
         const DT: f32 = 1.0 / 60.0;
-        let croix = niveau_entendu(&la_croix());
+        let croix = niveau_entendu(&synth_croix());
         for base in [Some(BASE_CHOISIE), None] {
             for u in Univers::TOUS {
                 let b = base.map_or_else(|| Banque::pour(u, false), |x| Banque::de_base(x, u));
@@ -786,7 +763,7 @@ mod tests {
                 let pouls = figure_pouls(b.base_hz);
                 let timbre = crate::univers::UNIVERSES[k].timbre;
                 let notes: Vec<Vec<f32>> = degres.iter().map(|d| synth_note(timbre, timbre.base * 2f32.powf(*d as f32 / 12.0))).collect();
-                let (croix, reniflement, etoile, secret) = (la_croix(), synth_sniff(), synth_star(), synth_secret());
+                let (croix, reniflement, etoile, secret) = (synth_croix(), synth_sniff(), synth_star(), synth_secret());
                 let tics: Vec<Vec<f32>> = (0..7).map(synth_tic).collect();
                 for graine in 1..=100u32 {
                     // Chaque son joué : son nom, son début, son volume, et s'il est du fond (bourdons, textures, pouls),

@@ -1012,17 +1012,6 @@ pub fn locale() -> Option<String> {
     backend::locale()
 }
 
-/// Le choix de l'essai du son de la croix : un petit fichier à part, hors de la sauvegarde.
-#[cfg(feature = "croix-essai")]
-pub fn essai_croix_lire() -> Option<usize> {
-    backend::read("croix_essai").and_then(|s| s.trim().parse().ok())
-}
-
-#[cfg(feature = "croix-essai")]
-pub fn essai_croix_ecrire(k: usize) {
-    backend::write("croix_essai", &k.to_string());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1534,14 +1523,10 @@ mod backend {
     use std::path::PathBuf;
 
     fn dir() -> Option<PathBuf> {
-        // De même pour l'essai des boîtes (scripts/apk_boites_essai.sh).
+        // L'APK d'essai des boîtes (scripts/apk_boites_essai.sh) a son propre paquet, donc son propre dossier : il
+        // ne lit ni n'écrit la sauvegarde du jeu publié.
         if cfg!(all(target_os = "android", feature = "boites-essai")) {
             return Some(PathBuf::from("/data/data/fr.guiwald.boites.regions/files"));
-        }
-        // L'APK d'essai du son de la croix (scripts/apk_croix_essai.sh) a son propre paquet, donc son propre
-        // dossier : il ne lit ni n'écrit la sauvegarde du jeu publié.
-        if cfg!(all(target_os = "android", feature = "croix-essai")) {
-            return Some(PathBuf::from("/data/data/fr.guiwald.croix.regions/files"));
         }
         if cfg!(target_os = "android") {
             return Some(PathBuf::from("/data/data/fr.guiwald.regions/files"));

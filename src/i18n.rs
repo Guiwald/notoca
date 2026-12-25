@@ -379,11 +379,6 @@ table! {
     TropTard => ["Trop tard pour la dorée : {} au plus.", "Too late for the golden box: {} at most.", "Troppo tardi per la dorata: {} al massimo.", "Demasiado tarde para la dorada: {} como mucho.", "Massa tard per a la daurada: {} com a molt.", "Rómhall don bhosca órga: {} ar a mhéad."],
     DoreePropre => ["La dorée se gagne sans erreur ni indice.", "Golden box: no mistakes, no hints.", "La dorata si vince senza errori né indizi.", "La dorada se gana sin errores ni pistas.", "La daurada es guanya sense errors ni pistes.", "An bosca órga: gan bhotún ná leid."],
     DoreeTout => ["Dorée : sans erreur ni indice, en {}.", "Golden box: no mistakes or hints, in {}.", "Dorata: senza errori né indizi, entro {}.", "Dorada: sin errores ni pistas, en {}.", "Daurada: sense errors ni pistes, en {}.", "Bosca órga: gan bhotún ná leid, laistigh de {}."],
-    SonCroix => ["Son de la croix", "Cross sound", "Suono della croce", "Sonido de la cruz", "So de la creu", "Fuaim na croise"],
-    CroixActuel => ["Actuel", "Current", "Attuale", "Actual", "Actual", "Reatha"],
-    CroixGoutte => ["Goutte", "Drop", "Goccia", "Gota", "Gota", "Braon"],
-    CroixMarimba => ["Marimba", "Marimba", "Marimba", "Marimba", "Marimba", "Mairimbe"],
-    CroixPapier => ["Papier", "Paper", "Carta", "Papel", "Paper", "Páipéar"],
 }
 
 #[cfg(test)]

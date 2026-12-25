@@ -1341,10 +1341,6 @@ impl Play {
             }
             return PlayAction::None;
         }
-        #[cfg(all(feature = "croix-essai", not(feature = "boites-essai")))]
-        if !matches!(self.kind, PlayKind::Tutorial(_)) {
-            crate::croix_choix::toucher(inp, ctx);
-        }
         self.elapsed += dt;
         let before = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints);
         // Outils du bas : Annuler, Refaire, Brouillon, Indice (pas dans le tutoriel, où ils sont cachés).
@@ -1959,10 +1955,6 @@ impl Play {
         }
         if !matches!(self.kind, PlayKind::Tutorial(_)) {
             self.draw_tools(ctx, u, inp);
-            #[cfg(all(feature = "croix-essai", not(feature = "boites-essai")))]
-            if self.outcome.is_none() {
-                crate::croix_choix::dessiner(inp, ctx, u);
-            }
         }
         self.draw_hint_text(ctx, u);
         if self.loupe {

@@ -6,8 +6,6 @@ pub mod calendrier;
 pub mod campaign;
 pub mod cartes;
 pub mod chrono;
-#[cfg(feature = "croix-essai")]
-pub mod croix_essai;
 pub mod daily;
 pub mod exact;
 pub mod game;

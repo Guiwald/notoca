@@ -5,8 +5,6 @@ mod anim;
 mod apercu;
 mod boites;
 mod chrono_screen;
-#[cfg(feature = "croix-essai")]
-mod croix_choix;
 mod collection;
 mod daily_screen;
 mod effects;
@@ -1443,11 +1441,6 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
             // Les volumes (`volumes::RANGEES`), les mêmes que sur la carte de pause.
             v.extend((0..volumes::RANGEES.len() as u8).map(|k| (T::Sound, None, false, VOLUMES + k)));
         }
-        #[cfg(feature = "boites-essai")]
-        if s.sound {
-            // L'essai du son de la croix : ici plutôt que sous la grille.
-            v.push((T::SonCroix, None, false, 16));
-        }
         // Les vibrations : seulement là où le téléphone ou le navigateur sait vibrer.
         if haptique::possible() {
             v.push((T::Vibrations, None, !s.no_vibrate, 15));
@@ -1480,12 +1473,6 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                 volumes::toucher(ctx, v);
             }
             false
-        } else if id == 16 {
-            #[cfg(feature = "boites-essai")]
-            let hit = choice_row(ctx, inp, u, y, tr(ctx.lang, label), "", croix_choix::nom(ctx));
-            #[cfg(not(feature = "boites-essai"))]
-            let hit = false;
-            hit
         } else if id == 3 {
             let level = tr(ctx.lang, [T::PatternLow, T::PatternMid, T::PatternHigh][ctx.save.pattern_level.min(2) as usize]);
             choice_row(ctx, inp, u, y, tr(ctx.lang, label), tr(ctx.lang, T::PatternsDesc), level)
@@ -1521,8 +1508,6 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
                 6 => s.reduce_motion = !s.reduce_motion,
                 7 => s.quick_replay = !s.quick_replay,
                 8 => s.left_handed = !s.left_handed,
-                #[cfg(feature = "boites-essai")]
-                16 => croix_choix::suivant(ctx),
                 15 => {
                     s.no_vibrate = !s.no_vibrate;
                     s.vibre(30);
