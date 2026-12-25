@@ -1,10 +1,14 @@
 //! Génère les campagnes dans `assets/levels_*.json`, selon `campaign::spec`.
-//! `cargo run --release --example genlevels [easy medium hard expert lucifer epreuve]`
+//! `cargo run --release --example genlevels [easy medium hard expert]`
+//! `cargo run --release --example genlevels epreuve [total] [mesure]` : la réserve de l'Épreuve, allongée jusqu'à `total`.
 //!
 //! Déterministe : chaque niveau a sa propre graine, quel que soit le nombre de fils.
 //!
 //! ⚠ Easy, Medium et Hard sont publiées et épinglées : ne jamais les régénérer sans monter leur version
 //! (`campaign::CAMPAIGN_VERSION`) et leur empreinte dans le test.
+
+#[path = "commun/etend.rs"]
+mod etend;
 
 use regions::campaign::{self, Level, Skill};
 use regions::gen;
@@ -208,27 +212,16 @@ fn make_pooled(skill: Skill) -> Vec<(Level, bool)> {
     out.into_iter().map(|x| x.unwrap()).collect()
 }
 
-/// Une liste à part (Épreuve d'entrée) : `count` grilles au même profil, toutes dans la fenêtre.
-fn make_list(name: &str, count: usize, spec: campaign::Spec, seed: u64) {
-    let t0 = Instant::now();
-    let res: Vec<(Level, bool)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = (0..count).map(|i| sc.spawn(move || make_spec(spec, seed + 7919 * i as u64))).collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    assert!(res.iter().all(|(_, ok)| *ok), "{name} : grille hors profil");
-    let levels: Vec<Level> = res.into_iter().map(|(l, _)| l).collect();
-    for l in &levels {
-        assert!(gen::check(&l.p));
-    }
-    let path = format!("assets/{name}.json");
-    std::fs::write(&path, levels.serialize_json()).unwrap();
-    println!("{name} : {count} grilles en {:.0} s → {path} ; scores {:?}", t0.elapsed().as_secs_f64(), levels.iter().map(|l| l.score).collect::<Vec<_>>());
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "epreuve") {
-        make_list("epreuve", 5, trial_spec(), 0xE9_0000);
+    if args.first().is_some_and(|a| a == "epreuve") {
+        let total = args.get(1).and_then(|a| a.parse().ok()).unwrap_or(60);
+        etend::etend("epreuve", total, args.iter().any(|a| a == "mesure"), |i| {
+            let (l, dedans) = make_spec(trial_spec(), 0xE9_0000 + 7919 * i);
+            assert!(dedans, "Épreuve {} : grille hors profil", i + 1);
+            l
+        });
+        return;
     }
     // Rien par défaut : les campagnes publiées ne se régénèrent pas par mégarde.
     let skills: Vec<Skill> = Skill::ALL.iter().copied().filter(|s| args.iter().any(|a| a == s.file_stem())).collect();

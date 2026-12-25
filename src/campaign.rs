@@ -363,12 +363,13 @@ pub fn reserve_level(reserve: &[Vec<Level>], skill: Skill, k: u32) -> Option<Lev
     Some(Level { p: crate::daily::symmetry(&list[i].p, sym), ..list[i].clone() })
 }
 
-/// La Porte de Lucifer : sa réserve de grilles (verdict §4.2), générée par `examples/genlucifer.rs`.
+/// La Porte de Lucifer : sa réserve de grilles (verdict §4.2), générée par `examples/genlucifer.rs`. On l'allonge
+/// par la fin : `genlucifer porte`.
 pub fn load_gate() -> Vec<Level> {
     Vec::<Level>::deserialize_json(include_str!("../assets/porte.json")).unwrap_or_default()
 }
 
-/// L'Épreuve d'entrée d'Expert : sa réserve de grilles (verdict §4.2).
+/// L'Épreuve d'entrée d'Expert : sa réserve de grilles (verdict §4.2), qu'on allonge par la fin : `genlevels epreuve`.
 pub fn load_trial() -> Vec<Level> {
     Vec::<Level>::deserialize_json(include_str!("../assets/epreuve.json")).unwrap_or_default()
 }
@@ -398,15 +399,40 @@ mod tests {
         assert_ne!(a.p, b.p);
     }
 
-    /// La Porte : 5 grilles 11×11 à une pièce, une Impasse au moins.
+    /// La Porte : 60 grilles 11×11 à une pièce, une ou deux Impasses, score de 150 à 260.
     #[test]
     fn gate_grids_fit_the_verdict() {
         let l = load_gate();
-        assert_eq!(l.len(), 5);
+        assert_eq!(l.len(), 60);
         for lv in &l {
             assert!(gen::check(&lv.p));
             assert_eq!((lv.p.n, lv.p.k, lv.p.knight), (11, 1, false));
             assert_eq!(lv.hardest(), Tech::Contradiction);
+            assert!((150..=260).contains(&lv.score), "score {}", lv.score);
+            let c = human::grade(&lv.p.geom(), Tech::Contradiction).uses_of(Tech::Contradiction);
+            assert!((1..=2).contains(&c), "{c} Impasses");
+        }
+    }
+
+    /// Les réserves de la Porte et de l'Épreuve : que des grilles différentes, et épinglées comme les campagnes. Un essai
+    /// prend la grille `essais % longueur` : on peut donc les allonger par la fin, jamais changer ni déplacer une grille.
+    /// Les cinq de la v1.0 sont toujours les premières, et le joueur qui les a toutes essayées continue à la sixième.
+    #[test]
+    fn entry_reserves_are_pinned() {
+        fn fnv(b: &[u8]) -> u64 {
+            b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+        }
+        // (Longueur du texte des cinq premières et son empreinte, puis l'empreinte du tout.)
+        let cas: [(&str, Vec<Level>, &str, (usize, u64), u64); 2] = [
+            ("la Porte", load_gate(), include_str!("../assets/porte.json"), (1205, 0xad46098d99224e10), 0x140c8f93c31dbda2),
+            ("l'Épreuve", load_trial(), include_str!("../assets/epreuve.json"), (960, 0x2153bad046f32a1a), 0x7f7ab8fb5e909a38),
+        ];
+        for (nom, l, texte, (longueur, cinq), tout) in cas {
+            assert_eq!(fnv(&texte.as_bytes()[..longueur]), cinq, "{nom} : les cinq premières ont changé");
+            assert_eq!(fnv(texte.as_bytes()), tout, "{nom} a changé ({:#x})", fnv(texte.as_bytes()));
+            let solutions: std::collections::HashSet<_> = l.iter().map(|lv| lv.p.solution.clone()).collect();
+            assert_eq!(solutions.len(), l.len(), "{nom} : deux grilles ont la même solution");
+            assert_eq!(5 % l.len(), 5, "{nom} : le sixième essai a sa grille");
         }
     }
 
@@ -429,11 +455,11 @@ mod tests {
         }
     }
 
-    /// L'Épreuve : 5 grilles 9×9, score de 100 à 120, Triplet exigé, rien de plus fin.
+    /// L'Épreuve : 60 grilles 9×9, score de 100 à 120, Triplet exigé, rien de plus fin.
     #[test]
     fn trial_grids_fit_the_verdict() {
         let l = load_trial();
-        assert_eq!(l.len(), 5);
+        assert_eq!(l.len(), 60);
         for lv in &l {
             assert!(gen::check(&lv.p));
             assert_eq!(lv.p.n, 9);

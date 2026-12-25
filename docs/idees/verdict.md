@@ -468,11 +468,11 @@ jour. Les médailles des manches du Chrono n'y comptent pas : elles ont leurs r�
     sans limite de temps.
   - On y accède par un bouton discret sur le cadenas d'Expert (pictogramme d'une flèche qui saute des
     marches).
-  - La réserve compte 5 grilles ; chaque essai prend la suivante. La réussite ouvre aussi Flotte.
+  - La réserve compte 60 grilles (5 jusqu'à la v1.4.2) ; chaque essai prend la suivante. La réussite ouvre aussi Flotte.
 - **Lucifer** : finir le chapitre E2 d'Expert **ou** franchir la **Porte**.
   - La Porte est une 11×11 Expert (Impasse exigée), à finir sans erreur, sans indice et sans croix
     automatiques.
-  - Elle a aussi une réserve de 5 grilles.
+  - Elle a aussi une réserve de 60 grilles (5 jusqu'à la v1.4.2).
 
 ### 4.3 Le Sentier
 

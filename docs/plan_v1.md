@@ -91,7 +91,7 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   (60 % des 121 de la dernière Difficile). `CAMPAIGN_VERSION` d'Expert : 2.
 - **Ouverture d'Expert** : les 30 premières grilles de Difficile toutes finies, ou l'Épreuve (marque
   `epreuve` dans `owned`). Lucifer : les 20 premières d'Expert, ou la Porte (marque `porte`).
-- **Épreuve** : `assets/epreuve.json` (5 grilles). Chaque essai est compté dès qu'il commence
+- **Épreuve** : `assets/epreuve.json` (5 grilles, 60 depuis la v1.5.0). Chaque essai est compté dès qu'il commence
   (`trial_tries`) ; une grille interrompue reprend au même essai.
 - **Défi du jour** : `EPOCH` = lundi 30/11/2026 (jour 20 787). Graine de la grille n° i : `0xDA11_0000 + 7919 i`.
   Liste de 1 470 grilles épinglée (`daily::tests::embedded_list_is_frozen`, empreinte `0x25217346a0980369`).
@@ -105,7 +105,8 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   10×10 ; C : Piquants longs 11×11), durcies vers une cible, filtrées au 80e centile du nombre de pas. Les Douze
   alternent A, B, C ; XIII à XXX exigent de 2 à 5 Impasses. Les grilles B ont toutes au moins 4 Impasses.
   Scores : A de 157 à 252, B de 261 à 330, C de 216 à 337. **Non éprouvées par la joueuse experte.**
-- **La Porte** : `assets/porte.json`, 5 grilles 11×11, 1 ou 2 Impasses, score de 150 à 260.
+- **La Porte** : `assets/porte.json`, 5 grilles 11×11, 1 ou 2 Impasses, score de 150 à 260. Depuis la v1.5.0,
+  60 grilles : les 55 nouvelles suivent les 5 premières, qui n'ont pas bougé (`genlucifer porte`, `genlevels epreuve`).
 - **Chrono** (`src/chrono.rs`, `examples/genchrono.rs`) : réserves de 14 manches par palier (8 au palier 12),
   graine par grille, score de 40 % du plafond au plafond. Après la réserve, les mêmes manches reviennent avec
   une symétrie des grilles.

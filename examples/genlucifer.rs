@@ -1,5 +1,6 @@
-//! Lucifer (verdict §7.3) et la Porte (§4.2) : `assets/levels_lucifer.json` et `assets/porte.json`.
-//! `cargo run --release --example genlucifer [taille du lot par type]`
+//! Lucifer (verdict §7.3) et la Porte (§4.2) : `assets/levels_lucifer.json` ou `assets/porte.json`, jamais les deux.
+//! `cargo run --release --example genlucifer [taille du lot par type]` : les trente grilles de Lucifer ;
+//! `cargo run --release --example genlucifer porte [total] [mesure]` : la réserve de la Porte, allongée jusqu'à `total`.
 //!
 //! Trois types de grilles :
 //! - A : une pièce, 11×11 ;
@@ -13,6 +14,9 @@
 //! - grilles XIII à XXX : les trois types en alternance, Impasses exigées de 2 à 5.
 //!
 //! Déterministe : chaque candidate a sa graine.
+
+#[path = "commun/etend.rs"]
+mod etend;
 
 use nanoserde::SerJson;
 use regions::campaign::Level;
@@ -105,7 +109,26 @@ fn take(pool: &mut Vec<Cand>, need: u32, target: u32) -> Option<Cand> {
     Some(pool.remove(best))
 }
 
+/// Une grille de la Porte : 11×11 à une pièce, Impasse exigée, au profil d'Expert (score de 150 à 260).
+fn porte(i: u64) -> Level {
+    let mut rng = Rng::new(0x9047_E000 + 7919 * i);
+    loop {
+        let (p, gr) = gen::generate_rules(11, 1, false, rng.f32(), Tech::Contradiction, &mut rng);
+        let (p, gr) = if gr.score < 150 { gen::harden(&p, Tech::Contradiction, 260, 150, &mut rng) } else { (p, gr) };
+        let c = gr.uses_of(Tech::Contradiction);
+        if gr.solved && (1..=2).contains(&c) && (150..=260).contains(&gr.score) {
+            return level(p, &gr);
+        }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "porte") {
+        let total = args.get(1).and_then(|a| a.parse().ok()).unwrap_or(60);
+        etend::etend("porte", total, args.iter().any(|a| a == "mesure"), porte);
+        return;
+    }
     let per: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(240);
     let t0 = Instant::now();
     let mut pools = Vec::new();
@@ -168,30 +191,5 @@ fn main() {
     let summary: Vec<String> = picked.iter().map(|(t, c)| format!("{}{}:{}", [A, B, C][*t].name, c.contra, c.level.score)).collect();
     println!("Lucifer : 30 grilles → assets/levels_lucifer.json\n  {}", summary.join(" "));
 
-    // La Porte : 5 grilles 11×11 à une pièce, Impasse exigée, au profil d'Expert (score de 150 à 260).
-    let t = Instant::now();
-    let gate: Vec<Level> = std::thread::scope(|sc| {
-        let hs: Vec<_> = (0..5u64)
-            .map(|i| {
-                sc.spawn(move || {
-                    let mut rng = Rng::new(0x9047_E000 + 7919 * i);
-                    loop {
-                        let (p, gr) = gen::generate_rules(11, 1, false, rng.f32(), Tech::Contradiction, &mut rng);
-                        let (p, gr) = if gr.score < 150 { gen::harden(&p, Tech::Contradiction, 260, 150, &mut rng) } else { (p, gr) };
-                        let c = gr.uses_of(Tech::Contradiction);
-                        if gr.solved && (1..=2).contains(&c) && (150..=260).contains(&gr.score) {
-                            return level(p, &gr);
-                        }
-                    }
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    for l in &gate {
-        assert!(gen::check(&l.p));
-    }
-    std::fs::write("assets/porte.json", gate.serialize_json()).unwrap();
-    println!("Porte : 5 grilles en {:.0} s → assets/porte.json ; scores {:?}", t.elapsed().as_secs_f64(), gate.iter().map(|l| l.score).collect::<Vec<_>>());
     println!("total {:.0} s", t0.elapsed().as_secs_f64());
 }
