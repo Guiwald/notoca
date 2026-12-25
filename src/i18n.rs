@@ -336,7 +336,7 @@ table! {
     HintBulb => ["prend une ampoule", "uses a bulb", "usa una lampadina", "gasta una bombilla", "gasta una bombeta", "úsáideann sé bolgán"],
     HintHeart => ["coûte un cœur", "costs a heart", "costa un cuore", "cuesta un corazón", "costa un cor", "cosnaíonn sé croí"],
 
-    // --- Les boîtes et le tableau (essai, Facile 1 à 10) ----------------------------------------
+    // --- Les boîtes et les tableaux ---------------------------------------------------------------
     Tableau => ["Le tableau", "The picture", "Il quadro", "El cuadro", "El quadre", "An pictiúr"],
     TableauCompte => ["{} · niveaux {} à {} · boîtes : {} / 30", "{} · levels {} to {} · boxes: {} / 30", "{} · livelli {}-{} · scatole: {} / 30", "{} · niveles {} a {} · cajas: {} / 30", "{} · nivells {} a {} · caixes: {} / 30", "{} · leibhéil {}-{} · boscaí: {} / 30"],
     NiveauxDeA => ["Niveaux {} à {}", "Levels {} to {}", "Livelli {}-{}", "Niveles {} a {}", "Nivells {} a {}", "Leibhéil {}-{}"],

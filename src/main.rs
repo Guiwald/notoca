@@ -183,6 +183,10 @@ fn start_level(ctx: &mut Ctx, skill: Skill, i: usize) -> Screen {
 /// Ouvre un niveau : une grille, ou le choix de sa version s'il a trois boîtes. `reprend` : la version en cours de ce
 /// niveau se rouvre directement.
 fn ouvre_niveau(ctx: &mut Ctx, skill: Skill, i: usize, reprend: bool) -> Screen {
+    if !niveau_ouvert(&ctx.save, skill, i) {
+        // Fermé : la liste, à la page du prochain niveau à finir.
+        return liste(skill, ctx.save.next_level(skill, ctx.campaigns[skill.index()].len()));
+    }
     if !boites::concerne(skill) {
         return start_level(ctx, skill, i);
     }
@@ -202,9 +206,26 @@ fn liste(skill: Skill, i: usize) -> Screen {
     Screen::Levels { skill, page: i / par_page(skill) }
 }
 
-/// Une campagne ouverte. (Dans l'essai des boîtes, toutes celles qui en ont le sont d'emblée, Expert comprise.)
-fn ouverte(ctx: &Ctx, skill: Skill) -> bool {
-    boites::concerne(skill) || ctx.save.skill_open(skill)
+/// Une campagne ouverte.
+fn ouverte(save: &SaveData, skill: Skill) -> bool {
+    tout_ouvert(skill) || save.skill_open(skill)
+}
+
+/// Un niveau où l'on peut entrer. Tous les chemins y passent (la liste, l'accueil, « Suivant », les tableaux) :
+/// changer la règle d'ouverture se fait ici, ou dans `SaveData::niveau_ouvert`, la règle du jeu publié.
+fn niveau_ouvert(save: &SaveData, skill: Skill, i: usize) -> bool {
+    tout_ouvert(skill) || save.niveau_ouvert(skill, i)
+}
+
+/// L'APK d'essai ouvre tout ce qui a des boîtes, Expert comprise ; Lucifer se gagne toujours.
+fn tout_ouvert(skill: Skill) -> bool {
+    boites::TOUT_OUVERT && boites::concerne(skill)
+}
+
+/// La leçon du début : au premier lancement, pour qui n'a encore rien joué. (L'APK d'essai ne la montrait pas : ses
+/// joueurs n'ont pas à y revenir.)
+fn lecon_a_faire(save: &SaveData) -> bool {
+    !save.tip_seen("tuto_done") && save.solved_total == 0 && save.current.is_none()
 }
 
 /// Un essai de la Porte : comme l'Épreuve, la grille en cours, sinon la suivante de la réserve.
@@ -302,7 +323,7 @@ async fn main() {
     // v0.1 : seul le Pré est ouvert.
     let universe = 0;
     let campaigns = Skill::ALL.iter().map(|&s| campaign::load(s)).collect();
-    let versions = if boites::ACTIF { regions::versions::load() } else { Vec::new() };
+    let versions = regions::versions::load();
     let trial = campaign::load_trial();
     let gate = campaign::load_gate();
     let daily = regions::daily::load();
@@ -336,8 +357,8 @@ async fn main() {
         ctx.save.reduce_motion = platform::prefers_reduced_motion();
         ctx.save.store();
     }
-    // Premier lancement : le tutoriel (pas dans l'essai des boîtes : il reste dans les réglages).
-    let mut screen = if ctx.save.tip_seen("tuto_done") || boites::ACTIF { Screen::Home } else { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) };
+    // Premier lancement : le tutoriel (il reste ensuite dans les réglages).
+    let mut screen = if lecon_a_faire(&ctx.save) { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) } else { Screen::Home };
     // Après l'écran de départ : le tutoriel ouvre une grille, qui arrêterait l'aperçu.
     apercu::verification_demandee();
     let mut press_pos = Vec2::ZERO;
@@ -509,7 +530,7 @@ async fn main() {
                         PlayKind::Campaign(s, i) if i + 1 < ctx.campaigns[s.index()].len() => Some(ouvre_niveau(&mut ctx, s, i + 1, false)),
                         PlayKind::Campaign(s, _) if ctx.save.reserve_open(s) => start_reserve(&mut ctx, s),
                         PlayKind::Campaign(s, _) => Some(Screen::Levels { skill: s, page: 0 }),
-                        PlayKind::Trial(_) if ouverte(&ctx, Skill::Expert) => {
+                        PlayKind::Trial(_) if ouverte(&ctx.save, Skill::Expert) => {
                             ctx.save.skill = Skill::Expert.index() as u8;
                             ctx.save.store();
                             Some(Screen::Levels { skill: Skill::Expert, page: 0 })
@@ -574,7 +595,10 @@ async fn main() {
             Screen::Tableau { tableau, de } => match tableau.ecran(&mut ctx, &inp, view, &u) {
                 tableau::Action::None => None,
                 tableau::Action::Retour => Some(de.map_or(liste(tableau.skill, tableau.d * tableau::DIX), |i| Screen::Versions(tableau.skill, i))),
-                tableau::Action::Niveau(i) => Some(Screen::Versions(tableau.skill, i)),
+                tableau::Action::Niveau(i) => {
+                    let skill = tableau.skill;
+                    Some(ouvre_niveau(&mut ctx, skill, i, false))
+                }
             },
             Screen::Trial => trial_card(&mut ctx, &inp, view, t, &u),
             Screen::Gate => gate_card(&mut ctx, &inp, view, t, &u),
@@ -1108,7 +1132,7 @@ fn title_logo(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, t: f32) -> 
 /// Une difficulté choisie mais fermée (sauvegarde ancienne, Lucifer pas encore prêt) : on revient à Difficile.
 fn fix_skill(ctx: &mut Ctx) {
     let sk = ctx.save.sk();
-    if !ouverte(ctx, sk) || (sk == Skill::Lucifer && !LUCIFER_READY) {
+    if !ouverte(&ctx.save, sk) || (sk == Skill::Lucifer && !LUCIFER_READY) {
         ctx.save.skill = Skill::Hard.index() as u8;
         ctx.save.store();
     }
@@ -1150,7 +1174,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
     let w2 = (V_W - 48.0 - 14.0) / 2.0;
     for (k, &s) in [Skill::Expert, Skill::Lucifer].iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * (w2 + 14.0), 680.0, w2, 74.0);
-        let open = ouverte(ctx, s) && (s != Skill::Lucifer || LUCIFER_READY);
+        let open = ouverte(&ctx.save, s) && (s != Skill::Lucifer || LUCIFER_READY);
         // Expert fermé : un bouton discret sur le cadenas mène à l'Épreuve d'entrée ; Lucifer fermé, à la Porte.
         let leap = vec2(r.right() - 40.0, r.center().y);
         if !open && ui::round_button_clicked(inp, leap, 26.0) {
@@ -1294,8 +1318,7 @@ fn levels(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe,
             break;
         }
         let r = Rect::new(x0 + (k % 5) as f32 * (cell + gap), y0 + (k / 5) as f32 * (cell + gap + 26.0), cell, cell);
-        // (Dans l'essai, les niveaux à boîtes sont ouverts d'emblée.)
-        let open = ctx.save.level_open(skill, i) || a_boites;
+        let open = niveau_ouvert(&ctx.save, skill, i);
         let st = ctx.save.level_stars(skill, i);
         let done = ctx.save.level_done(skill, i);
         let col = if !open { shade(u.panel, 0.85) } else if done { u.panel } else { u.accent };
@@ -1873,5 +1896,29 @@ mod tests {
         assert_eq!(sols.len(), 1);
         let mine = LOGO_SOLUTION.iter().enumerate().fold(0u128, |m, (r, &c)| m | (1u128 << (r * 4 + c)));
         assert_eq!(sols[0], mine);
+    }
+
+    /// Le jeu publié s'ouvre peu à peu ; l'APK d'essai ouvre tout, sauf Lucifer.
+    #[test]
+    fn ce_qui_est_ouvert() {
+        let s = SaveData::default();
+        assert!(niveau_ouvert(&s, Skill::Easy, 2) && ouverte(&s, Skill::Hard));
+        for (skill, i) in [(Skill::Easy, 3), (Skill::Hard, 49), (Skill::Expert, 0)] {
+            assert_eq!(niveau_ouvert(&s, skill, i), boites::TOUT_OUVERT, "{skill:?} {i}");
+        }
+        assert_eq!(ouverte(&s, Skill::Expert), boites::TOUT_OUVERT);
+        assert!(!ouverte(&s, Skill::Lucifer) && !niveau_ouvert(&s, Skill::Lucifer, 0));
+    }
+
+    /// La leçon : pour une partie neuve, jamais pour qui a déjà joué (l'APK d'essai ne la marquait pas faite).
+    #[test]
+    fn la_lecon_du_debut() {
+        let mut s = SaveData::default();
+        assert!(lecon_a_faire(&s));
+        s.version_won(Skill::Easy, 0, 0, 1, 90, true);
+        assert!(!lecon_a_faire(&s));
+        let mut s = SaveData::default();
+        s.mark_tip("tuto_done");
+        assert!(!lecon_a_faire(&s));
     }
 }

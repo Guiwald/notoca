@@ -1,10 +1,9 @@
-//! Les trois boîtes d'un niveau (essai, de Facile à Expert) : la règle, le dessin des boîtes, le choix de la version et
+//! Les trois boîtes d'un niveau (de Facile à Expert) : la règle, le dessin des boîtes, le choix de la version et
 //! l'ouverture. Menthe : finir. Lilas : finir la version corsée. Dorée : finir l'ardue sous le temps affiché,
 //! sans erreur ni indice.
 //!
-//! Tout est derrière [`ACTIF`] (la fonctionnalité Cargo « boites-essai ») : sans elle, rien de ceci ne se voit. La
-//! forme des boîtes tient dans trois fonctions ([`corps`], [`couvercle`], [`ruban_de`]) : la changer ne touche à rien
-//! d'autre. Le ruban qui les ferme, et comment il s'enlève : `noeud.rs`.
+//! La forme des boîtes tient dans trois fonctions ([`corps`], [`couvercle`], [`ruban_de`]) : la changer ne touche à
+//! rien d'autre. Le ruban qui les ferme, et comment il s'enlève : `noeud.rs`.
 
 use macroquad::prelude::*;
 
@@ -22,11 +21,13 @@ use crate::Ctx;
 use regions::campaign::Skill;
 use regions::versions::temps_vise;
 
-pub const ACTIF: bool = cfg!(feature = "boites-essai");
+/// L'APK d'essai (la fonctionnalité Cargo « boites-essai ») ouvre d'emblée tous les niveaux à boîtes. C'est sa seule
+/// différence de jeu avec la version publiée.
+pub const TOUT_OUVERT: bool = cfg!(feature = "boites-essai");
 
 /// Les niveaux de cette campagne ont trois versions et trois boîtes : toutes, sauf Lucifer.
 pub fn concerne(skill: Skill) -> bool {
-    ACTIF && skill != Skill::Lucifer
+    skill != Skill::Lucifer
 }
 
 /// Les boîtes que donne une grille finie : celle de sa version, et celles des plus faciles. `version` : 0 normale, 1
@@ -742,7 +743,7 @@ mod tests {
     #[test]
     fn partout_sauf_lucifer() {
         for s in Skill::ALL {
-            assert_eq!(concerne(s), ACTIF && s != Skill::Lucifer);
+            assert_eq!(concerne(s), s != Skill::Lucifer);
         }
     }
 

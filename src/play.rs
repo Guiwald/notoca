@@ -1025,10 +1025,11 @@ impl Play {
             // victoire soit enregistrée (jusqu'à la v1.4.2, lu après : aucune grille de campagne ne comptait).
             let first_secret = match self.kind {
                 PlayKind::Campaign(skill, i) if self.version == 0 => first && !ctx.save.level_done(skill, i),
+                PlayKind::Campaign(skill, i) => first && !ctx.save.version_finie_auto(skill, i, self.version),
                 _ => first,
             };
             match self.kind {
-                PlayKind::Campaign(..) if wand && self.version > 0 => ctx.save.solved_total += 1,
+                PlayKind::Campaign(s, i) if wand && self.version > 0 => ctx.save.version_won_auto(s, i, self.version),
                 PlayKind::Campaign(s, i) if self.version > 0 => ctx.save.version_won(s, i, self.version, stars, secs, errors == 0),
                 PlayKind::Campaign(skill, i) if wand => {
                     ctx.save.campaign_won_auto(skill, i, secs);
