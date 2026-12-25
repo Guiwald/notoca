@@ -455,8 +455,9 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     signée avec la clé de release, même certificat que la v1.4.1 : elle s'installe par-dessus et garde la
     sauvegarde. Non vérifié : un vrai téléphone ; sur Android, la vibration d'une pièce refusée réglage
     allumé et celle d'une grille résolue (vue seulement dans le navigateur).
-- **v1.5.0 préparée, en local, pas publiée** (25/12/2026, branche `version-1.5` ; demande du propriétaire : les boîtes et
-  « Donner mon avis », « Oui, les deux »). Publier attend son feu vert.
+- **v1.5.0 publiée et vérifiée** (26/12/2026, tag `v1.5.0` sur `c60fbea`, versionCode 42,
+  https://github.com/Guiwald/notoca/releases/tag/v1.5.0 ; feu vert du propriétaire : « tu peux publier la 1.5 »).
+  Préparée le 25/12 sur la branche `version-1.5` ; sa demande : les boîtes et « Donner mon avis », « Oui, les deux ».
   - **Trois boîtes par niveau**, de Facile à Expert : la même grille en version normale, corsée, puis ardue, au lieu des
     étoiles. La dorée se gagne sans erreur ni indice, et dans le temps affiché. Lucifer garde ses flammes. Un niveau fini
     dans n'importe quelle version ouvre la suite, comme en v1.4.2 (`SaveData::niveau_ouvert`, seule règle).
@@ -475,5 +476,17 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     macroquad 0.4.16 avec sa propre correction, pas encore publiée (`vendor/macroquad/NOTOCA.md`).
   - L'option de compilation `boites-essai` ne fait plus que l'APK d'essai (`scripts/apk_boites_essai.sh`) : son paquet, son
     dossier de sauvegarde, son icône, et tous les niveaux ouverts. L'option `croix-essai` n'existe plus.
+  - **Publiée** le 26/12 : main poussé à `c60fbea`, runs Web et Android au vert, site redéployé (cache du service worker
+    en 1.5.0, le jeu se recharge hors ligne). L'APK du push (1.5.0-dev.41, clé de release) installée sur l'émulateur
+    par-dessus la v1.4.2 publiée, avec une sauvegarde jouée dans la v1.4.2 : chaque niveau fini vaut une boîte menthe, le
+    Sentier reste à 40 puis passe à 41 à la boîte suivante, la grille en cours reprend et se finit, les niveaux s'ouvrent
+    peu à peu, le rideau se lève, « Donner mon avis » part de la pause et des réglages avec la bonne version et le bon
+    commit ; aucun plantage. Tag annoté `v1.5.0`, run Android du tag au vert (APK et Release). Release marquée Latest,
+    avec ses notes : `notoca-v1.5.0.apk` (7 531 533 octets, `fr.guiwald.regions`, versionCode 42, versionName 1.5.0,
+    arm64-v8a et armeabi-v7a, permission VIBRATE), signée avec la clé de release, même certificat que la v1.4.2 : elle
+    s'installe par-dessus et garde la sauvegarde. Ses `libregions.so` et son `classes.dex` sont identiques, octet pour
+    octet, à ceux de l'APK essayée. Non vérifié : l'APK publiée elle-même sur un vrai téléphone (le propriétaire a
+    essayé l'APK d'essai n° 8, même code, autre paquet) ; la version 32 bits ; un premier lancement sur un vrai
+    téléphone ; la page d'avis dans Chrome sur Android, et l'envoi d'un avis.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
