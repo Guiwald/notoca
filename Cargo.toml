@@ -31,6 +31,8 @@ nanoserde = "0.2"
 # Android, la 0.2.8 plantait au lancement quand la sortie audio ne s'ouvrait pas.
 [patch.crates-io]
 quad-snd = { path = "vendor/quad-snd" }
+# macroquad : la 0.4.16, avec sa propre correction de l'atlas des lettres (voir vendor/macroquad/NOTOCA.md).
+macroquad = { path = "vendor/macroquad" }
 
 [profile.release]
 opt-level = 3
