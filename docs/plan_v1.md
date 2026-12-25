@@ -469,6 +469,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Le son** : la croix est une goutte douce, la musique s'entend dès l'ouverture, et il reste deux réglages, « Musique » et
     « Effets sonores », aussi sur la pause.
   - **La Porte et l'Épreuve** : 60 grilles chacune, au lieu de 5.
+  - **La mémoire** : le jeu en prend moins que la v1.4.2 (86 Mo au lieu de 144 à l'accueil, sur l'émulateur). macroquad
+    doublait sans raison l'image qui contient les lettres ; après la leçon d'un nouveau joueur, la 1.5.0 montait à 1,1 Go, et
+    le titre de l'accueil devenait noir. Le défaut était déjà dans la v1.4.2, moins fort (343 Mo). Corrigé par une copie de
+    macroquad 0.4.16 avec sa propre correction, pas encore publiée (`vendor/macroquad/NOTOCA.md`).
   - L'option de compilation `boites-essai` ne fait plus que l'APK d'essai (`scripts/apk_boites_essai.sh`) : son paquet, son
     dossier de sauvegarde, son icône, et tous les niveaux ouverts. L'option `croix-essai` n'existe plus.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
