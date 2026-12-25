@@ -31,6 +31,12 @@ mkdir -p target/essai
 # L'icône de l'essai : celle du jeu avec une pastille à la boîte (une copie sous target/, android/res n'est que
 # lu), pour la distinguer du jeu publié sur le téléphone.
 python3 scripts/icone_boites.py android/res target/essai/res
+# Le commit que « Donner mon avis » envoie, lu avant de toucher à Cargo.toml (sinon il finirait par « -dirty »).
+if [ -z "${RETOURS_COMMIT:-}" ]; then
+  RETOURS_COMMIT=$(git rev-parse --short=12 HEAD)
+  git diff --quiet HEAD || RETOURS_COMMIT="$RETOURS_COMMIT-dirty"
+fi
+export RETOURS_COMMIT
 cp Cargo.toml target/essai/Cargo.toml.avant-apk
 trap 'mv target/essai/Cargo.toml.avant-apk Cargo.toml' EXIT
 sed -i.tmp -e "s/^package_name = \"fr.guiwald.regions\"/package_name = \"$PKG\"/" \
