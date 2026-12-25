@@ -461,8 +461,8 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     étoiles. La dorée se gagne sans erreur ni indice, et dans le temps affiché. Lucifer garde ses flammes. Un niveau fini
     dans n'importe quelle version ouvre la suite, comme en v1.4.2 (`SaveData::niveau_ouvert`, seule règle).
   - **Une sauvegarde de la v1.4.2** : chaque niveau fini y vaut une boîte menthe, une seule fois ; ses temps, son univers, ses
-    réglages et sa grille en cours ne bougent pas. Ce qui était ouvert le reste. Le compteur du Sentier baisse (une étoile
-    devient une boîte), mais les cadeaux déjà reçus restent.
+    réglages et sa grille en cours ne bougent pas. Ce qui était ouvert le reste. Le compteur du Sentier ne baisse
+    pas : la différence entre les étoiles et les boîtes reste un acquis (`SaveData::sentier_acquis`), compté une seule fois.
   - **Vingt tableaux**, un par dizaine de niveaux, dans un cadre doré. Chacun est derrière un rideau de musée jusqu'à
     son premier niveau, et c'est le joueur qui le lève (`SaveData::rideau`, `src/rideau.rs`).
   - **« Donner mon avis »** dans la pause et les réglages (module `src/retours/`, lignes marquées `module-retours`).

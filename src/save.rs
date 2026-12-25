@@ -247,6 +247,9 @@ pub struct SaveData {
     pub rideaux: Vec<u8>,
     /// Les étoiles d'avant les boîtes sont devenues des boîtes (une seule fois : [`SaveData::etoiles_en_boites`]).
     pub boites_partout: bool,
+    /// Ce que le Sentier comptait de plus avant cette conversion : la barre ne baisse pas à la mise à jour. Zéro pour une
+    /// partie commencée avec les boîtes. Seul le Sentier l'ajoute ([`SaveData::sentier_stars`]) : ce ne sont pas des boîtes.
+    pub sentier_acquis: u32,
     /// Nombre de déblocages déjà vus dans la Vitrine (le point des nouveautés).
     pub vitrine_seen: u32,
     /// La réserve libre (après la dernière grille de chaque campagne) : grilles déjà gagnées, par difficulté,
@@ -467,6 +470,7 @@ impl Default for SaveData {
             versions_auto: Vec::new(),
             rideaux: Vec::new(),
             boites_partout: false,
+            sentier_acquis: 0,
             vitrine_seen: 0,
             reserve_won: Vec::new(),
             reserve_open: Vec::new(),
@@ -655,11 +659,13 @@ impl SaveData {
     /// L'arrivée des boîtes (v1.5). Le compte des boîtes tient dans `stars`, où une sauvegarde d'avant a de vraies
     /// étoiles : trois étoiles y deviendraient trois boîtes, la dorée comprise. Un niveau fini vaut une boîte menthe,
     /// pas plus. Une seule fois : ensuite, ce sont des boîtes. Lucifer n'en a pas, ses étoiles restent. Une boîte lilas
-    /// ou dorée gagnée dans l'essai se reconnaît au temps de sa version : elle reste.
+    /// ou dorée gagnée dans l'essai se reconnaît au temps de sa version : elle reste. Le Sentier garde la différence
+    /// comme un acquis.
     fn etoiles_en_boites(&mut self) -> bool {
         if self.boites_partout {
             return false;
         }
+        let sentier = self.sentier_stars();
         for skill in Skill::ALL {
             if skill == Skill::Lucifer {
                 continue;
@@ -670,6 +676,7 @@ impl SaveData {
                 *s = (*s).min(gagnees);
             }
         }
+        self.sentier_acquis += sentier - self.sentier_stars();
         self.boites_partout = true;
         true
     }
@@ -995,10 +1002,10 @@ impl SaveData {
         true
     }
 
-    /// Les étoiles du Sentier : la campagne (Facile à Expert) et les défis du jour (verdict §4.1). Recalculées
-    /// depuis les grilles : une campagne régénérée ne fausse rien.
+    /// Les étoiles du Sentier : la campagne (Facile à Expert, une par boîte), les défis du jour (verdict §4.1), et
+    /// l'acquis d'avant les boîtes. Recalculées depuis les grilles : une campagne régénérée ne fausse rien.
     pub fn sentier_stars(&self) -> u32 {
-        [Skill::Easy, Skill::Medium, Skill::Hard, Skill::Expert].iter().map(|&s| self.skill_stars(s)).sum::<u32>() + self.daily.iter().map(|r| r.stars as u32).sum::<u32>()
+        [Skill::Easy, Skill::Medium, Skill::Hard, Skill::Expert].iter().map(|&s| self.skill_stars(s)).sum::<u32>() + self.daily.iter().map(|r| r.stars as u32).sum::<u32>() + self.sentier_acquis
     }
 
     /// Une tentative de plus sur la grille Lucifer `i`.
@@ -1212,10 +1219,57 @@ mod tests {
         let mut egal = s.clone();
         egal.stars = avant.stars.clone();
         egal.boites_partout = false;
+        egal.sentier_acquis = 0;
         assert_eq!(egal.to_json(), avant.to_json());
         let mut deux = SaveData::parse(&s.to_json()).unwrap();
         assert!(!deux.upgrade());
         assert_eq!(deux.to_json(), s.to_json());
+    }
+
+    /// Le Sentier ne baisse pas à la mise à jour : la différence reste un acquis, compté une seule fois. Une boîte gagnée
+    /// ensuite vaut une étoile de plus, et les comptes de boîtes restent ceux des vraies boîtes.
+    #[test]
+    fn le_sentier_ne_baisse_pas() {
+        let objets = |s: &SaveData| regions::progress::earned(&regions::progress::Stats { sentier: s.sentier_stars(), ..Default::default() });
+        let mut v142 = SaveData::parse(&V142.replace("CAMPAGNES", &format!("{CAMPAIGN_VERSION:?}"))).unwrap();
+        v142.daily_won(DayResult { day: 20_790, played_on: 20_790, stars: 3, medal: 2, ..Default::default() });
+        for (avant, total, acquis) in [(v142.clone(), 40, 22), (essai_2(), 34, 13)] {
+            assert_eq!(avant.sentier_stars(), total);
+            let mut s = avant.clone();
+            assert!(s.upgrade());
+            assert_eq!((s.sentier_stars(), s.sentier_acquis), (total, acquis));
+            assert_eq!(objets(&s), objets(&avant), "la mise à jour seule ne donne rien, et ne reprend rien");
+            // Le lancement suivant, puis le code de secours sur un autre téléphone.
+            let code = regions::backup::to_code(&s.to_json());
+            for texte in [s.to_json(), regions::backup::from_code(&code).unwrap()] {
+                let mut relue = SaveData::parse(&texte).unwrap();
+                assert!(!relue.upgrade());
+                assert_eq!((relue.sentier_stars(), relue.to_json()), (total, s.to_json()));
+            }
+            // Un code fait avec la v1.4.2, collé dans la nouvelle version.
+            let mut colle = SaveData::parse(&regions::backup::from_code(&regions::backup::to_code(&avant.to_json())).unwrap()).unwrap();
+            colle.upgrade_public();
+            assert_eq!(colle.to_json(), s.to_json());
+        }
+        // Les boîtes gagnées ensuite, l'une après l'autre : +1 chacune ; la liste, elle, ne compte que les vraies.
+        let mut s = v142;
+        s.upgrade();
+        assert_eq!(s.skill_stars(Skill::Easy), 11, "onze boîtes menthe, pas une de plus");
+        s.version_won(Skill::Easy, 0, 1, 2, 90, true);
+        assert_eq!((s.sentier_stars(), s.skill_stars(Skill::Easy)), (41, 12), "la lilas");
+        s.version_won(Skill::Easy, 0, 2, 3, 60, true);
+        assert_eq!((s.sentier_stars(), s.skill_stars(Skill::Easy)), (42, 13), "la dorée");
+        s.version_won(Skill::Easy, 12, 0, 1, 60, true);
+        assert_eq!((s.sentier_stars(), s.skill_stars(Skill::Easy)), (43, 14), "un nouveau niveau");
+        // Une sauvegarde de l'essai, déjà convertie, et une partie neuve : pas d'acquis.
+        let mut essai = essai_2();
+        essai.boites_partout = true;
+        let total = essai.sentier_stars();
+        essai.upgrade();
+        assert_eq!((essai.sentier_acquis, essai.sentier_stars()), (0, total));
+        let mut neuve = SaveData::default();
+        neuve.upgrade();
+        assert_eq!((neuve.sentier_acquis, neuve.sentier_stars()), (0, 0));
     }
 
     /// Peu à peu : un niveau fini ouvre la suite, quelle que soit la version, même avec les croix automatiques. Expert et

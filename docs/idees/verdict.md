@@ -442,7 +442,8 @@ Le tableau des univers (§3.0) reste la référence pour les deux clés de chaqu
 - **Étoiles** : ★1 grille finie, ★2 sans erreur, ★3 sous le temps cible T.
 - **Ce qui compte pour le Sentier** :
   - les étoiles de la campagne (Facile, Moyen, Difficile, Expert : 200 grilles, donc 600 ★ au plus) ;
-  - les étoiles du défi du jour (3 par jour au plus).
+  - les étoiles du défi du jour (3 par jour au plus) ;
+  - depuis la v1.5, une boîte vaut une étoile, et une partie d'avant garde en acquis les étoiles qu'elle avait en plus.
 - **Ce qui ne compte pas** : la réserve libre (§8) et Lucifer, qui a ses propres récompenses.
 - **Médailles de temps**, avec le temps cible T de chaque grille :
 
