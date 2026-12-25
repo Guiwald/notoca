@@ -485,8 +485,10 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     avec ses notes : `notoca-v1.5.0.apk` (7 531 533 octets, `fr.guiwald.regions`, versionCode 42, versionName 1.5.0,
     arm64-v8a et armeabi-v7a, permission VIBRATE), signée avec la clé de release, même certificat que la v1.4.2 : elle
     s'installe par-dessus et garde la sauvegarde. Ses `libregions.so` et son `classes.dex` sont identiques, octet pour
-    octet, à ceux de l'APK essayée. Non vérifié : l'APK publiée elle-même sur un vrai téléphone (le propriétaire a
-    essayé l'APK d'essai n° 8, même code, autre paquet) ; la version 32 bits ; un premier lancement sur un vrai
-    téléphone ; la page d'avis dans Chrome sur Android, et l'envoi d'un avis.
+    octet, à ceux de l'APK essayée. La page d'avis a servi sur un vrai téléphone le 25/12, depuis l'APK d'essai
+    n° 8 (même code, autre paquet ; Pixel 8, Android 17, Chrome) : un avis vocal et un avis écrit du propriétaire,
+    envoyés par le lien des réglages, sont arrivés avec la bonne version et le bon commit. Non vérifié : l'APK publiée
+    elle-même sur un vrai téléphone, envoi d'un avis compris ; le lien d'avis de la pause sur un vrai téléphone ; la
+    version 32 bits ; un premier lancement sur un vrai téléphone.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
