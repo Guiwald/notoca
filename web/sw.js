@@ -2,6 +2,7 @@
 // ce qui remplace l'ancienne copie.
 const CACHE = "notoca-__VERSION__";
 const FILES = ["./", "index.html", "regions.wasm", "mq_js_bundle.js", "regions_storage.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+FILES.push("retours_calque.js"); // module-retours : le calque de la page d'avis, gardé hors ligne
 
 self.addEventListener("install", (e) => {
     e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -14,6 +14,7 @@ use crate::sfx::Sfx;
 use crate::ui::{self, Input};
 use crate::univers::{self, Universe};
 use crate::Ctx;
+mod avis; // module-retours : le lien « Donner mon avis » de la carte de pause (src/play/avis.rs)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayKind {
@@ -1541,6 +1542,7 @@ impl Play {
 
     fn update_pause(&mut self, ctx: &mut Ctx, inp: &Input) -> PlayAction {
         let (resume, restart, quit) = pause_rects();
+        if self.avis_toucher(ctx, inp) { return PlayAction::None; } // module-retours
         if let Some((_, v)) = volume_rects().into_iter().zip(crate::volumes::RANGEES).find(|(r, _)| ctx.save.sound && ui::clicked(inp, *r)) {
             crate::volumes::toucher(ctx, v);
             // La musique rallumée en cours de partie : elle commence à la reprise.
@@ -2828,10 +2830,12 @@ impl Play {
     }
 
     fn draw_pause(&self, ctx: &Ctx, u: &Universe, inp: &Input, view: Rect) {
+        if crate::avis::ouvert() { return; } // module-retours : sous la page d'avis (web), l'image jointe montre la grille, pas la carte
         let f = &ctx.fonts.main;
         draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.55));
         let [haut, bas] = volume_rects();
         let card = Rect::new(80.0, 380.0, V_W - 160.0, if ctx.save.sound { bas.bottom() + 34.0 - 380.0 } else { 520.0 });
+        let card = Rect { h: card.h + 80.0, ..card }; // module-retours : la place du lien « Donner mon avis »
         rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
         if ctx.save.sound {
             // Les volumes, sous les boutons : les mêmes rangées que dans les Réglages.
@@ -2845,6 +2849,7 @@ impl Play {
         ui::text_button(inp, ctx, a, tr(ctx.lang, T::Resume), u.accent, u.on_accent);
         ui::text_button(inp, ctx, b, tr(ctx.lang, T::Restart), shade(u.panel, 0.94), u.ink);
         ui::text_button(inp, ctx, c, tr(ctx.lang, T::Quit), shade(u.panel, 0.94), u.ink);
+        self.avis_dessiner(ctx, u, inp); // module-retours
     }
 
     /// La nuit de Lucifer : un voile sur tout sauf la grille, les étoiles des pièces justes, et l'aube à la

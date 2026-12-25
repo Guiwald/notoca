@@ -10,6 +10,7 @@ rm -rf dist && mkdir -p dist
 cp target/wasm32-unknown-unknown/release/regions.wasm dist/
 cp "$MQ_DIR/js/mq_js_bundle.js" dist/
 cp web/index.html web/regions_storage.js web/manifest.webmanifest dist/
+cp src/retours/retours_calque.js dist/  # module-retours : le calque de la page d'avis
 sed "s/__VERSION__/$VERSION-$(date +%s)/" web/sw.js > dist/sw.js
 cp web/icon-*.png dist/ 2>/dev/null || true
 ls -la dist

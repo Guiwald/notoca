@@ -131,6 +131,9 @@ jobs:
         run: |
           # cargo-quad-apk lit ANDROID_SDK_HOME avant ANDROID_HOME : on écarte toute valeur parasite du runner.
           unset ANDROID_SDK_HOME
+          # module-retours : le commit des avis ; à retirer quand un APK de la CI l'aura porté par GITHUB_SHA seul
+          export RETOURS_COMMIT="${GITHUB_SHA::12}"  # module-retours
+          echo "RETOURS_COMMIT=$RETOURS_COMMIT"  # module-retours
           cargo quad-apk build --release --nosign
           ls -la target/android-artifacts/release/apk/
 

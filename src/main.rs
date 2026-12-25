@@ -3,6 +3,7 @@
 mod android;
 mod anim;
 mod apercu;
+mod avis; // module-retours : le bouton « Donner mon avis » (src/avis.rs ; débrancher : voir ce fichier)
 mod boites;
 mod chrono_screen;
 mod collection;
@@ -20,6 +21,7 @@ mod objets;
 mod platform;
 mod play;
 mod plume;
+mod retours; // module-retours : le module Retours, copié tel quel (src/retours/, sa version dans mod.rs)
 mod save;
 mod tableau;
 mod tableaux;
@@ -459,6 +461,7 @@ async fn main() {
             last_mouse_y = None;
         }
         let inp = Input { pos: mouse, pressed, down, released: is_mouse_button_released(MouseButton::Left), press_pos, scroll };
+        let inp = avis::gestes(inp); // module-retours : aucun geste tant que la page d'avis est ouverte (web)
         t += get_frame_time().clamp(0.0, 0.1);
 
         let u = current_look(&ctx);
@@ -1566,6 +1569,7 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         ctx.audio.play(Sfx::Click);
         next = Some(Screen::Dates { edit: None });
     }
+    y = avis::reglages(ctx, inp, u, y); // module-retours : le lien « Donner mon avis », sous les boutons
     // Le code de secours : l'envoyer (feuille de partage), ou en coller un.
     y += 150.0;
     draw_text_left(f, tr(ctx.lang, T::Backup), 50.0, y, 34.0, u.ink);
