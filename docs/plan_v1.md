@@ -490,5 +490,9 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     envoyés par le lien des réglages, sont arrivés avec la bonne version et le bon commit. Non vérifié : l'APK publiée
     elle-même sur un vrai téléphone, envoi d'un avis compris ; le lien d'avis de la pause sur un vrai téléphone ; la
     version 32 bits ; un premier lancement sur un vrai téléphone.
+- **Dans `main`, pour la prochaine version** (rien de publié ; la publication attend le feu vert du propriétaire) :
+  - **Le bouton « Univers » de l'accueil devient « Récompenses »** (`T::Rewards`), dans les six langues. Demandé le
+    06/12, prêt depuis le 07/12 et oublié dans la v1.5.0 ; nom tranché par le propriétaire le 26/12 : « Oui,
+    « Récompenses » me va ». Il ouvre toujours la Vitrine, qui garde son titre et son onglet « Univers ».
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

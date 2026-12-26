@@ -1241,7 +1241,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         next = if free { start_reserve(ctx, sk) } else { Some(ouvre_niveau(ctx, sk, nl, true)) };
     }
     let bw = (V_W - 48.0 - 2.0 * 14.0) / 3.0;
-    let row = [T::Campaign, T::Universes, T::Settings];
+    let row = [T::Campaign, T::Rewards, T::Settings];
     for (k, key) in row.iter().enumerate() {
         let r = Rect::new(24.0 + k as f32 * (bw + 14.0), 1030.0, bw, 96.0);
         if ui::text_button(inp, ctx, r, tr(ctx.lang, *key), u.panel, u.ink) {

@@ -99,6 +99,9 @@ table! {
     Daily => ["Défi du jour", "Daily challenge", "Sfida del giorno", "Reto del día", "Repte del dia", "Dúshlán an lae"],
     Chrono => ["Chrono", "Time attack", "Contro il tempo", "Contrarreloj", "Contrarellotge", "Triail ama"],
     Universes => ["Univers", "Worlds", "Mondi", "Mundos", "Mons", "Domhain"],
+    // Le bouton de l'accueil qui ouvre la Vitrine (demande du propriétaire, 6/12/2026 : « Univers » y était aussi
+    // le nom du premier onglet). Même mot que « Récompense du Chrono » dans chaque langue.
+    Rewards => ["Récompenses", "Rewards", "Premi", "Premios", "Premis", "Duaiseanna"],
     Settings => ["Réglages", "Settings", "Impostazioni", "Ajustes", "Ajustos", "Socruithe"],
     Back => ["Retour", "Back", "Indietro", "Volver", "Tornar", "Ar ais"],
     Language => ["Langue", "Language", "Lingua", "Idioma", "Llengua", "Teanga"],

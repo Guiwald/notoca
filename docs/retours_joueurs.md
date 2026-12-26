@@ -303,8 +303,9 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
   Lorsque je joue une partie, j'aimerais pouvoir accéder à certaines options. en fait possibilité
   d'accéder à "settings". »
   - **Réparties le même jour par la session qui coordonne Notoca** : la musique à « Notoca — essais de
-    musique (nuit) » ; les récompenses, le nom du menu et les réglages en partie à `notoca-v1`. Restent à
-    trancher par le propriétaire : le nouveau nom du menu, et ce que montrent les réglages en partie.
+    musique (nuit) » ; les récompenses, le nom du menu et les réglages en partie à `notoca-v1`. Le nom du menu
+    est tranché depuis le 26/12 (point 3). Reste à trancher par le propriétaire : ce que montrent les réglages
+    en partie.
   - Vérifié dans le code (`src/` identique au tag `v1.3.0` et à `origin/main`) :
     1. **Une musique simple par défaut, puis gagner les suivantes.** Aujourd'hui, aucune musique d'ambiance
        au départ. La première musique d'un univers se gagne à 10 grilles gagnées dans cet univers
@@ -324,6 +325,9 @@ Ses retours, par messages au propriétaire, après ses premières parties. Véri
        jouant ». Rien ne dit à quoi sert un objet.
     3. **Le nom du menu.** À l'accueil, le bouton « Univers » (« Worlds » en anglais, `T::Universes`,
        `src/main.rs`) ouvre la Vitrine, dont le premier onglet porte le même mot (`src/collection.rs`).
+       - **Tranché le 26/12/2026**, ses mots : « Oui, « Récompenses » me va ». Fait dans `main`, pour la prochaine
+         version ; la v1.5.0 publiée dit encore « Univers ». Le bouton dit « Récompenses » (« Rewards » en
+         anglais, `T::Rewards`). La Vitrine garde son titre et son onglet « Univers ».
     4. **Les réglages pendant une partie.** La pause n'offre que Reprendre, Recommencer et Quitter
        (`src/play.rs`) ; les réglages ne s'ouvrent que depuis l'accueil.
 
