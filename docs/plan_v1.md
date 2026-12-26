@@ -230,7 +230,7 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - ne pas utiliser `emulator-5554`, qui sert à un autre projet. En démarrer un à soi :
     `emulator -avd Medium_Phone_API_37.0 -no-window -no-audio -no-snapshot -read-only -port 5580 -gpu host`,
     et l'arrêter à la fin (`adb -s emulator-5580 emu kill`) ;
-  - pour tester une langue : `adb shell cmd locale set-app-locales fr.guiwald.regions --locales fr-FR`, après
+  - pour tester une langue : `adb shell cmd locale set-app-locales fr.guiwald.notoca --locales fr-FR`, après
     `pm clear`.
 - **Nouveaux textes** : chaque ligne de `src/i18n.rs` porte les six langues. Un test vérifie les `{}`.
 
@@ -498,5 +498,17 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     Facile en espagnol), elle passait sur deux lignes et recouvrait le compteur de grilles ; le défaut était dans la
     v1.5.0. Le texte a un peu plus de largeur, et rapetisse au-delà. Un test la mesure dans les six langues. Accord du
     propriétaire le 26/12 : « Oui, corrige ».
+  - **v1.6.0 : l'identifiant Android devient `fr.guiwald.notoca`** (`9f66a9f`, demandé par le propriétaire le 26/12). Pour
+    Android, c'est une autre appli : elle s'installe à côté de l'ancienne, vide, et la partie passe par le code de secours
+    (marche à suivre dans [android.md](android.md)). Même clé de signature. Le paquet Cargo, le binaire et le wasm
+    s'appellent aussi `notoca` ; la bibliothèque Rust et les clés de sauvegarde gardent `regions`.
+    - **Vérifié** (26/12) : 208 tests, avec et sans `boites-essai`. Sur l'émulateur (Android 15), avec un APK local en clé
+      de debug : installation à côté de la 1.4.2 et de la 1.5.0 publiées, partie gardée après une fermeture forcée, code de
+      la 1.5.0 collé dans la 1.6.0 (sauvegardes identiques à l'octet près, sur une partie avancée et sur un jeu presque
+      fini), code de la 1.4.2 (même résultat que la mise à jour de la 1.4.2 vers la 1.5.0), partie gardée une fois
+      l'ancienne désinstallée. Sur le web, la 1.6.0 mise à la place des fichiers du site publié : partie identique, jeu
+      relancé hors ligne.
+    - **Non vérifié** : un vrai téléphone, la copie du code depuis une messagerie, la CI avec les nouveaux noms et l'APK
+      signée par la clé de release.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

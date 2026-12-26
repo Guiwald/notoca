@@ -21,7 +21,7 @@ on pousse sur `main` (ou on pose un tag `v*`) et on télécharge l'APK sur le t�
   `Cargo.toml` suivie de `-dev.<run>+<commit>`. La CI injecte ces deux valeurs dans sa copie de `Cargo.toml` ;
   rien à faire à la main.
 - **Réglages Android** : section `[package.metadata.android]` de `Cargo.toml` (nom du paquet
-  `fr.guiwald.regions`, nom affiché, portrait, plein écran, icône…). Pas de dossier `assets` : le jeu embarque
+  `fr.guiwald.notoca`, nom affiché, portrait, plein écran, icône…). Pas de dossier `assets` : le jeu embarque
   ses ressources avec `include_bytes!`.
 - **Icône** : `android/res/` est généré par `python3 android/make_icon.py` (Pillow). Icône adaptative
   (Android 8+), variante ronde et calque monochrome (icônes à thème d'Android 13+). Pour la changer : modifier
@@ -84,6 +84,27 @@ correspond pas à la version de `Cargo.toml`, le run le signale par un avertisse
 une clé différente : il faut d'abord désinstaller Notoca (on perd alors la progression enregistrée sur le
 téléphone). C'est pour éviter ça qu'il faut une vraie clé.
 
+## Passer de la 1.5.0 (ou d'avant) à la 1.6.0
+
+Jusqu'à la 1.5.0, l'identifiant du jeu était `fr.guiwald.regions`. Depuis la 1.6.0, c'est `fr.guiwald.notoca`. Pour
+Android, ce sont deux applis : la nouvelle s'installe **à côté** de l'ancienne, elle ne la remplace pas, et elle commence
+avec une partie vide. La partie passe de l'une à l'autre par le code de secours :
+
+1. Installer la nouvelle, sans désinstaller l'ancienne. Il y a alors deux icônes « Notoca » pareilles : à l'accueil,
+   l'ancienne a un bouton « Univers », la nouvelle a « Récompenses » à la même place.
+2. Dans l'**ancienne** : « Réglages », descendre tout en bas, « Envoyer mon code ». Dans la feuille de partage, toucher
+   l'icône « Copier » ; s'il n'y en a pas, s'envoyer le code par message, puis copier ce message en entier.
+3. Dans la **nouvelle** : elle s'ouvre sur le tutoriel ; le rond ⏭, en haut à droite, le passe. Puis « Réglages », tout en
+   bas, « Coller un code », « Remplacer ». « Progression restaurée ! » s'affiche.
+4. Vérifier sa partie dans la nouvelle, et alors seulement désinstaller l'ancienne : sa partie disparaît avec elle.
+
+Tout passe : niveaux, boîtes, tableaux, récompenses, défis, records, réglages et grille en cours. Une partie de la 1.4.2
+passe aussi : ses étoiles deviennent des boîtes, comme avec la 1.5.0. Le code existe depuis la 0.4.0. Il est long (6 000
+caractères pour une partie bien avancée, 21 000 pour un jeu presque entièrement fini), et refusé s'il en manque un bout.
+Sur le site, rien à faire : la partie y est toujours.
+
+Ensuite, les mises à jour se font de nouveau par-dessus. La clé de signature n'a pas changé.
+
 ## Créer la clé de signature (une seule fois)
 
 La clé prouve à Android que chaque nouvelle version vient du même auteur. **Si elle est perdue, plus aucune mise
@@ -141,8 +162,8 @@ $SDK/emulator/emulator -list-avds
 $SDK/emulator/emulator -avd Pixel_8 -gpu host -read-only -no-snapshot &   # -read-only : l'AVD n'est pas modifié
 $SDK/platform-tools/adb wait-for-device
 $SDK/platform-tools/adb install -r notoca.apk
-$SDK/platform-tools/adb shell am start -n fr.guiwald.regions/.MainActivity
-$SDK/platform-tools/adb logcat -d | grep -iE 'regions|FATAL|libc' | tail -50   # un plantage s'affiche ici
+$SDK/platform-tools/adb shell am start -n fr.guiwald.notoca/.MainActivity
+$SDK/platform-tools/adb logcat -d | grep -iE 'notoca|FATAL|libc' | tail -50   # un plantage s'affiche ici
 $SDK/platform-tools/adb exec-out screencap -p > capture.png
 ```
 
@@ -156,7 +177,7 @@ cargo install --locked --git https://github.com/not-fl3/cargo-quad-apk \
   --rev d411c8fe1c08339e46d7dc6b40ac04ea5e3a01b6 cargo-quad-apk
 rustup target add aarch64-linux-android armv7-linux-androideabi
 export ANDROID_HOME=~/Library/Android/sdk NDK_HOME=~/Library/Android/sdk/ndk/28.2.13676358
-cargo quad-apk build --release   # → target/android-artifacts/release/apk/regions.apk (clé de debug locale)
+cargo quad-apk build --release   # → target/android-artifacts/release/apk/notoca.apk (clé de debug locale)
 ```
 
 ## Dépannage
@@ -164,8 +185,13 @@ cargo quad-apk build --release   # → target/android-artifacts/release/apk/regi
 - **« Application non installée » / « conflit avec un paquet existant »** : la version installée est signée avec
   une autre clé (typiquement un APK de debug). Désinstaller Notoca, puis réinstaller.
 - **Le jeu s'ouvre puis se ferme** : brancher le téléphone (ou l'émulateur) et lire
-  `adb logcat -d | grep -iE 'regions|FATAL|panic'`.
+  `adb logcat -d | grep -iE 'notoca|FATAL|panic'`.
 - **Le run échoue à « Compiler l'APK »** après une mise à jour de dépendance : vérifier la version minimale de
   Rust demandée (`rust-version`) et monter `RUST_TOOLCHAIN` dans le workflow si besoin.
-- **Le dernier segment de `package_name`** (`regions`) doit rester égal au nom du binaire Cargo : cargo-quad-apk
-  en tire le nom de la bibliothèque native chargée au lancement.
+- **Le dernier segment de `package_name`** (`notoca`) doit rester égal au nom du binaire Cargo et à celui du paquet
+  Cargo : cargo-quad-apk en tire le nom de la bibliothèque native chargée au lancement, et n'applique
+  `[package.metadata.android]` qu'au binaire qui porte le nom du paquet. La bibliothèque Rust, elle, s'appelle toujours
+  `regions`.
+- **La partie n'est plus gardée d'un lancement à l'autre** : le dossier de la sauvegarde est écrit en dur dans
+  `src/save.rs` (`DOSSIER_ANDROID`) et doit suivre `package_name`. Un échec d'écriture ne dit rien ; un test compare les
+  deux.
