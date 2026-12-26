@@ -90,8 +90,10 @@ Jusqu'à la 1.5.0, l'identifiant du jeu était `fr.guiwald.regions`. Depuis la 1
 Android, ce sont deux applis : la nouvelle s'installe **à côté** de l'ancienne, elle ne la remplace pas, et elle commence
 avec une partie vide. La partie passe de l'une à l'autre par le code de secours :
 
-1. Installer la nouvelle, sans désinstaller l'ancienne. Il y a alors deux icônes « Notoca » pareilles : à l'accueil,
-   l'ancienne a un bouton « Univers », la nouvelle a « Récompenses » à la même place.
+1. Installer la nouvelle, sans désinstaller l'ancienne. Il y a alors deux icônes « Notoca » pareilles : l'ancienne montre
+   sa partie, la nouvelle s'ouvre sur le tutoriel. Une fois la partie passée, c'est le bouton entre « Campagne » et
+   « Réglages » qui les distingue : « Univers » dans l'ancienne, « Récompenses » dans la nouvelle (en espagnol, « Mundos »
+   et « Premios »). « Infos sur l'appli », dans Android, donne aussi la version.
 2. Dans l'**ancienne** : « Réglages », descendre tout en bas, « Envoyer mon code ». Dans la feuille de partage, toucher
    l'icône « Copier » ; s'il n'y en a pas, s'envoyer le code par message, puis copier ce message en entier.
 3. Dans la **nouvelle** : elle s'ouvre sur le tutoriel ; le rond ⏭, en haut à droite, le passe. Puis « Réglages », tout en
