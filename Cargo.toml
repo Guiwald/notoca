@@ -27,6 +27,10 @@ boites-essai = []
 macroquad = { version = "0.4.16", default-features = false, features = ["audio"] }
 nanoserde = "0.2"
 
+# Pour les tests seulement : mesurer un texte avec la police du jeu. C'est la bibliothèque de macroquad.
+[dev-dependencies]
+fontdue = "0.9"
+
 # quad-snd (le son de macroquad) : copie corrigée de la 0.2.8 dans vendor/quad-snd (voir NOTOCA.md). Sous
 # Android, la 0.2.8 plantait au lancement quand la sortie audio ne s'ouvrait pas.
 [patch.crates-io]

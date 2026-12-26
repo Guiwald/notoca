@@ -494,5 +494,9 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **Le bouton « Univers » de l'accueil devient « Récompenses »** (`T::Rewards`), dans les six langues. Demandé le
     06/12, prêt depuis le 07/12 et oublié dans la v1.5.0 ; nom tranché par le propriétaire le 26/12 : « Oui,
     « Récompenses » me va ». Il ouvre toujours la Vitrine, qui garde son titre et son onglet « Univers ».
+  - **La description de la difficulté tient sur une ligne** à l'accueil. Trop longue (Difficile en français et en espagnol,
+    Facile en espagnol), elle passait sur deux lignes et recouvrait le compteur de grilles ; le défaut était dans la
+    v1.5.0. Le texte a un peu plus de largeur, et rapetisse au-delà. Un test la mesure dans les six langues. Accord du
+    propriétaire le 26/12 : « Oui, corrige ».
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

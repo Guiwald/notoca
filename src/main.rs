@@ -115,6 +115,11 @@ fn skill_desc(s: Skill) -> T {
     [T::EasyDesc, T::MediumDesc, T::HardDesc, T::ExpertDesc, T::LuciferDesc][s.index()]
 }
 
+/// La description de la difficulté, à l'accueil, tient sur une ligne : une deuxième recouvrirait le compteur de
+/// grilles. Au-delà de cette largeur (un peu moins que les boutons), elle rapetisse.
+const DESC_TAILLE: f32 = 25.0;
+const DESC_LARGEUR: f32 = V_W - 60.0;
+
 /// Difficultés ouvertes dès le début.
 const OPEN_SKILLS: [Skill; 3] = [Skill::Easy, Skill::Medium, Skill::Hard];
 /// Lucifer est prêt (grilles curées, mise en scène) depuis la v0.3.
@@ -1221,7 +1226,8 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
         ctx.save.store();
     }
     let sk = ctx.save.sk();
-    text_wrap_c(f, tr(ctx.lang, skill_desc(sk)), V_W * 0.5, 772.0, 25.0, V_W - 100.0, alpha(u.ink, 0.7));
+    let desc = tr(ctx.lang, skill_desc(sk));
+    text_c(f, desc, V_W * 0.5, 788.25, fit_size(f, desc, DESC_TAILLE, DESC_LARGEUR), alpha(u.ink, 0.7));
     let count = ctx.campaigns[sk.index()].len();
     let done = ctx.save.done_count(sk);
     let prog = fill(tr(ctx.lang, T::LevelsDone), &[&done.to_string(), &count.to_string()]);
@@ -1903,6 +1909,19 @@ mod tests {
         assert_eq!(sols.len(), 1);
         let mine = LOGO_SOLUTION.iter().enumerate().fold(0u128, |m, (r, &c)| m | (1u128 << (r * 4 + c)));
         assert_eq!(sols[0], mine);
+    }
+
+    /// La description de chaque difficulté tient sur sa ligne dans toutes les langues, presque sans rapetisser.
+    #[test]
+    fn descriptions_sur_une_ligne() {
+        let police = fontdue::Font::from_bytes(include_bytes!("../assets/fonts/LilitaOne-Regular.ttf").as_slice(), Default::default()).unwrap();
+        for s in Skill::ALL {
+            for lang in Lang::ALL {
+                let texte = tr(lang, skill_desc(s));
+                let l: f32 = texte.chars().map(|c| police.metrics(c, DESC_TAILLE).advance_width).sum();
+                assert!(l * 0.95 <= DESC_LARGEUR, "{s:?} {lang:?} : {l:.0} points pour {DESC_LARGEUR}, « {texte} »");
+            }
+        }
     }
 
     /// Le jeu publié s'ouvre peu à peu ; l'APK d'essai ouvre tout, sauf Lucifer.
