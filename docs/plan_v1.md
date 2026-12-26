@@ -490,7 +490,8 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     envoyés par le lien des réglages, sont arrivés avec la bonne version et le bon commit. Non vérifié : l'APK publiée
     elle-même sur un vrai téléphone, envoi d'un avis compris ; le lien d'avis de la pause sur un vrai téléphone ; la
     version 32 bits ; un premier lancement sur un vrai téléphone.
-- **Dans `main`, pour la prochaine version** (rien de publié ; la publication attend le feu vert du propriétaire) :
+- **v1.6.0 publiée et vérifiée** (26/12/2026, tag `v1.6.0` sur `3595cea`, versionCode 44,
+  https://github.com/Guiwald/notoca/releases/tag/v1.6.0 ; feu vert du propriétaire : « Oui, publie »).
   - **Le bouton « Univers » de l'accueil devient « Récompenses »** (`T::Rewards`), dans les six langues. Demandé le
     06/12, prêt depuis le 07/12 et oublié dans la v1.5.0 ; nom tranché par le propriétaire le 26/12 : « Oui,
     « Récompenses » me va ». Il ouvre toujours la Vitrine, qui garde son titre et son onglet « Univers ».
@@ -498,17 +499,23 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     Facile en espagnol), elle passait sur deux lignes et recouvrait le compteur de grilles ; le défaut était dans la
     v1.5.0. Le texte a un peu plus de largeur, et rapetisse au-delà. Un test la mesure dans les six langues. Accord du
     propriétaire le 26/12 : « Oui, corrige ».
-  - **v1.6.0 : l'identifiant Android devient `fr.guiwald.notoca`** (`9f66a9f`, demandé par le propriétaire le 26/12). Pour
+  - **L'identifiant Android devient `fr.guiwald.notoca`** (`9f66a9f`, demandé par le propriétaire le 26/12). Pour
     Android, c'est une autre appli : elle s'installe à côté de l'ancienne, vide, et la partie passe par le code de secours
     (marche à suivre dans [android.md](android.md)). Même clé de signature. Le paquet Cargo, le binaire et le wasm
     s'appellent aussi `notoca` ; la bibliothèque Rust et les clés de sauvegarde gardent `regions`.
-    - **Vérifié** (26/12) : 208 tests, avec et sans `boites-essai`. Sur l'émulateur (Android 15), avec un APK local en clé
-      de debug : installation à côté de la 1.4.2 et de la 1.5.0 publiées, partie gardée après une fermeture forcée, code de
+    - **Vérifié avant la publication** : 208 tests, avec et sans `boites-essai`. Sur l'émulateur (Android 15), avec un
+      APK local en clé de debug : installation à côté de la 1.4.2 et de la 1.5.0 publiées, partie gardée après une fermeture forcée, code de
       la 1.5.0 collé dans la 1.6.0 (sauvegardes identiques à l'octet près, sur une partie avancée et sur un jeu presque
       fini), code de la 1.4.2 (même résultat que la mise à jour de la 1.4.2 vers la 1.5.0), partie gardée une fois
       l'ancienne désinstallée. Sur le web, la 1.6.0 mise à la place des fichiers du site publié : partie identique, jeu
       relancé hors ligne.
-    - **Non vérifié** : un vrai téléphone, la copie du code depuis une messagerie, la CI avec les nouveaux noms et l'APK
-      signée par la clé de release.
+  - **Publiée** le 26/12 : main poussé à `3595cea`, site en 1.6.0. L'APK du push (1.6.0-dev.43, clé de release) essayée sur
+    un émulateur Android 15 qui n'avait jamais eu l'APK de debug, à côté de la v1.5.0 publiée : code envoyé, copié, collé,
+    « Remplacer » ; les 65 champs de la sauvegarde sont identiques, et gardés après une fermeture forcée puis après la désinstallation de l'ancienne. Tag annoté
+    `v1.6.0`, run Android du tag au vert. Release marquée Latest, avec ses notes : `notoca-v1.6.0.apk` (7 531 531 octets,
+    `fr.guiwald.notoca`, versionCode 44, sha256 `0c716e7a…`), même certificat que les versions d'avant, même code que l'APK
+    essayée ; elle s'installe par-dessus la dev.43.
+  - **Non vérifié** : un vrai téléphone, et la copie du code depuis une messagerie.
+- **Dans `main`, pour la prochaine version** : rien pour l'instant.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).

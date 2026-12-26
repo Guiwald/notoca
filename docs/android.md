@@ -111,12 +111,12 @@ Ensuite, les mises à jour se font de nouveau par-dessus. La clé de signature n
 
 La clé prouve à Android que chaque nouvelle version vient du même auteur. **Si elle est perdue, plus aucune mise
 à jour ne pourra s'installer par-dessus** : il faudra désinstaller. On la range dans
-`~/.secrets-perso/notoca/`, hors du dépôt, et on en garde une copie ailleurs (gestionnaire de mots de passe,
+`~/.secrets-perso/regions/`, hors du dépôt, et on en garde une copie ailleurs (gestionnaire de mots de passe,
 sauvegarde chiffrée).
 
 ```sh
-mkdir -p ~/.secrets-perso/notoca && chmod 700 ~/.secrets-perso/notoca
-cd ~/.secrets-perso/notoca
+mkdir -p ~/.secrets-perso/regions && chmod 700 ~/.secrets-perso/regions
+cd ~/.secrets-perso/regions
 
 # Magasin PKCS12 : un seul mot de passe, pour le magasin et la clé (keytool le demande deux fois).
 keytool -genkeypair -v \
@@ -131,7 +131,7 @@ masque partout la valeur des secrets, et un alias `notoca` effacerait le nom de 
 du workflow. Ensuite, les trois secrets du dépôt :
 
 ```sh
-cd ~/.secrets-perso/notoca
+cd ~/.secrets-perso/regions
 base64 < notoca-release.p12 | gh secret set ANDROID_KEYSTORE_B64 -R Guiwald/notoca   # base64 GNU ou macOS : les deux conviennent
 gh secret set ANDROID_KEYSTORE_PASSWORD -R Guiwald/notoca   # gh demande la valeur : rien dans l'historique du shell
 gh secret set ANDROID_KEY_ALIAS -R Guiwald/notoca --body cle-release-notoca
@@ -145,7 +145,7 @@ Vérifier : relancer le workflow (*Run workflow*, ou `gh workflow run android.ym
 résumé du run doit afficher **Signature : release** et une empreinte SHA-256 égale à celle-ci :
 
 ```sh
-keytool -list -v -keystore ~/.secrets-perso/notoca/notoca-release.p12 -alias cle-release-notoca | grep SHA256
+keytool -list -v -keystore ~/.secrets-perso/regions/notoca-release.p12 -alias cle-release-notoca | grep SHA256
 ```
 
 Le premier APK signé avec la vraie clé ne s'installe pas par-dessus un APK de debug : désinstaller Notoca
