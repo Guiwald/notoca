@@ -104,7 +104,7 @@ jobs:
       - name: Version (versionCode / versionName)
         id: version
         run: |
-          CARGO_VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "regions") | .version')
+          CARGO_VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "notoca") | .version')
           # versionCode : le numéro de run, toujours croissant, pour que chaque APK s'installe par-dessus le précédent.
           VERSION_CODE="$GITHUB_RUN_NUMBER"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -146,7 +146,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APK_NAME: ${{ steps.version.outputs.apk_name }}
         run: |
-          UNSIGNED=target/android-artifacts/release/apk/regions.apk
+          UNSIGNED=target/android-artifacts/release/apk/notoca.apk
           mkdir -p dist
           OUT="dist/$APK_NAME"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
@@ -178,14 +178,14 @@ jobs:
           LIBS=$(unzip -Z1 "$APK" | grep '^lib/.*\.so$' | sort)
           echo "$LIBS"
           for abi in arm64-v8a armeabi-v7a; do
-            echo "$LIBS" | grep -q "^lib/$abi/libregions\.so$" || { echo "::error::lib/$abi/libregions.so absente de l'APK"; exit 1; }
+            echo "$LIBS" | grep -q "^lib/$abi/libnotoca\.so$" || { echo "::error::lib/$abi/libnotoca.so absente de l'APK"; exit 1; }
           done
           # Pages de 16 Ko (Android 15+) : les segments LOAD de la lib arm64 doivent être alignés sur au moins 0x4000.
-          unzip -o -q "$APK" lib/arm64-v8a/libregions.so -d "$RUNNER_TEMP/apk"
-          ALIGN=$("$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$RUNNER_TEMP/apk/lib/arm64-v8a/libregions.so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+          unzip -o -q "$APK" lib/arm64-v8a/libnotoca.so -d "$RUNNER_TEMP/apk"
+          ALIGN=$("$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$RUNNER_TEMP/apk/lib/arm64-v8a/libnotoca.so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
           echo "Alignement LOAD arm64 : $ALIGN"
           for a in $ALIGN; do
-            if [ $((a)) -lt 16384 ]; then echo "::warning::libregions.so (arm64) alignée sur $a : incompatible avec les appareils à pages de 16 Ko."; fi
+            if [ $((a)) -lt 16384 ]; then echo "::warning::libnotoca.so (arm64) alignée sur $a : incompatible avec les appareils à pages de 16 Ko."; fi
           done
           BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^(package|minSdkVersion|targetSdkVersion|application-label|native-code):")
           echo "$BADGING"

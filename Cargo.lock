@@ -290,6 +290,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1bcdd74c20ad5d95aacd60ef9ba40fdf77f767051040541df557b7a9b2a2121"
 
 [[package]]
+name = "notoca"
+version = "1.6.0"
+dependencies = [
+ "fontdue",
+ "macroquad",
+ "nanoserde",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -353,15 +362,6 @@ dependencies = [
  "libc",
  "quad-alsa-sys",
  "winapi",
-]
-
-[[package]]
-name = "regions"
-version = "1.5.0"
-dependencies = [
- "fontdue",
- "macroquad",
- "nanoserde",
 ]
 
 [[package]]

@@ -1729,14 +1729,17 @@ mod backend {
 mod backend {
     use std::path::PathBuf;
 
+    /// Le dossier du jeu sous Android : celui de son `package_name` (Cargo.toml), le seul où l'appli peut écrire.
+    /// Ailleurs, l'écriture échoue sans un mot et la partie est perdue à la fermeture : le test
+    /// `le_dossier_android_suit_le_nom_de_l_appli` les compare.
+    const DOSSIER_ANDROID: &str = "/data/data/fr.guiwald.notoca/files";
+    /// Celui de l'APK d'essai des boîtes (`PKG` de scripts/apk_boites_essai.sh) : son propre paquet, donc son propre
+    /// dossier ; il ne lit ni n'écrit la sauvegarde du jeu publié.
+    const DOSSIER_ANDROID_ESSAI: &str = "/data/data/fr.guiwald.boites.notoca/files";
+
     fn dir() -> Option<PathBuf> {
-        // L'APK d'essai des boîtes (scripts/apk_boites_essai.sh) a son propre paquet, donc son propre dossier : il
-        // ne lit ni n'écrit la sauvegarde du jeu publié.
-        if cfg!(all(target_os = "android", feature = "boites-essai")) {
-            return Some(PathBuf::from("/data/data/fr.guiwald.boites.regions/files"));
-        }
         if cfg!(target_os = "android") {
-            return Some(PathBuf::from("/data/data/fr.guiwald.regions/files"));
+            return Some(PathBuf::from(if cfg!(feature = "boites-essai") { DOSSIER_ANDROID_ESSAI } else { DOSSIER_ANDROID }));
         }
         let home = std::env::var_os("HOME")?;
         let mut p = PathBuf::from(home);
@@ -1767,5 +1770,33 @@ mod backend {
             return crate::android::locale();
         }
         ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty() && v != "C" && v != "POSIX")
+    }
+
+    /// La valeur d'une ligne `clé = "valeur"` (Cargo.toml) ou `clé=valeur` (un script).
+    #[cfg(test)]
+    fn valeur<'a>(texte: &'a str, debut: &str) -> &'a str {
+        let mut lignes = texte.lines().filter_map(|l| l.strip_prefix(debut));
+        let v = lignes.next().unwrap_or_else(|| panic!("aucune ligne « {debut}… »"));
+        assert!(lignes.next().is_none(), "plusieurs lignes « {debut}… »");
+        v.trim_matches('"')
+    }
+
+    /// Changer l'identifiant Android sans changer le dossier de la sauvegarde (ou l'inverse) ferait perdre toutes les
+    /// parties à la fermeture, sans aucun message. Et l'outil qui fait l'APK veut le même nom partout.
+    #[test]
+    fn le_dossier_android_suit_le_nom_de_l_appli() {
+        const CARGO: &str = include_str!("../Cargo.toml");
+        const ESSAI: &str = include_str!("../scripts/apk_boites_essai.sh");
+        let jeu = valeur(CARGO, "package_name = ");
+        let essai = valeur(ESSAI, "PKG=");
+        assert_eq!(DOSSIER_ANDROID, format!("/data/data/{jeu}/files"));
+        assert_eq!(DOSSIER_ANDROID_ESSAI, format!("/data/data/{essai}/files"));
+        assert_ne!(jeu, essai, "l'APK d'essai s'installerait par-dessus le jeu");
+        // Le paquet cargo, le binaire et la fin des deux identifiants.
+        let nom = env!("CARGO_PKG_NAME");
+        assert!(CARGO.contains(&format!("[[bin]]\nname = \"{nom}\"\n")), "le binaire ne s'appelle pas {nom}");
+        for id in [jeu, essai] {
+            assert_eq!(id.rsplit('.').next(), Some(nom), "{id}");
+        }
     }
 }

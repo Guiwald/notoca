@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Construit l'APK d'essai des trois boîtes (fonctionnalité Cargo « boites-essai ») pour le téléphone. Il
-# s'installe À CÔTÉ du jeu publié (fr.guiwald.regions), sans toucher à sa sauvegarde :
-# - paquet fr.guiwald.boites.regions (le dernier segment reste « regions », le nom du binaire), nom affiché
+# s'installe À CÔTÉ du jeu publié (fr.guiwald.notoca), sans toucher à sa sauvegarde :
+# - paquet fr.guiwald.boites.notoca (le dernier segment reste « notoca », le nom du binaire), nom affiché
 #   « Notoca boîtes », sa propre sauvegarde (src/save.rs, avec la fonctionnalité) ;
 # - signé avec la clé de debug locale (~/.android/debug.keystore) : aucun secret.
 # Cargo.toml n'est changé que le temps de la construction (package_name, label et res), puis remis tel quel.
@@ -10,7 +10,7 @@
 # Il faut le NDK, cargo-quad-apk (docs/android.md) et Pillow (l'icône).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PKG=fr.guiwald.boites.regions
+PKG=fr.guiwald.boites.notoca
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export NDK_HOME="${NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}"
 # La plateforme demandée par Cargo.toml (android_version) manque-t-elle ? Un miroir du SDK dans target/, où elle
@@ -39,12 +39,17 @@ fi
 export RETOURS_COMMIT
 cp Cargo.toml target/essai/Cargo.toml.avant-apk
 trap 'mv target/essai/Cargo.toml.avant-apk Cargo.toml' EXIT
-sed -i.tmp -e "s/^package_name = \"fr.guiwald.regions\"/package_name = \"$PKG\"/" \
+# Tout identifiant est remplacé, quel qu'il soit : un essai ne doit jamais sortir sous le nom du vrai jeu.
+sed -i.tmp -e "s/^package_name = \".*\"/package_name = \"$PKG\"/" \
   -e 's/^label = "Notoca"/label = "Notoca boîtes"/' \
   -e 's#^res = "android/res"#res = "target/essai/res"#' Cargo.toml && rm -f Cargo.toml.tmp
-grep -q "^package_name = \"$PKG\"" Cargo.toml
-grep -q '^label = "Notoca boîtes"' Cargo.toml
-grep -q '^res = "target/essai/res"' Cargo.toml
+for ligne in "package_name = \"$PKG\"" 'label = "Notoca boîtes"' 'res = "target/essai/res"'; do
+  grep -qxF "$ligne" Cargo.toml || { echo "ERREUR : Cargo.toml n'a pas reçu « $ligne ». Rien n'est construit." >&2; exit 1; }
+done
 cargo quad-apk build --release --features boites-essai
-cp target/android-artifacts/release/apk/regions.apk target/essai/notoca-boites-essai.apk
+APK=target/android-artifacts/release/apk/notoca.apk
+# Le paquet, lu dans l'APK elle-même.
+VRAI=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt2" dump packagename "$APK")
+[ "$VRAI" = "$PKG" ] || { echo "ERREUR : l'APK porte le paquet « $VRAI » au lieu de « $PKG »." >&2; exit 1; }
+cp "$APK" target/essai/notoca-boites-essai.apk
 echo "target/essai/notoca-boites-essai.apk"

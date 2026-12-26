@@ -24,7 +24,7 @@
     <script src="regions_storage.js"></script>
     <script src="retours_calque.js"></script> <!-- module-retours : la page d'avis par-dessus le jeu (src/retours/) -->
     <script>
-        load("regions.wasm");
+        load("notoca.wasm");
         (function wait() {
             if (typeof wasm_exports !== "undefined" && wasm_exports) { document.getElementById("chargement").remove(); }
             else { requestAnimationFrame(wait); }

@@ -1,7 +1,7 @@
 // Service worker : le jeu marche hors ligne. CACHE change à chaque version (voir scripts/build_web.sh),
 // ce qui remplace l'ancienne copie.
 const CACHE = "notoca-__VERSION__";
-const FILES = ["./", "index.html", "regions.wasm", "mq_js_bundle.js", "regions_storage.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const FILES = ["./", "index.html", "notoca.wasm", "mq_js_bundle.js", "regions_storage.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 FILES.push("retours_calque.js"); // module-retours : le calque de la page d'avis, gardé hors ligne
 
 self.addEventListener("install", (e) => {

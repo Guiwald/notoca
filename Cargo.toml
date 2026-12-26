@@ -1,16 +1,18 @@
 [package]
-name = "regions"
-version = "1.5.0"
+name = "notoca"
+version = "1.6.0"
 edition = "2021"
 description = "Notoca — un puzzle de logique : une pièce par ligne, colonne et région, sans jamais se toucher. Rust, web + Android."
 license = "MIT"
 
+# La bibliothèque garde son premier nom : tout le code l'appelle `regions::…`.
 [lib]
 name = "regions"
 path = "src/lib.rs"
 
+# Le même nom que le paquet, plus haut, et que la fin de `package_name`, plus bas (voir là-bas).
 [[bin]]
-name = "regions"
+name = "notoca"
 path = "src/main.rs"
 
 # L'écran d'essai des tableaux ; ses tests portent sur `src/tableaux/`, que le jeu n'utilise pas encore.
@@ -52,10 +54,14 @@ opt-level = 3
 
 [package.metadata.android]
 # Construit par cargo-quad-apk (voir docs/android.md et .github/workflows/android.yml).
-# Le dernier segment de package_name doit rester égal au nom du binaire (« regions ») : l'outil en tire
-# le nom de la bibliothèque native chargée au démarrage. Identifiant définitif : ne jamais le changer,
-# sinon les mises à jour ne s'installent plus par-dessus.
-package_name = "fr.guiwald.regions"
+# Trois noms doivent rester égaux, « notoca » : le paquet cargo, le binaire et le dernier segment de package_name.
+# L'outil en tire le nom de la bibliothèque native chargée au démarrage, et n'applique cette section (identifiant,
+# nom affiché) qu'au binaire qui porte le nom du paquet. Le dossier de la sauvegarde (src/save.rs) suit
+# package_name. Un test de src/save.rs vérifie le tout.
+# Identifiant définitif depuis la 1.6.0 : ne plus jamais le changer, sinon les mises à jour ne s'installent plus
+# par-dessus. (Jusqu'à la 1.5.0 : fr.guiwald.regions. Pour Android, ce sont deux applis, et la partie passe de l'une à
+# l'autre par le code de secours.)
+package_name = "fr.guiwald.notoca"
 label = "Notoca"
 res = "android/res"
 icon = "@mipmap/ic_launcher"
