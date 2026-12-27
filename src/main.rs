@@ -1629,6 +1629,7 @@ fn backup_confirm(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe,
         ctx.audio.play(Sfx::Unlock);
         if let Some(mut s) = save::SaveData::parse(json) {
             s.upgrade_public();
+            ctx.save.garder_avant_remplacement();
             ctx.save = s;
             ctx.save.store();
             ctx.audio.configure(ctx.save.sound, ctx.save.fx_down);

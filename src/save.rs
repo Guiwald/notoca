@@ -499,6 +499,9 @@ impl Default for SaveData {
 const KEY: &str = "regions_save_v1";
 /// Copie d'une sauvegarde illisible, gardée avant qu'on écrive par-dessus.
 const KEY_BACKUP: &str = "regions_save_v1_illisible";
+/// Les deux dernières parties remplacées par un code de secours, la plus récente d'abord. Aucun écran ne les montre
+/// encore : elles permettent de rattraper un code collé dans la mauvaise appli.
+const KEYS_REMPLACEES: [&str; 2] = ["regions_save_v1_remplacee", "regions_save_v1_remplacee_2"];
 
 /// Grilles Difficiles à finir (les trois premiers chapitres, toutes) pour ouvrir Expert.
 pub const EXPERT_AFTER: usize = 30;
@@ -540,6 +543,28 @@ impl SaveData {
     /// La sauvegarde en texte (pour le code de secours).
     pub fn to_json(&self) -> String {
         self.serialize_json()
+    }
+
+    /// Avant qu'un code de secours remplace cette partie : la garder de côté.
+    pub fn garder_avant_remplacement(&self) {
+        for (cle, texte) in self.copies_a_garder(backend::read(KEYS_REMPLACEES[0])) {
+            backend::write(cle, &texte);
+        }
+    }
+
+    /// Ce qu'il faut écrire pour garder cette partie, `derniere` étant la copie la plus récente : elle recule d'une
+    /// place. Une partie où rien n'a été joué, ou déjà gardée (le même code collé deux fois), n'en chasse aucune.
+    fn copies_a_garder(&self, derniere: Option<String>) -> Vec<(&'static str, String)> {
+        if self.solved_total == 0 && self.current.is_none() && self.daily_open.is_empty() && self.dates.is_empty() {
+            return Vec::new();
+        }
+        let texte = self.to_json();
+        if derniere.as_ref() == Some(&texte) {
+            return Vec::new();
+        }
+        let mut v: Vec<_> = derniere.into_iter().map(|t| (KEYS_REMPLACEES[1], t)).collect();
+        v.push((KEYS_REMPLACEES[0], texte));
+        v
     }
 
     /// Remet d'aplomb une sauvegarde venue d'ailleurs (un code de secours).
@@ -1692,6 +1717,23 @@ mod tests {
         s.luc_won_tries = vec![];
         s.lucifer_won(1, 20_800);
         assert_eq!((s.luc_won[1], s.luc_won_tries[1]), (20_800, 1));
+    }
+
+    /// Un code collé dans la mauvaise appli : la partie remplacée reste de côté, entière, même après un second code.
+    #[test]
+    fn la_partie_remplacee_est_gardee() {
+        let [recente, ancienne] = KEYS_REMPLACEES;
+        let mut s = SaveData::default();
+        s.campaign_won(Skill::Easy, 0, 3, 41, true);
+        let copies = s.copies_a_garder(None);
+        assert_eq!(copies, vec![(recente, s.to_json())]);
+        assert_eq!(SaveData::parse(&copies[0].1).unwrap().stars, s.stars);
+        let mut autre = SaveData::default();
+        autre.campaign_won(Skill::Medium, 0, 1, 90, false);
+        assert_eq!(autre.copies_a_garder(Some(s.to_json())), vec![(ancienne, s.to_json()), (recente, autre.to_json())]);
+        assert!(SaveData::default().copies_a_garder(Some(s.to_json())).is_empty(), "une partie vide n'en chasse aucune");
+        assert!(s.copies_a_garder(Some(s.to_json())).is_empty(), "une partie déjà gardée non plus");
+        assert!(!KEYS_REMPLACEES.contains(&KEY) && !KEYS_REMPLACEES.contains(&KEY_BACKUP));
     }
 
     #[test]
