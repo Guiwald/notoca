@@ -84,7 +84,7 @@ correspond pas à la version de `Cargo.toml`, le run le signale par un avertisse
 une clé différente : il faut d'abord désinstaller Notoca (on perd alors la progression enregistrée sur le
 téléphone). C'est pour éviter ça qu'il faut une vraie clé.
 
-## Passer de la 1.5.0 (ou d'avant) à la 1.6.0
+## Passer de la 1.5.0 (ou d'avant) à la 1.6.0 ou après
 
 Jusqu'à la 1.5.0, l'identifiant du jeu était `fr.guiwald.regions`. Depuis la 1.6.0, c'est `fr.guiwald.notoca`. Pour
 Android, ce sont deux applis : la nouvelle s'installe **à côté** de l'ancienne, elle ne la remplace pas, et elle commence
@@ -96,14 +96,18 @@ avec une partie vide. La partie passe de l'une à l'autre par le code de secours
    et « Premios »). « Infos sur l'appli », dans Android, donne aussi la version.
 2. Dans l'**ancienne** : « Réglages », descendre tout en bas, « Envoyer mon code ». Dans la feuille de partage, toucher
    l'icône « Copier » ; s'il n'y en a pas, s'envoyer le code par message, puis copier ce message en entier.
-3. Dans la **nouvelle** : elle s'ouvre sur le tutoriel ; le rond ⏭, en haut à droite, le passe. Puis « Réglages », tout en
-   bas, « Coller un code », « Remplacer ». « Progression restaurée ! » s'affiche.
+3. Dans la **nouvelle**, depuis la 1.6.1 : elle s'ouvre sur le tutoriel ; « J'ai déjà une partie », en haut à gauche, puis
+   « Coller un code ». « Progression restaurée ! » s'affiche. (Dans la 1.6.0 : le rond ⏭, puis « Réglages », tout en bas,
+   « Coller un code », « Remplacer ».)
 4. Vérifier sa partie dans la nouvelle, et alors seulement désinstaller l'ancienne : sa partie disparaît avec elle.
 
 Tout passe : niveaux, boîtes, tableaux, récompenses, défis, records, réglages et grille en cours. Une partie de la 1.4.2
 passe aussi : ses étoiles deviennent des boîtes, comme avec la 1.5.0. Le code existe depuis la 0.4.0. Il est long (6 000
 caractères pour une partie bien avancée, 21 000 pour un jeu presque entièrement fini), et refusé s'il en manque un bout.
 Sur le site, rien à faire : la partie y est toujours.
+
+Le code ne va que dans ce sens : ceux de la 1.6.1 commencent par `NOTOCA2-`, et les versions d'avant les refusent. Elles
+remplaçaient la partie sans rien garder ; un code collé du mauvais côté ne peut donc plus l'effacer.
 
 Ensuite, les mises à jour se font de nouveau par-dessus. La clé de signature n'a pas changé.
 

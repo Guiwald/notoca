@@ -132,7 +132,7 @@ Aucun profil ne manque de grilles : aucun plafond n'a été relâché.
   cérémonie des déblocages), les effets équipables (`effects.rs` : cadres, effets de victoire, étincelles,
   comète), la réserve libre de chaque difficulté (`assets/reserve.json`, 5 × 60 grilles, épinglée), les réglages
   de la v1 (Mode vitesse, Animations réduites lues dans le système au premier lancement, rejeu accéléré, gaucher,
-  repères « Deux par ligne ») et le code de secours (`backup.rs` : `NOTOCA1-…`, compressé, somme de contrôle).
+  repères « Deux par ligne ») et le code de secours (`backup.rs` : `NOTOCA1-…`, `NOTOCA2-…` depuis la 1.6.1, compressé, somme de contrôle).
   Relue deux fois par des sous-agents ; corrigé après la première relecture : une cérémonie n'est marquée vue
   qu'une fois fermée, et la carte de fin attend qu'elle soit passée ; le son du déblocage part une fois ;
   l'insigne « 50 sans faute » compte les grilles gagnées sans erreur ni indice (`flawless`) ; les récompenses
@@ -516,6 +516,24 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
     `fr.guiwald.notoca`, versionCode 44, sha256 `0c716e7a…`), même certificat que les versions d'avant, même code que l'APK
     essayée ; elle s'installe par-dessus la dev.43.
   - **Non vérifié** : un vrai téléphone, et la copie du code depuis une messagerie.
-- **Dans `main`, pour la prochaine version** : rien pour l'instant.
+- **v1.6.1, prête, pas publiée** (27/12/2026, branche `corrections-1.6`) : ne plus pouvoir perdre sa partie avec un code.
+  Demandée par le propriétaire le 27/12 ; elle attend son feu vert.
+  - **« Remplacer » montre les deux totaux** de grilles finies (`solved_total`, présent depuis la v0.1.0). Si le code en
+    contient moins, un avertissement, et « Annuler » passe devant. Partie en cours vide : aucune question.
+  - **La partie remplacée est gardée**, les deux dernières fois. « Reprendre la partie d'avant », dans les Réglages, est un
+    échange (`save::echange`) : la partie en cours prend la place de la copie. Coupé au milieu, il se termine au
+    lancement suivant.
+  - **Un code refusé** s'affiche dans une carte (`src/secours.rs`), avec « Ta partie n'a pas changé ». Pareil pour un
+    presse-papiers vide et pour le code d'une partie vide. « Envoyer mon code » ne donne plus de code pour une partie vide.
+  - **Les codes commencent par `NOTOCA2-`** : les versions jusqu'à la 1.6.0, qui remplaçaient sans rien garder, les
+    refusent. Les codes `NOTOCA1-` sont toujours lus. Un code de la 1.6.1 ne va donc plus vers une version d'avant.
+  - **« J'ai déjà une partie »**, sur le premier écran du tutoriel, seulement quand aucune partie n'existe.
+  - **Aussi** : un code collé avec du texte autour est lu ; une sauvegarde abîmée ne fait plus tomber le jeu ; un geste
+    interrompu par Android s'arrête là, et ses croix sont enregistrées.
+  - **Vérifié** : 219 tests en `--release`. Dans le navigateur, écrans court et long, six langues. Sur l'émulateur
+    (Android 15), avec un APK d'essai en clé de debug : partie passée depuis les v1.5.0 et v1.2.0 publiées ; codes de la
+    1.6.1 refusés par ces deux versions, leur partie intacte ; remplacer, reprendre, fermer de force ; mise à jour
+    par-dessus une 1.6.0 en clé de debug.
+  - **Non vérifié** : l'APK en clé de release par-dessus la v1.6.0 publiée, un vrai téléphone, la version 32 bits.
 - **Plus tard** : allumer la Gamme et Sans croix (et le Papier) selon les réponses du verdict des secrets.
 - **Rogue-like** : prototype de 9 grilles (et une version courte).
