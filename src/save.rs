@@ -759,6 +759,9 @@ impl SaveData {
         let sk = skill.index();
         if self.stars[sk].len() <= i {
             self.stars[sk].resize(i + 1, 0);
+        }
+        // À part : dans un fichier abîmé, les deux listes peuvent n'avoir pas la même longueur.
+        if self.best[sk].len() <= i {
             self.best[sk].resize(i + 1, 0);
         }
         let old = self.stars[sk][i];
@@ -1021,6 +1024,8 @@ impl SaveData {
     pub fn lucifer_won(&mut self, i: usize, day: u32) {
         if self.luc_won.len() <= i {
             self.luc_won.resize(i + 1, 0);
+        }
+        if self.luc_won_tries.len() <= i {
             self.luc_won_tries.resize(i + 1, 0);
         }
         if self.luc_won[i] == 0 {
@@ -1672,6 +1677,21 @@ mod tests {
         s.set_resume(3, 20_790, None);
         assert!(s.resume_of(3, 20_790).is_none());
         assert!(s.resume_of(3, 20_791).is_some());
+    }
+
+    /// Un fichier abîmé où les temps (ou les tentatives de Lucifer) manquent : gagner ne fait pas tomber le jeu.
+    #[test]
+    fn des_listes_de_longueurs_inegales_ne_font_pas_tomber_le_jeu() {
+        let mut s = SaveData::default();
+        s.upgrade();
+        s.stars[0] = vec![1, 2, 1];
+        s.best[0] = vec![41];
+        s.campaign_won(Skill::Easy, 2, 3, 50, true);
+        assert_eq!((s.stars[0].clone(), s.best[0].clone()), (vec![1, 2, 3], vec![41, 0, 50]));
+        s.luc_won = vec![0, 0, 0];
+        s.luc_won_tries = vec![];
+        s.lucifer_won(1, 20_800);
+        assert_eq!((s.luc_won[1], s.luc_won_tries[1]), (20_800, 1));
     }
 
     #[test]
