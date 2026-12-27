@@ -141,7 +141,8 @@ impl Tuto {
             ctx.save.store();
             return TutoAction::Home;
         }
-        let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: false, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
+        // `down` reste vrai tant que le doigt appuie : sinon la grille croirait le geste repris par le système.
+        let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: inp.down, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
         let live = self.playing && self.success_t.is_none() && !inp.pos.abs_diff_eq(skip, 50.0);
         let action = self.play.update(ctx, if live { inp } else { &none });
         let t = self.play.time();

@@ -114,6 +114,12 @@ struct Drag {
     looked: bool,
 }
 
+/// Le système a repris le geste (volet des notifications, geste Retour) : le doigt n'appuie plus, sans s'être levé.
+/// Ce n'est pas un toucher : le geste s'arrête là.
+fn geste_repris(en_cours: bool, down: bool, released: bool) -> bool {
+    en_cours && !down && !released
+}
+
 /// Le double toucher pose une pièce (demande du propriétaire, 06/12/2026 : « appuyer 2 fois par exemple en
 /// moins de 0.5 ou 0.7 secondes, à tester/régler au mieux »). Le second appui doit venir au plus tard
 /// `DOUBLE_TAP` secondes après que le doigt s'est levé du premier toucher (Android compte 0,3 s ; un peu plus
@@ -1513,6 +1519,13 @@ impl Play {
                 }
             }
         }
+        let repris = geste_repris(self.drag.is_some(), inp.down, inp.released);
+        if repris {
+            // Les croix déjà peintes restent (en un seul geste à annuler) ; rien de plus n'est joué.
+            self.drag = None;
+            self.loupe = false;
+            self.board.end_drag();
+        }
         self.ghosts &= !self.board.stars;
         self.marques.suit(self.t, self.board.n(), self.board.stars, self.board.crosses, self.board.auto);
         let changed = (self.board.stars, self.board.crosses, self.board.wrong, self.board.hints) != before;
@@ -1526,9 +1539,10 @@ impl Play {
         if changed {
             self.history.push((self.board.stars, self.board.crosses));
         }
-        // Un glissé (ou un appui long) change la grille doigt posé : on enregistre quand il se lève.
+        // Un glissé (ou un appui long) change la grille doigt posé : on enregistre quand il se lève, ou quand le système
+        // reprend le geste.
         self.unsaved |= changed;
-        if inp.released && self.unsaved {
+        if (inp.released || repris) && self.unsaved {
             self.unsaved = false;
             self.persist(ctx);
             self.saved_at = self.t;
@@ -3180,4 +3194,18 @@ fn volume_rects() -> [Rect; 2] {
 fn outcome_rects() -> (Rect, Rect, Rect) {
     let w = V_W - 220.0;
     (Rect::new(110.0, 840.0, w, 100.0), Rect::new(110.0, 960.0, (w - 20.0) / 2.0, 90.0), Rect::new(110.0 + (w + 20.0) / 2.0, 960.0, (w - 20.0) / 2.0, 90.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un geste repris par le système s'arrête sans compter comme un doigt levé.
+    #[test]
+    fn un_geste_repris_n_est_pas_un_toucher() {
+        assert!(geste_repris(true, false, false));
+        assert!(!geste_repris(true, true, false), "le doigt appuie encore");
+        assert!(!geste_repris(true, false, true), "le doigt s'est levé");
+        assert!(!geste_repris(false, false, false), "aucun geste");
+    }
 }

@@ -664,6 +664,11 @@ impl EventHandler for Stage {
             if phase == TouchPhase::Moved {
                 self.mouse_motion_event(x, y);
             }
+
+            // Notoca: the system took the gesture over. The button is no longer held, but it was not released either.
+            if phase == TouchPhase::Cancelled {
+                context.mouse_down.remove(&MouseButton::Left);
+            }
         } else if context.update_on.touch {
             miniquad::window::schedule_update();
         };
