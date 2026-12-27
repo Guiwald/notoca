@@ -332,6 +332,11 @@ table! {
     Replace => ["Remplacer", "Replace", "Sostituisci", "Sustituir", "Substituir", "Ionadaigh"],
     Cancel => ["Annuler", "Cancel", "Annulla", "Cancelar", "Cancel·lar", "Cealaigh"],
     // Les cartes du code de secours (`src/secours.rs`).
+    GrillesFinies => ["Grilles finies", "Grids finished", "Griglie finite", "Tableros terminados", "Graelles acabades", "Greillí críochnaithe"],
+    Ici => ["Ici", "Here", "Qui", "Aquí", "Ací", "Anseo"],
+    DansLeCode => ["Dans le code", "In the code", "Nel codice", "En el código", "En el codi", "Sa chód"],
+    PlusIci => ["Attention : tu as plus de grilles ici.", "Careful: you have more grids here.", "Attenzione: qui hai più griglie.", "Cuidado: aquí tienes más tableros.", "Compte: ací tens més graelles.", "Aire: tá níos mó greillí agat anseo."],
+    GardeeIci => ["Ta partie d'ici est gardée : tu pourras la reprendre dans les Réglages.", "Your game here is kept: you can go back to it in Settings.", "La partita di qui viene conservata: potrai riprenderla nelle Impostazioni.", "Tu partida de aquí se guarda: podrás recuperarla en Ajustes.", "La teua partida d'ací es guarda: la podràs recuperar en Ajustos.", "Coinnítear do chluiche anseo: is féidir filleadh air sna Socruithe."],
     PartieInchangee => ["Ta partie n'a pas changé.", "Your game hasn't changed.", "La tua partita non è cambiata.", "Tu partida no ha cambiado.", "La teua partida no ha canviat.", "Níor athraigh do chluiche."],
     CopieEntier => ["Copie le code en entier, puis réessaie.", "Copy the whole code, then try again.", "Copia tutto il codice, poi riprova.", "Copia el código entero y vuelve a probar.", "Copia el codi sencer i torna-ho a provar.", "Cóipeáil an cód ar fad, ansin bain triail eile as."],
     RienAColler => ["Il n'y a rien à coller.", "There's nothing to paste.", "Non c'è niente da incollare.", "No hay nada que pegar.", "No hi ha res per a apegar.", "Níl aon rud le greamú."],

@@ -79,8 +79,30 @@ fn prendre(ctx: &mut Ctx, mut partie: SaveData) {
     ctx.toast = Some((tr(ctx.lang, T::BackupDone).to_string(), 0.0));
 }
 
-/// Ce qui s'écrit sur une carte, de haut en bas.
-struct Texte(String, f32, f32);
+/// Ce qui se dessine sur une carte, de haut en bas.
+enum Bloc {
+    /// Un texte, sa taille et son opacité.
+    Texte(&'static str, f32, f32),
+    /// Les grilles finies de deux parties, côte à côte : le nom de chacune et son total.
+    Totaux([(&'static str, u32); 2]),
+}
+
+const TOTAUX: f32 = 176.0;
+
+/// Les deux totaux, avec les mêmes mots : le plus grand se lit d'un coup d'œil.
+fn totaux(ctx: &Ctx, u: &univers::Universe, r: Rect, parties: &[(&str, u32); 2]) {
+    let f = &ctx.fonts.main;
+    let titre = tr(ctx.lang, T::GrillesFinies);
+    text_c(f, titre, r.center().x, r.y + 16.0, fit_size(f, titre, 28.0, r.w), alpha(u.ink, 0.8));
+    let l = (r.w - 16.0) / 2.0;
+    for (k, (nom, n)) in parties.iter().enumerate() {
+        let c = Rect::new(r.x + k as f32 * (l + 16.0), r.y + 44.0, l, r.h - 44.0);
+        rrect(c.x, c.y, c.w, c.h, 22.0, shade(u.panel, 0.94));
+        text_c(f, nom, c.center().x, c.y + 30.0, fit_size(f, nom, 28.0, c.w - 24.0), alpha(u.ink, 0.8));
+        let n = n.to_string();
+        text_c(f, &n, c.center().x, c.y + 84.0, fit_size(f, &n, 56.0, c.w - 24.0), u.ink);
+    }
+}
 
 const MARGE: f32 = 40.0;
 const LARGEUR: f32 = V_W - 140.0;
@@ -88,17 +110,24 @@ const BOUTON: f32 = 96.0;
 
 /// Dessine une carte à la hauteur de ses textes, au milieu de l'écran, avec ses boutons l'un sous l'autre : le premier
 /// est celui qu'on conseille. Rend le bouton touché.
-fn dessiner(ctx: &Ctx, inp: &Input, view: Rect, u: &univers::Universe, textes: &[Texte], boutons: &[&str]) -> Option<usize> {
+fn dessiner(ctx: &Ctx, inp: &Input, view: Rect, u: &univers::Universe, blocs: &[Bloc], boutons: &[&str]) -> Option<usize> {
     let f = &ctx.fonts.main;
     let (x, large) = (V_W * 0.5, LARGEUR - 2.0 * MARGE);
-    let haut = |t: &Texte| text_wrap_c(f, &t.0, x, 0.0, t.1, large, Color::new(0.0, 0.0, 0.0, 0.0)) + 18.0;
-    let h = MARGE + textes.iter().map(haut).sum::<f32>() + 12.0 + boutons.len() as f32 * (BOUTON + 16.0) - 16.0 + MARGE;
+    let haut = |b: &Bloc| match b {
+        Bloc::Texte(t, taille, _) => text_wrap_c(f, t, x, 0.0, *taille, large, Color::new(0.0, 0.0, 0.0, 0.0)) + 18.0,
+        Bloc::Totaux(_) => TOTAUX + 22.0,
+    };
+    let h = MARGE + blocs.iter().map(haut).sum::<f32>() + 12.0 + boutons.len() as f32 * (BOUTON + 16.0) - 16.0 + MARGE;
     draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.5));
     let card = Rect::new((V_W - LARGEUR) * 0.5, (V_H - h) * 0.5, LARGEUR, h);
     rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
     let mut y = card.y + MARGE;
-    for t in textes {
-        y += text_wrap_c(f, &t.0, x, y, t.1, large, alpha(u.ink, t.2)) + 18.0;
+    for b in blocs {
+        match b {
+            Bloc::Texte(t, taille, a) => _ = text_wrap_c(f, t, x, y, *taille, large, alpha(u.ink, *a)),
+            Bloc::Totaux(parties) => totaux(ctx, u, Rect::new(card.x + MARGE, y, large, TOTAUX), parties),
+        }
+        y += haut(b);
     }
     y += 12.0;
     let mut touche = None;
@@ -115,22 +144,38 @@ fn dessiner(ctx: &Ctx, inp: &Input, view: Rect, u: &univers::Universe, textes: &
 
 /// Montre la carte et suit ses boutons. Rend vrai si une partie vient d'être prise : l'accueil l'attend.
 pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, carte: &mut Option<Carte>) -> bool {
-    let dit = |t: T| tr(ctx.lang, t);
+    let lang = ctx.lang;
+    let dit = |t: T| tr(lang, t);
     match carte {
         None => false,
+        // Rien à perdre ici : on prend la partie sans rien demander.
+        Some(Carte::Remplacer(partie)) if ctx.save.est_vide() => {
+            let partie = std::mem::take(&mut **partie);
+            prendre(ctx, partie);
+            *carte = None;
+            true
+        }
         Some(Carte::Message(titre, phrases)) => {
-            let mut textes = vec![Texte(dit(*titre).to_string(), 38.0, 1.0)];
-            textes.extend(phrases.iter().map(|&t| Texte(dit(t).to_string(), 28.0, 0.8)));
-            if dessiner(ctx, inp, view, u, &textes, &[dit(T::Back)]).is_some() {
+            let mut blocs = vec![Bloc::Texte(dit(*titre), 38.0, 1.0)];
+            blocs.extend(phrases.iter().map(|&t| Bloc::Texte(dit(t), 28.0, 0.8)));
+            if dessiner(ctx, inp, view, u, &blocs, &[dit(T::Back)]).is_some() {
                 ctx.audio.play(Sfx::Click);
                 *carte = None;
             }
             false
         }
         Some(Carte::Remplacer(partie)) => {
-            let textes = [Texte(dit(T::BackupConfirm).to_string(), 36.0, 1.0)];
-            match dessiner(ctx, inp, view, u, &textes, &[dit(T::Replace), dit(T::Cancel)]) {
-                Some(0) => {
+            let (ici, code) = (ctx.save.solved_total, partie.solved_total);
+            let mut blocs = vec![Bloc::Texte(dit(T::BackupConfirm), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(T::DansLeCode), code)])];
+            // On y perdrait : le dire, et conseiller d'annuler.
+            let moins = code < ici;
+            if moins {
+                blocs.push(Bloc::Texte(dit(T::PlusIci), 32.0, 1.0));
+            }
+            blocs.push(Bloc::Texte(dit(T::GardeeIci), 26.0, 0.8));
+            let boutons = if moins { [T::Cancel, T::Replace] } else { [T::Replace, T::Cancel] };
+            match dessiner(ctx, inp, view, u, &blocs, &boutons.map(dit)).map(|k| boutons[k]) {
+                Some(T::Replace) => {
                     let partie = std::mem::take(&mut **partie);
                     prendre(ctx, partie);
                     *carte = None;
