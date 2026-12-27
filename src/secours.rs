@@ -5,7 +5,7 @@ use macroquad::prelude::*;
 
 use crate::gfx::*;
 use crate::i18n::{tr, Lang, T};
-use crate::save::SaveData;
+use crate::save::{Copie, SaveData};
 use crate::sfx::Sfx;
 use crate::ui::{self, Input};
 use crate::{collection, daily_screen, platform, univers, Ctx};
@@ -15,7 +15,22 @@ pub enum Carte {
     /// Un titre, quelques phrases, et « Retour ».
     Message(T, Vec<T>),
     /// Remplacer la partie en cours par celle-ci ?
-    Remplacer(Box<SaveData>),
+    Remplacer(Box<Venue>),
+}
+
+/// Une partie qui peut prendre la place de celle en cours : d'où elle vient.
+pub enum Venue {
+    Code(SaveData),
+    Copie(Copie),
+}
+
+impl Venue {
+    fn partie(&self) -> &SaveData {
+        match self {
+            Venue::Code(p) => p,
+            Venue::Copie(c) => &c.partie,
+        }
+    }
 }
 
 /// Ce qu'on a lu dans le texte collé.
@@ -51,7 +66,7 @@ pub fn envoyer(ctx: &mut Ctx) -> Option<Carte> {
 pub fn coller(ctx: &Ctx) -> Carte {
     let texte = platform::paste_text(tr(ctx.lang, T::BackupPrompt));
     let (titre, conseil) = match lire(texte.as_deref()) {
-        Lu::Bon(partie) => return Carte::Remplacer(partie),
+        Lu::Bon(partie) => return Carte::Remplacer(Box::new(Venue::Code(*partie))),
         Lu::Rien => (T::RienAColler, T::CopieEntier),
         Lu::Refuse => (T::BackupBad, T::CopieEntier),
         Lu::Vide => (T::CodeVide, T::CodeOuEst),
@@ -64,12 +79,31 @@ pub fn coller(ctx: &Ctx) -> Carte {
     Carte::Message(titre, phrases)
 }
 
-/// Met cette partie à la place de celle en cours, qui reste de côté.
-fn prendre(ctx: &mut Ctx, mut partie: SaveData) {
+/// Le bouton « Reprendre la partie d'avant », avec ses grilles finies.
+pub fn bouton_reprendre(ctx: &Ctx, inp: &Input, u: &univers::Universe, r: Rect, copie: &Copie) -> bool {
+    let f = &ctx.fonts.main;
+    let p = ui::pressed_on(inp, r);
+    button_face(r, u.panel, p, 30.0);
+    let y = r.center().y - 4.0 + button_content_dy(p);
+    let titre = tr(ctx.lang, T::ReprendreAvant);
+    text_c(f, titre, r.center().x, y - 18.0, fit_size(f, titre, 36.0, r.w - 40.0), u.ink);
+    let deux_points = if ctx.lang == Lang::Fr { " :" } else { ":" };
+    let total = format!("{}{deux_points} {}", tr(ctx.lang, T::GrillesFinies), copie.partie.solved_total);
+    text_c(f, &total, r.center().x, y + 22.0, fit_size(f, &total, 26.0, r.w - 40.0), alpha(u.ink, 0.7));
+    ui::clicked(inp, r)
+}
+
+/// Met cette partie à la place de celle en cours, qui reste de côté : la seule façon de remplacer une partie.
+fn prendre(ctx: &mut Ctx, venue: &Venue) {
+    let mut partie = venue.partie().clone();
     partie.upgrade_public();
-    ctx.save.garder_avant_remplacement();
+    match venue {
+        Venue::Code(_) => ctx.save.garder_avant_remplacement(),
+        Venue::Copie(c) => ctx.save.garder_a_la_place(c),
+    }
     ctx.save = partie;
     ctx.save.store();
+    SaveData::echange_fini();
     ctx.audio.play(Sfx::Unlock);
     ctx.audio.configure(ctx.save.sound, ctx.save.fx_down);
     ctx.lang = Lang::from_code(&ctx.save.lang).unwrap_or(ctx.lang);
@@ -149,9 +183,8 @@ pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, ca
     match carte {
         None => false,
         // Rien à perdre ici : on prend la partie sans rien demander.
-        Some(Carte::Remplacer(partie)) if ctx.save.est_vide() => {
-            let partie = std::mem::take(&mut **partie);
-            prendre(ctx, partie);
+        Some(Carte::Remplacer(venue)) if ctx.save.est_vide() => {
+            prendre(ctx, venue);
             *carte = None;
             true
         }
@@ -164,20 +197,23 @@ pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, ca
             }
             false
         }
-        Some(Carte::Remplacer(partie)) => {
-            let (ici, code) = (ctx.save.solved_total, partie.solved_total);
-            let mut blocs = vec![Bloc::Texte(dit(T::BackupConfirm), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(T::DansLeCode), code)])];
+        Some(Carte::Remplacer(venue)) => {
+            let (titre, nom, oui) = match **venue {
+                Venue::Code(_) => (T::BackupConfirm, T::DansLeCode, T::Replace),
+                Venue::Copie(_) => (T::ReprendreAvantQ, T::PartieDAvant, T::Resume),
+            };
+            let (ici, venue_finies) = (ctx.save.solved_total, venue.partie().solved_total);
+            let mut blocs = vec![Bloc::Texte(dit(titre), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(nom), venue_finies)])];
             // On y perdrait : le dire, et conseiller d'annuler.
-            let moins = code < ici;
+            let moins = venue_finies < ici;
             if moins {
                 blocs.push(Bloc::Texte(dit(T::PlusIci), 32.0, 1.0));
             }
             blocs.push(Bloc::Texte(dit(T::GardeeIci), 26.0, 0.8));
-            let boutons = if moins { [T::Cancel, T::Replace] } else { [T::Replace, T::Cancel] };
+            let boutons = if moins { [T::Cancel, oui] } else { [oui, T::Cancel] };
             match dessiner(ctx, inp, view, u, &blocs, &boutons.map(dit)).map(|k| boutons[k]) {
-                Some(T::Replace) => {
-                    let partie = std::mem::take(&mut **partie);
-                    prendre(ctx, partie);
+                Some(b) if b == oui => {
+                    prendre(ctx, venue);
                     *carte = None;
                     true
                 }

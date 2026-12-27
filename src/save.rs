@@ -499,14 +499,30 @@ impl Default for SaveData {
 const KEY: &str = "regions_save_v1";
 /// Copie d'une sauvegarde illisible, gardée avant qu'on écrive par-dessus.
 const KEY_BACKUP: &str = "regions_save_v1_illisible";
-/// Les deux dernières parties remplacées par un code de secours, la plus récente d'abord. Aucun écran ne les montre
-/// encore : elles permettent de rattraper un code collé dans la mauvaise appli.
+/// Les deux dernières parties remplacées par un code de secours, la plus récente d'abord. Les réglages les rendent
+/// ([`SaveData::copies`]) : elles rattrapent un code collé dans la mauvaise appli.
 const KEYS_REMPLACEES: [&str; 2] = ["regions_save_v1_remplacee", "regions_save_v1_remplacee_2"];
+/// La copie qu'on est en train de rendre, le temps que la partie en cours prenne sa place ([`SaveData::echange`]). Vide
+/// sinon.
+const KEY_ATTENTE: &str = "regions_save_v1_echange";
+
+/// Une partie remplacée, qu'on peut reprendre.
+pub struct Copie {
+    cle: &'static str,
+    texte: String,
+    pub partie: SaveData,
+}
 
 /// Grilles Difficiles à finir (les trois premiers chapitres, toutes) pour ouvrir Expert.
 pub const EXPERT_AFTER: usize = 30;
 /// Grilles Expert à finir (les deux premiers chapitres, toutes) pour ouvrir Lucifer.
 pub const LUCIFER_AFTER: usize = 20;
+
+/// Une copie attend : l'échange s'est-il arrêté après que la partie en cours a pris sa place, et avant que la copie prenne
+/// la sienne ? Alors la même partie est aux deux endroits, et c'est la copie en attente qu'il faut rendre.
+fn echange_coupe(partie: Option<&str>, copies: &[Option<String>]) -> bool {
+    partie.is_some() && copies.iter().any(|c| c.as_deref() == partie)
+}
 
 impl SaveData {
     /// Un coup de vibration de `ms` millisecondes, si le joueur ne les a pas coupées.
@@ -524,7 +540,14 @@ impl SaveData {
     }
 
     pub fn load() -> SaveData {
-        let text = backend::read(KEY);
+        let mut text = backend::read(KEY);
+        if let Some(attente) = backend::read(KEY_ATTENTE).filter(|t| !t.is_empty()) {
+            if echange_coupe(text.as_deref(), &KEYS_REMPLACEES.map(backend::read)) {
+                backend::write(KEY, &attente);
+                text = Some(attente);
+            }
+            backend::write(KEY_ATTENTE, "");
+        }
         let mut s = match text.as_deref().map(SaveData::parse) {
             Some(Some(s)) => s,
             Some(None) => {
@@ -571,6 +594,44 @@ impl SaveData {
         let mut v: Vec<_> = derniere.into_iter().map(|t| (KEYS_REMPLACEES[1], t)).collect();
         v.push((KEYS_REMPLACEES[0], texte));
         v
+    }
+
+    /// Les parties d'avant qu'on peut reprendre, la plus récente d'abord.
+    pub fn copies(&self) -> Vec<Copie> {
+        self.copies_lisibles(KEYS_REMPLACEES.map(backend::read))
+    }
+
+    /// Une copie illisible, vide, ou pareille à la partie en cours n'a rien à rendre.
+    fn copies_lisibles(&self, lues: [Option<String>; 2]) -> Vec<Copie> {
+        let ici = self.to_json();
+        let lisible = |(cle, texte): (&'static str, Option<String>)| {
+            let texte = texte.filter(|t| *t != ici)?;
+            let partie = SaveData::parse(&texte).filter(|p| !p.est_vide())?;
+            Some(Copie { cle, texte, partie })
+        };
+        KEYS_REMPLACEES.into_iter().zip(lues).filter_map(lisible).collect()
+    }
+
+    /// Avant de rendre cette copie : la partie en cours prend sa place. L'autre copie ne bouge pas.
+    pub fn garder_a_la_place(&self, copie: &Copie) {
+        for (cle, texte) in self.echange(copie) {
+            backend::write(cle, &texte);
+        }
+    }
+
+    /// Ce qu'il faut écrire pour cela, dans cet ordre : la copie attend sous une autre clé avant de laisser sa place. Le
+    /// jeu peut s'arrêter entre deux écritures, chaque partie existe toujours quelque part ([`echange_coupe`]).
+    fn echange(&self, copie: &Copie) -> Vec<(&'static str, String)> {
+        if self.est_vide() {
+            return Vec::new();
+        }
+        let ici = self.to_json();
+        vec![(KEY_ATTENTE, copie.texte.clone()), (KEY, ici.clone()), (copie.cle, ici)]
+    }
+
+    /// La partie rendue est enregistrée : l'échange est fini.
+    pub fn echange_fini() {
+        backend::write(KEY_ATTENTE, "");
     }
 
     /// Remet d'aplomb une sauvegarde venue d'ailleurs (un code de secours).
@@ -1740,6 +1801,84 @@ mod tests {
         assert!(SaveData::default().copies_a_garder(Some(s.to_json())).is_empty(), "une partie vide n'en chasse aucune");
         assert!(s.copies_a_garder(Some(s.to_json())).is_empty(), "une partie déjà gardée non plus");
         assert!(!KEYS_REMPLACEES.contains(&KEY) && !KEYS_REMPLACEES.contains(&KEY_BACKUP));
+    }
+
+    /// Une partie où l'on a fini `n` grilles, sous forme de texte.
+    fn partie_de(n: usize) -> String {
+        let mut s = SaveData::default();
+        for i in 0..n {
+            s.campaign_won(Skill::Easy, i, 3, 41, true);
+        }
+        s.to_json()
+    }
+
+    /// Le téléphone, en mémoire : ce que `backend` écrirait.
+    type Disque = std::collections::HashMap<&'static str, String>;
+
+    fn lues(d: &Disque) -> [Option<String>; 2] {
+        KEYS_REMPLACEES.map(|k| d.get(k).cloned())
+    }
+
+    /// Reprendre la partie d'avant est un échange : aller, retour, et la seconde copie ne bouge pas.
+    #[test]
+    fn reprendre_la_partie_d_avant_est_un_echange() {
+        let (vraie, x, y) = (partie_de(9), partie_de(2), partie_de(1));
+        let mut d = Disque::new();
+        let mut ici = SaveData::parse(&vraie).unwrap();
+        // Deux mauvais codes de suite : la vraie partie est la seconde copie, et on peut toujours la reprendre.
+        for code in [&x, &y] {
+            let gardees = ici.copies_a_garder(d.get(KEYS_REMPLACEES[0]).cloned());
+            d.extend(gardees);
+            ici = SaveData::parse(code).unwrap();
+        }
+        assert_eq!(ici.copies_lisibles(lues(&d)).iter().map(|c| c.partie.solved_total).collect::<Vec<_>>(), vec![2, 9]);
+        for (place, attendu, reste) in [(1, &vraie, [&x, &y]), (1, &y, [&x, &vraie]), (0, &x, [&y, &vraie]), (0, &y, [&x, &vraie])] {
+            let copies = ici.copies_lisibles(lues(&d));
+            let copie = &copies[place];
+            d.extend(ici.echange(copie));
+            ici = SaveData::parse(&copie.texte).unwrap();
+            assert_eq!(&ici.to_json(), attendu);
+            assert_eq!(lues(&d), reste.map(|t| Some(t.clone())), "les deux autres parties restent, entières");
+        }
+    }
+
+    /// Le jeu s'arrête au milieu d'un échange : après chaque écriture, les trois parties existent encore, et le lancement
+    /// suivant sait laquelle rendre.
+    #[test]
+    fn un_echange_coupe_ne_perd_rien() {
+        let (ici, copie, autre) = (partie_de(9), partie_de(2), partie_de(1));
+        let partie = SaveData::parse(&ici).unwrap();
+        let avant = [Some(copie.clone()), Some(autre.clone())];
+        let ecritures = partie.echange(&partie.copies_lisibles(avant.clone())[0]);
+        assert_eq!(ecritures.len(), 3);
+        for n in 0..=ecritures.len() {
+            let mut d: Disque = KEYS_REMPLACEES.into_iter().zip(avant.clone().map(Option::unwrap)).collect();
+            d.insert(KEY, ici.clone());
+            d.extend(ecritures[..n].to_vec());
+            for t in [&ici, &copie, &autre] {
+                assert!(d.values().any(|v| v == t), "une partie perdue après {n} écritures");
+            }
+            assert_eq!(echange_coupe(d.get(KEY).map(String::as_str), &lues(&d)), n == 3, "après {n} écritures");
+        }
+        // L'échange est allé au bout, sauf l'attente à vider : rien à refaire.
+        assert!(!echange_coupe(Some(&copie), &[Some(ici), Some(autre)]));
+        assert!(!echange_coupe(None, &[None, None]));
+    }
+
+    /// Pas de bouton pour une copie illisible, vide ou pareille à la partie en cours. Une partie vide ne prend la place
+    /// d'aucune copie.
+    #[test]
+    fn les_copies_sans_interet_ne_se_montrent_pas() {
+        let (trois, neuf) = (partie_de(3), partie_de(9));
+        let ici = SaveData::parse(&trois).unwrap();
+        let vide = SaveData::default();
+        for t in [None, Some("".to_string()), Some("{\"stars\":[[3".to_string()), Some(neuf[..neuf.len() / 2].to_string()), Some(vide.to_json()), Some(trois.clone())] {
+            let c = ici.copies_lisibles([t.clone(), Some(neuf.clone())]);
+            assert_eq!(c.iter().map(|c| (c.cle, c.partie.solved_total)).collect::<Vec<_>>(), vec![(KEYS_REMPLACEES[1], 9)], "{t:?}");
+            assert!(ici.copies_lisibles([t, None]).is_empty());
+        }
+        assert!(vide.echange(&vide.copies_lisibles([Some(neuf), None])[0]).is_empty());
+        assert!(![KEY, KEY_BACKUP, KEYS_REMPLACEES[0], KEYS_REMPLACEES[1]].contains(&KEY_ATTENTE));
     }
 
     #[test]

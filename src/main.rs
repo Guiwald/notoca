@@ -129,7 +129,7 @@ const LUCIFER_READY: bool = true;
 enum Screen {
     Home,
     Levels { skill: Skill, page: usize },
-    Settings { scroll: f32, moved: f32, carte: Option<secours::Carte> },
+    Settings(Box<Reglages>),
     Langs,
     Credits,
     /// Les dates à fêter du joueur ; `edit` : celle qu'on règle.
@@ -570,7 +570,7 @@ async fn main() {
             }
             Screen::Home => home(&mut ctx, &inp, view, t, &u),
             Screen::Levels { skill, page } => levels(&mut ctx, &inp, view, t, &u, *skill, page),
-            Screen::Settings { scroll, moved, carte } => settings(&mut ctx, &inp, view, t, &u, scroll, moved, carte),
+            Screen::Settings(r) => settings(&mut ctx, &inp, view, t, &u, r),
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
             Screen::Dates { edit } => dates(&mut ctx, &inp, view, t, &u, edit),
@@ -1256,7 +1256,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             next = Some(match k {
                 0 => liste(sk, nl),
                 1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, alma: 0, card: None, replay: None, start: None }),
-                _ => Screen::Settings { scroll: 0.0, moved: 0.0, carte: None },
+                _ => reglages(ctx),
             });
         }
         if k == 1 && collection::vitrine_news(ctx) {
@@ -1445,17 +1445,36 @@ fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
     hit
 }
 
+/// L'état de l'écran des réglages.
+struct Reglages {
+    scroll: f32,
+    moved: f32,
+    /// La carte du code de secours, à la place de la liste.
+    carte: Option<secours::Carte>,
+    /// Les parties d'avant qu'on peut reprendre, lues une fois en entrant.
+    copies: Vec<save::Copie>,
+}
+
+fn reglages(ctx: &Ctx) -> Screen {
+    Screen::Settings(Box::new(Reglages { scroll: 0.0, moved: 0.0, carte: None, copies: ctx.save.copies() }))
+}
+
 /// Les rangées des volumes, dans la liste des réglages : `VOLUMES` et les suivantes.
 const VOLUMES: u8 = 100;
 
-/// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours. `carte` : celle du code de
-/// secours, à la place de la liste.
-fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, scroll: &mut f32, moved: &mut f32, carte: &mut Option<secours::Carte>) -> Option<Screen> {
+/// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours.
+fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, etat: &mut Reglages) -> Option<Screen> {
+    let Reglages { scroll, moved, carte, copies } = etat;
     univers::draw_background(u, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
     if carte.is_some() {
-        return secours::montrer(ctx, inp, view, u, carte).then_some(Screen::Home);
+        let prise = secours::montrer(ctx, inp, view, u, carte);
+        if carte.is_none() {
+            // Annulé : le bouton de la copie revient dans la liste.
+            *copies = ctx.save.copies();
+        }
+        return prise.then_some(Screen::Home);
     }
     *scroll -= inp.scroll;
     // Un glissé n'est pas un toucher : rien ne bascule si le doigt a bougé (même s'il est revenu à son point
@@ -1596,6 +1615,18 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
         *carte = Some(secours::coller(ctx));
     }
     y += 140.0;
+    // Une partie remplacée se reprend ici : deux au plus, la dernière d'abord.
+    let mut reprise = None;
+    for (k, copie) in copies.iter().enumerate() {
+        if secours::bouton_reprendre(ctx, inp, u, Rect::new(40.0, y, V_W - 80.0, 116.0), copie) && inp.pos.y > 150.0 {
+            reprise = Some(k);
+        }
+        y += 136.0;
+    }
+    if let Some(k) = reprise {
+        ctx.audio.play(Sfx::Click);
+        *carte = Some(secours::Carte::Remplacer(Box::new(secours::Venue::Copie(copies.remove(k)))));
+    }
     // Le défilement s'arrête aux bords de la liste.
     let content = y - *scroll - 180.0;
     let room = view.bottom() - 200.0;
@@ -1613,7 +1644,7 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
     univers::draw_background(u, view, t);
     let f = &ctx.fonts.main;
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
+        return Some(reglages(ctx));
     }
     text_c(f, tr(ctx.lang, T::Language), V_W * 0.5, 70.0, 56.0, u.ink);
     for (k, &l) in Lang::ALL.iter().enumerate() {
@@ -1624,7 +1655,7 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
             ctx.lang = l;
             ctx.save.lang = l.code().to_string();
             ctx.save.store();
-            return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
+            return Some(reglages(ctx));
         }
     }
     None
@@ -1665,7 +1696,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
             *edit = None;
             return None;
         }
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
+        return Some(reglages(ctx));
     }
     text_c(f, tr(ctx.lang, T::DatesToCelebrate), V_W * 0.5, 70.0, fit_size(f, tr(ctx.lang, T::DatesToCelebrate), 48.0, 480.0), u.ink);
     // L'éditeur d'une date : le jour et le mois avec leurs flèches, puis le pictogramme.
@@ -1793,7 +1824,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
 fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     univers::draw_background(u, view, t);
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
+        return Some(reglages(ctx));
     }
     if title_logo(ctx, inp, u, 480.0, t) && ctx.save.find_secret("secret:logo", platform::today()) {
         ctx.save.store();
