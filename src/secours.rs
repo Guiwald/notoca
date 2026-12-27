@@ -66,8 +66,12 @@ pub fn envoyer(ctx: &mut Ctx) -> Option<Carte> {
 
 /// « Coller un code » : la carte à montrer.
 pub fn coller(ctx: &Ctx) -> Carte {
-    let texte = platform::paste_text(tr(ctx.lang, T::BackupPrompt));
-    let (titre, conseil) = match lire(texte.as_deref()) {
+    reponse(&ctx.save, platform::paste_text(tr(ctx.lang, T::BackupPrompt)).as_deref())
+}
+
+/// La carte qui répond au texte collé, quand `ici` est la partie en cours. Elle ne change rien : seul [`prendre`] remplace.
+fn reponse(ici: &SaveData, texte: Option<&str>) -> Carte {
+    let (titre, conseil) = match lire(texte) {
         Lu::Bon(partie) => return Carte::Remplacer(Box::new(Venue::Code(*partie))),
         Lu::Rien => (T::RienAColler, T::CopieEntier),
         Lu::Refuse => (T::BackupBad, T::CopieEntier),
@@ -75,10 +79,16 @@ pub fn coller(ctx: &Ctx) -> Carte {
     };
     // La première chose à dire : rien n'est perdu.
     let mut phrases = vec![conseil];
-    if !ctx.save.est_vide() {
+    if !ici.est_vide() {
         phrases.insert(0, T::PartieInchangee);
     }
     Carte::Message(titre, phrases)
+}
+
+/// Les grilles finies ici et dans l'autre partie, et si l'on y perdrait.
+fn compte(ici: &SaveData, venue: &Venue) -> (u32, u32, bool) {
+    let (a, b) = (ici.solved_total, venue.partie().solved_total);
+    (a, b, b < a)
 }
 
 /// Le bouton « Reprendre la partie d'avant », avec ses grilles finies.
@@ -231,10 +241,9 @@ pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, ca
                 Venue::Code(_) => (T::BackupConfirm, T::DansLeCode, T::Replace),
                 Venue::Copie(_) => (T::ReprendreAvantQ, T::PartieDAvant, T::Resume),
             };
-            let (ici, venue_finies) = (ctx.save.solved_total, venue.partie().solved_total);
+            let (ici, venue_finies, moins) = compte(&ctx.save, venue);
             let mut blocs = vec![texte(dit(titre), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(nom), venue_finies)])];
             // On y perdrait : le dire, et conseiller d'annuler.
-            let moins = venue_finies < ici;
             if moins {
                 blocs.push(texte(dit(T::PlusIci), 32.0, 1.0));
             }
@@ -284,5 +293,38 @@ mod tests {
         for t in ["bonjour", &code[..code.len() - 1], &code[..40], &to_code("pas une partie"), &to_code(r#"{"stars":[[3"#)] {
             assert!(matches!(lire(Some(t)), Lu::Refuse), "{t}");
         }
+    }
+
+    /// Une partie de `n` grilles finies.
+    fn partie(n: usize) -> SaveData {
+        let mut s = SaveData::default();
+        for i in 0..n {
+            s.campaign_won(Skill::Easy, i, 3, 41, true);
+        }
+        s
+    }
+
+    /// « Remplacer » compte les mêmes grilles des deux côtés, et n'avertit que si le code en a moins.
+    #[test]
+    fn remplacer_montre_les_deux_totaux() {
+        for (ici, la) in [(5, 2), (2, 5), (3, 3)] {
+            let Carte::Remplacer(venue) = reponse(&partie(ici), Some(&to_code(&partie(la).to_json()))) else { panic!("un bon code") };
+            assert_eq!(compte(&partie(ici), &venue), (ici as u32, la as u32, la < ici));
+        }
+    }
+
+    /// Un code refusé, vide ou absent : un message qui commence par « Ta partie n'a pas changé », et la sauvegarde est la
+    /// même, octet pour octet.
+    #[test]
+    fn un_code_refuse_ne_change_rien() {
+        let (ici, code) = (partie(3), to_code(&partie(1).to_json()));
+        let (avant, vide) = (ici.to_json(), to_code(&SaveData::default().to_json()));
+        for (t, attendu) in [(None, T::RienAColler), (Some("bonjour"), T::BackupBad), (Some(&code[..code.len() - 1]), T::BackupBad), (Some(vide.as_str()), T::CodeVide)] {
+            let Carte::Message(titre, phrases) = reponse(&ici, t) else { panic!("{t:?} ne peut rien remplacer") };
+            assert!(titre == attendu && phrases[0] == T::PartieInchangee, "{t:?}");
+            assert_eq!(ici.to_json(), avant);
+        }
+        let Carte::Message(_, phrases) = reponse(&SaveData::default(), Some("bonjour")) else { panic!() };
+        assert!(!phrases.contains(&T::PartieInchangee), "rien à rassurer quand la partie est vide");
     }
 }
