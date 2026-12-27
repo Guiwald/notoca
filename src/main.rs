@@ -27,6 +27,7 @@ mod save;
 mod tableau;
 mod tableaux;
 mod tuto;
+mod secours;
 mod sfx;
 mod ui;
 mod univers;
@@ -128,7 +129,7 @@ const LUCIFER_READY: bool = true;
 enum Screen {
     Home,
     Levels { skill: Skill, page: usize },
-    Settings { scroll: f32, moved: f32, pending: Option<String> },
+    Settings { scroll: f32, moved: f32, carte: Option<secours::Carte> },
     Langs,
     Credits,
     /// Les dates à fêter du joueur ; `edit` : celle qu'on règle.
@@ -569,7 +570,7 @@ async fn main() {
             }
             Screen::Home => home(&mut ctx, &inp, view, t, &u),
             Screen::Levels { skill, page } => levels(&mut ctx, &inp, view, t, &u, *skill, page),
-            Screen::Settings { scroll, moved, pending } => settings(&mut ctx, &inp, view, t, &u, scroll, moved, pending),
+            Screen::Settings { scroll, moved, carte } => settings(&mut ctx, &inp, view, t, &u, scroll, moved, carte),
             Screen::Langs => langs(&mut ctx, &inp, view, t, &u),
             Screen::Credits => credits(&mut ctx, &inp, view, t, &u),
             Screen::Dates { edit } => dates(&mut ctx, &inp, view, t, &u, edit),
@@ -1255,7 +1256,7 @@ fn home(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -
             next = Some(match k {
                 0 => liste(sk, nl),
                 1 => Screen::Vitrine(collection::Vitrine { tab: 0, page: ctx.universe, alma: 0, card: None, replay: None, start: None }),
-                _ => Screen::Settings { scroll: 0.0, moved: 0.0, pending: None },
+                _ => Screen::Settings { scroll: 0.0, moved: 0.0, carte: None },
             });
         }
         if k == 1 && collection::vitrine_news(ctx) {
@@ -1447,14 +1448,14 @@ fn toggle_row(ctx: &Ctx, inp: &Input, u: &univers::Universe, y: f32, label: &str
 /// Les rangées des volumes, dans la liste des réglages : `VOLUMES` et les suivantes.
 const VOLUMES: u8 = 100;
 
-/// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours. `pending` : un code
-/// collé et valable, qui attend la confirmation avant de remplacer la progression.
-fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, scroll: &mut f32, moved: &mut f32, pending: &mut Option<String>) -> Option<Screen> {
+/// Les réglages : une liste qui défile (glisser ou molette), puis le code de secours. `carte` : celle du code de
+/// secours, à la place de la liste.
+fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, scroll: &mut f32, moved: &mut f32, carte: &mut Option<secours::Carte>) -> Option<Screen> {
     univers::draw_background(u, view, t);
     let font = ctx.fonts.main.clone();
     let f = &font;
-    if let Some(json) = pending.clone() {
-        return backup_confirm(ctx, inp, view, u, &json, pending);
+    if carte.is_some() {
+        return secours::montrer(ctx, inp, view, u, carte).then_some(Screen::Home);
     }
     *scroll -= inp.scroll;
     // Un glissé n'est pas un toucher : rien ne bascule si le doigt a bougé (même s'il est revenu à son point
@@ -1587,19 +1588,12 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
     let sr = Rect::new(40.0, y, half, 100.0);
     if ui::text_button(inp, ctx, sr, tr(ctx.lang, T::BackupSave), u.accent, u.on_accent) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
-        let code = regions::backup::to_code(&ctx.save.to_json());
-        daily_screen::share(ctx, &code);
+        *carte = secours::envoyer(ctx);
     }
     let pr = Rect::new(60.0 + half, y, half, 100.0);
     if ui::text_button(inp, ctx, pr, tr(ctx.lang, T::BackupLoad), u.panel, u.ink) && inp.pos.y > 150.0 {
         ctx.audio.play(Sfx::Click);
-        match platform::paste_text(tr(ctx.lang, T::BackupPrompt)) {
-            None => ctx.toast = Some((tr(ctx.lang, T::BackupNone).to_string(), 0.0)),
-            Some(text) => match regions::backup::from_code(&text).filter(|j| save::SaveData::parse(j).is_some()) {
-                Some(json) => *pending = Some(json),
-                None => ctx.toast = Some((tr(ctx.lang, T::BackupBad).to_string(), 0.0)),
-            },
-        }
+        *carte = Some(secours::coller(ctx));
     }
     y += 140.0;
     // Le défilement s'arrête aux bords de la liste.
@@ -1615,45 +1609,11 @@ fn settings(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Univers
     next
 }
 
-/// Confirmer avant de remplacer la progression par celle d'un code de secours.
-fn backup_confirm(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, json: &str, pending: &mut Option<String>) -> Option<Screen> {
-    let font = ctx.fonts.main.clone();
-    let f = &font;
-    draw_rectangle(view.x, view.y, view.w, view.h, Color::new(0.08, 0.09, 0.14, 0.5));
-    let card = Rect::new(70.0, 420.0, V_W - 140.0, 420.0);
-    rrect(card.x, card.y, card.w, card.h, 34.0, u.panel);
-    text_wrap_c(f, tr(ctx.lang, T::BackupConfirm), V_W * 0.5, card.y + 50.0, 36.0, card.w - 80.0, u.ink);
-    let a = Rect::new(card.x + 40.0, card.bottom() - 140.0, (card.w - 100.0) / 2.0, 100.0);
-    let b = Rect::new(a.right() + 20.0, a.y, a.w, 100.0);
-    if ui::text_button(inp, ctx, a, tr(ctx.lang, T::Replace), u.accent, u.on_accent) {
-        ctx.audio.play(Sfx::Unlock);
-        if let Some(mut s) = save::SaveData::parse(json) {
-            s.upgrade_public();
-            ctx.save.garder_avant_remplacement();
-            ctx.save = s;
-            ctx.save.store();
-            ctx.audio.configure(ctx.save.sound, ctx.save.fx_down);
-            ctx.lang = Lang::from_code(&ctx.save.lang).unwrap_or(ctx.lang);
-            collection::grant(ctx);
-            let k = univers::by_id(&ctx.save.universe);
-            ctx.universe = if ctx.save.owns(&format!("uni:{}", univers::UNIVERSES[k].id)) { k } else { 0 };
-            ctx.toast = Some((tr(ctx.lang, T::BackupDone).to_string(), 0.0));
-        }
-        *pending = None;
-        return Some(Screen::Home);
-    }
-    if ui::text_button(inp, ctx, b, tr(ctx.lang, T::Cancel), shade(u.panel, 0.92), u.ink) {
-        ctx.audio.play(Sfx::Click);
-        *pending = None;
-    }
-    None
-}
-
 fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     univers::draw_background(u, view, t);
     let f = &ctx.fonts.main;
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
     }
     text_c(f, tr(ctx.lang, T::Language), V_W * 0.5, 70.0, 56.0, u.ink);
     for (k, &l) in Lang::ALL.iter().enumerate() {
@@ -1664,7 +1624,7 @@ fn langs(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) 
             ctx.lang = l;
             ctx.save.lang = l.code().to_string();
             ctx.save.store();
-            return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+            return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
         }
     }
     None
@@ -1705,7 +1665,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
             *edit = None;
             return None;
         }
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
     }
     text_c(f, tr(ctx.lang, T::DatesToCelebrate), V_W * 0.5, 70.0, fit_size(f, tr(ctx.lang, T::DatesToCelebrate), 48.0, 480.0), u.ink);
     // L'éditeur d'une date : le jour et le mois avec leurs flèches, puis le pictogramme.
@@ -1833,7 +1793,7 @@ fn dates(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe, 
 fn credits(ctx: &mut Ctx, inp: &Input, view: Rect, t: f32, u: &univers::Universe) -> Option<Screen> {
     univers::draw_background(u, view, t);
     if back_button(ctx, inp, u) {
-        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, pending: None });
+        return Some(Screen::Settings { scroll: 0.0, moved: 0.0, carte: None });
     }
     if title_logo(ctx, inp, u, 480.0, t) && ctx.save.find_secret("secret:logo", platform::today()) {
         ctx.save.store();

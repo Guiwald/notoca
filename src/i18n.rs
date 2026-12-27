@@ -331,6 +331,13 @@ table! {
     BackupDone => ["Progression restaurée !", "Progress restored!", "Progressi ripristinati!", "¡Progreso restaurado!", "Progrés restaurat!", "Dul chun cinn athchóirithe!"],
     Replace => ["Remplacer", "Replace", "Sostituisci", "Sustituir", "Substituir", "Ionadaigh"],
     Cancel => ["Annuler", "Cancel", "Annulla", "Cancelar", "Cancel·lar", "Cealaigh"],
+    // Les cartes du code de secours (`src/secours.rs`).
+    PartieInchangee => ["Ta partie n'a pas changé.", "Your game hasn't changed.", "La tua partita non è cambiata.", "Tu partida no ha cambiado.", "La teua partida no ha canviat.", "Níor athraigh do chluiche."],
+    CopieEntier => ["Copie le code en entier, puis réessaie.", "Copy the whole code, then try again.", "Copia tutto il codice, poi riprova.", "Copia el código entero y vuelve a probar.", "Copia el codi sencer i torna-ho a provar.", "Cóipeáil an cód ar fad, ansin bain triail eile as."],
+    RienAColler => ["Il n'y a rien à coller.", "There's nothing to paste.", "Non c'è niente da incollare.", "No hay nada que pegar.", "No hi ha res per a apegar.", "Níl aon rud le greamú."],
+    PartieVide => ["Cette partie est vide.", "This game is empty.", "Questa partita è vuota.", "Esta partida está vacía.", "Esta partida està buida.", "Tá an cluiche seo folamh."],
+    CodeVide => ["Ce code est celui d'une partie vide.", "This code is from an empty game.", "Questo codice è di una partita vuota.", "Este código es de una partida vacía.", "Este codi és d'una partida buida.", "Is ó chluiche folamh an cód seo."],
+    CodeOuEst => ["Prends le code dans le Notoca où se trouve ta partie.", "Get the code from the Notoca that has your game.", "Prendi il codice nel Notoca dove si trova la tua partita.", "Saca el código del Notoca donde está tu partida.", "Agafa el codi en el Notoca on està la teua partida.", "Faigh an cód sa Notoca ina bhfuil do chluiche."],
 
     // --- Les vies (docs/idees/vies.md) -----------------------------------------------------------
     Lives => ["Vies", "Lives", "Vite", "Vidas", "Vides", "Saolta"],

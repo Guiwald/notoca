@@ -545,6 +545,12 @@ impl SaveData {
         self.serialize_json()
     }
 
+    /// Rien n'a encore été joué ni noté : cette partie peut être remplacée sans rien perdre. (Tous les modes comptent
+    /// dans `solved_total` ; ceux qui se gagnent demandent d'autres grilles d'abord.)
+    pub fn est_vide(&self) -> bool {
+        self.solved_total == 0 && self.current.is_none() && self.daily_open.is_empty() && self.dates.is_empty()
+    }
+
     /// Avant qu'un code de secours remplace cette partie : la garder de côté.
     pub fn garder_avant_remplacement(&self) {
         for (cle, texte) in self.copies_a_garder(backend::read(KEYS_REMPLACEES[0])) {
@@ -555,7 +561,7 @@ impl SaveData {
     /// Ce qu'il faut écrire pour garder cette partie, `derniere` étant la copie la plus récente : elle recule d'une
     /// place. Une partie où rien n'a été joué, ou déjà gardée (le même code collé deux fois), n'en chasse aucune.
     fn copies_a_garder(&self, derniere: Option<String>) -> Vec<(&'static str, String)> {
-        if self.solved_total == 0 && self.current.is_none() && self.daily_open.is_empty() && self.dates.is_empty() {
+        if self.est_vide() {
             return Vec::new();
         }
         let texte = self.to_json();
