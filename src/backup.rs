@@ -1,11 +1,16 @@
 //! Le code de secours (verdict §9.4) : toute la progression en un texte qu'on peut s'envoyer (WhatsApp, un
 //! courriel) et recoller sur un autre téléphone, ou après une réinstallation.
 //!
-//! Format : `NOTOCA1-` puis la sauvegarde (JSON) compressée (LZ77 simple), en base64 (`+` et `=` en plus des
+//! Format : `NOTOCA2-` puis la sauvegarde (JSON) compressée (LZ77 simple), en base64 (`+` et `=` en plus des
 //! lettres et des chiffres), puis `-` et une somme de contrôle. Une lettre de travers et le code est refusé
 //! (jamais à moitié lu).
 
-const PREFIX: &str = "NOTOCA1-";
+/// Le début des codes fabriqués depuis la 1.6.1. Jusqu'à la 1.6.0, le jeu ne lit que [`PREFIX_AVANT`] : il refuse les
+/// nouveaux codes. C'est voulu : ces versions remplaçaient la partie sans en garder de copie, et un code pris dans la
+/// mauvaise appli l'effaçait.
+const PREFIX: &str = "NOTOCA2-";
+/// Le début des codes d'avant (de la 0.4.0 à la 1.6.0), le même format : on les lit toujours.
+const PREFIX_AVANT: &str = "NOTOCA1-";
 /// Ni `_` ni `*` ni `~` (mise en forme de WhatsApp et de Telegram), ni `-` (le séparateur), ni `/`.
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+=";
 
@@ -121,9 +126,11 @@ pub fn to_code(json: &str) -> String {
 
 /// Relit un code de secours (les espaces et retours à la ligne ajoutés par une messagerie sont ignorés, comme le texte
 /// collé avant ou après lui). Le code n'a qu'un tiret après son préfixe : ceux d'après sont dans le texte qui le suit.
+/// De deux codes collés ensemble, c'est le premier qui compte.
 pub fn from_code(code: &str) -> Option<String> {
     let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-    let body = &clean[clean.find(PREFIX)? + PREFIX.len()..];
+    let (debut, prefixe) = [PREFIX, PREFIX_AVANT].iter().filter_map(|p| Some((clean.find(p)?, p))).min()?;
+    let body = &clean[debut + prefixe.len()..];
     let (data, sum) = body.split_once('-')?;
     let json = String::from_utf8(decompress(&unb64(data)?)?).ok()?;
     if format!("{:08x}", checksum(json.as_bytes())) != sum.get(..8)? {
@@ -140,7 +147,7 @@ mod tests {
     fn round_trip_and_compression() {
         let json = r#"{"lang":"fr","sound":true,"stars":[[3,2,3,3,3,2,1,3],[1,1,1],[],[],[]],"best":[[41,60,52,48,33],[300],[],[],[]],"owned":["uni:pre","uni:geo","piece:pre:1"],"tips":["tuto_done","lesson_x2"]}"#.repeat(6);
         let code = to_code(&json);
-        assert!(code.starts_with("NOTOCA1-"));
+        assert!(code.starts_with("NOTOCA2-"));
         assert!(code.len() < json.len(), "{} ≥ {}", code.len(), json.len());
         assert_eq!(from_code(&code).as_deref(), Some(json.as_str()));
         // Coupé en lignes par une messagerie : toujours lisible.
@@ -159,6 +166,39 @@ mod tests {
         for t in [format!("Mon code - Notoca : {c}"), format!("{c}\nbisous"), format!("{c}\nà tout-à-l'heure"), format!("[26/12 21:03] Moi : {c}\n[26/12 21:04] Moi : c'est-à-dire")] {
             assert_eq!(from_code(&t).as_deref(), Some(json), "{t}");
         }
+    }
+
+    /// La lecture des codes de la 1.6.0, telle quelle (celle de la 1.2.0 et de la 1.5.0 est la même).
+    fn from_code_1_6_0(code: &str) -> Option<String> {
+        let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let body = &clean[clean.find("NOTOCA1-")? + "NOTOCA1-".len()..];
+        let (data, sum) = body.rsplit_once('-')?;
+        let json = String::from_utf8(decompress(&unb64(data)?)?).ok()?;
+        if format!("{:08x}", checksum(json.as_bytes())) != sum.get(..8)? {
+            return None;
+        }
+        Some(json)
+    }
+
+    /// Un code fabriqué par la 1.6.0 (sa propre fonction, sur ce texte).
+    const JSON_1_6_0: &str = r#"{"stars":[[3,3,3]]}"#;
+    const CODE_1_6_0: &str = "NOTOCA1-AHsic3RhcnMiIDpbWzMsACBdXQB9-aea986ed";
+
+    /// Un nouveau code collé dans une vieille appli y est refusé : la partie de là-bas reste. Les vieux codes, eux, se
+    /// lisent toujours ici.
+    #[test]
+    fn les_vieilles_versions_refusent_les_nouveaux_codes() {
+        assert_eq!(from_code_1_6_0(CODE_1_6_0).as_deref(), Some(JSON_1_6_0));
+        assert_eq!(from_code(CODE_1_6_0).as_deref(), Some(JSON_1_6_0));
+        for json in [JSON_1_6_0, "", r#"{"solved_total":0}"#] {
+            let code = to_code(json);
+            assert_eq!(from_code_1_6_0(&code), None);
+            assert_eq!(from_code(&code).as_deref(), Some(json));
+        }
+        // Collés ensemble, le premier compte, quel que soit son âge.
+        let nouveau = to_code("autre");
+        assert_eq!(from_code(&format!("{CODE_1_6_0}\n{nouveau}")).as_deref(), Some(JSON_1_6_0));
+        assert_eq!(from_code(&format!("{nouveau}\n{CODE_1_6_0}")).as_deref(), Some("autre"));
     }
 
     #[test]
