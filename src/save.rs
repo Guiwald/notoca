@@ -499,8 +499,9 @@ impl Default for SaveData {
 const KEY: &str = "regions_save_v1";
 /// Copie d'une sauvegarde illisible, gardée avant qu'on écrive par-dessus.
 const KEY_BACKUP: &str = "regions_save_v1_illisible";
-/// Les deux dernières parties remplacées par un code de secours, la plus récente d'abord. Les réglages les rendent
-/// ([`SaveData::copies`]) : elles rattrapent un code collé dans la mauvaise appli.
+/// Deux parties remplacées par un code de secours : la dernière d'abord, puis une plus ancienne, celle qui a le plus de
+/// grilles finies ([`SaveData::copies_a_garder`]). Les réglages les rendent ([`SaveData::copies`]) : elles rattrapent un
+/// code collé dans la mauvaise appli.
 const KEYS_REMPLACEES: [&str; 2] = ["regions_save_v1_remplacee", "regions_save_v1_remplacee_2"];
 /// La copie qu'on est en train de rendre, le temps que la partie en cours prenne sa place ([`SaveData::echange`]). Vide
 /// sinon.
@@ -576,14 +577,15 @@ impl SaveData {
 
     /// Avant qu'un code de secours remplace cette partie : la garder de côté.
     pub fn garder_avant_remplacement(&self) {
-        for (cle, texte) in self.copies_a_garder(backend::read(KEYS_REMPLACEES[0])) {
+        for (cle, texte) in self.copies_a_garder(KEYS_REMPLACEES.map(backend::read)) {
             backend::write(cle, &texte);
         }
     }
 
-    /// Ce qu'il faut écrire pour garder cette partie, `derniere` étant la copie la plus récente : elle recule d'une
-    /// place. Une partie où rien n'a été joué, ou déjà gardée (le même code collé deux fois), n'en chasse aucune.
-    fn copies_a_garder(&self, derniere: Option<String>) -> Vec<(&'static str, String)> {
+    /// Ce qu'il faut écrire pour garder cette partie, à la place de la dernière copie. Celle-ci recule d'une place, sauf si
+    /// l'ancienne a plus de grilles finies : c'est toujours la plus petite des deux qui s'en va. Le même petit code collé
+    /// dix fois ne chasse donc pas la vraie partie. Une partie où rien n'a été joué, ou déjà gardée, n'en chasse aucune.
+    fn copies_a_garder(&self, [derniere, ancienne]: [Option<String>; 2]) -> Vec<(&'static str, String)> {
         if self.est_vide() {
             return Vec::new();
         }
@@ -591,7 +593,9 @@ impl SaveData {
         if derniere.as_ref() == Some(&texte) {
             return Vec::new();
         }
-        let mut v: Vec<_> = derniere.into_iter().map(|t| (KEYS_REMPLACEES[1], t)).collect();
+        let finies = |t: &Option<String>| t.as_deref().and_then(SaveData::parse).map(|p| p.solved_total);
+        let recule = finies(&derniere) >= finies(&ancienne);
+        let mut v: Vec<_> = derniere.filter(|_| recule).into_iter().map(|t| (KEYS_REMPLACEES[1], t)).collect();
         v.push((KEYS_REMPLACEES[0], texte));
         v
     }
@@ -1792,14 +1796,14 @@ mod tests {
         let [recente, ancienne] = KEYS_REMPLACEES;
         let mut s = SaveData::default();
         s.campaign_won(Skill::Easy, 0, 3, 41, true);
-        let copies = s.copies_a_garder(None);
+        let copies = s.copies_a_garder([None, None]);
         assert_eq!(copies, vec![(recente, s.to_json())]);
         assert_eq!(SaveData::parse(&copies[0].1).unwrap().stars, s.stars);
         let mut autre = SaveData::default();
         autre.campaign_won(Skill::Medium, 0, 1, 90, false);
-        assert_eq!(autre.copies_a_garder(Some(s.to_json())), vec![(ancienne, s.to_json()), (recente, autre.to_json())]);
-        assert!(SaveData::default().copies_a_garder(Some(s.to_json())).is_empty(), "une partie vide n'en chasse aucune");
-        assert!(s.copies_a_garder(Some(s.to_json())).is_empty(), "une partie déjà gardée non plus");
+        assert_eq!(autre.copies_a_garder([Some(s.to_json()), None]), vec![(ancienne, s.to_json()), (recente, autre.to_json())]);
+        assert!(SaveData::default().copies_a_garder([Some(s.to_json()), None]).is_empty(), "une partie vide n'en chasse aucune");
+        assert!(s.copies_a_garder([Some(s.to_json()), None]).is_empty(), "une partie déjà gardée non plus");
         assert!(!KEYS_REMPLACEES.contains(&KEY) && !KEYS_REMPLACEES.contains(&KEY_BACKUP));
     }
 
@@ -1819,6 +1823,30 @@ mod tests {
         KEYS_REMPLACEES.map(|k| d.get(k).cloned())
     }
 
+    /// Le même petit code collé encore et encore, en jouant un peu ou en relançant le jeu entre deux : la vraie partie reste
+    /// parmi les copies, et la dernière remplacée aussi.
+    #[test]
+    fn la_plus_grosse_copie_ne_part_jamais() {
+        let (vraie, petite) = (partie_de(9), partie_de(1));
+        let mut d = Disque::new();
+        let mut ici = SaveData::parse(&vraie).unwrap();
+        for tour in 0..6 {
+            let avant = ici.to_json();
+            d.extend(ici.copies_a_garder(lues(&d)));
+            ici = SaveData::parse(&petite).unwrap();
+            assert!(lues(&d).contains(&Some(vraie.clone())), "tour {tour}");
+            assert_eq!(d[KEYS_REMPLACEES[0]], avant, "tour {tour}");
+            // Un lancement ou une grille plus tard, ce n'est plus tout à fait la même partie.
+            ici.motion_asked = tour % 2 == 0;
+            for i in 0..tour {
+                ici.campaign_won(Skill::Easy, i, 3, 41, true);
+            }
+        }
+        // Une copie abîmée ne garde pas sa place contre une bonne.
+        assert_eq!(ici.copies_a_garder([Some(petite.clone()), Some("abîmée".into())])[0], (KEYS_REMPLACEES[1], petite));
+        assert_eq!(ici.copies_a_garder([Some("abîmée".into()), Some(vraie)]), vec![(KEYS_REMPLACEES[0], ici.to_json())]);
+    }
+
     /// Reprendre la partie d'avant est un échange : aller, retour, et la seconde copie ne bouge pas.
     #[test]
     fn reprendre_la_partie_d_avant_est_un_echange() {
@@ -1827,7 +1855,7 @@ mod tests {
         let mut ici = SaveData::parse(&vraie).unwrap();
         // Deux mauvais codes de suite : la vraie partie est la seconde copie, et on peut toujours la reprendre.
         for code in [&x, &y] {
-            let gardees = ici.copies_a_garder(d.get(KEYS_REMPLACEES[0]).cloned());
+            let gardees = ici.copies_a_garder(lues(&d));
             d.extend(gardees);
             ici = SaveData::parse(code).unwrap();
         }

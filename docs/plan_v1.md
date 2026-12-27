@@ -520,9 +520,9 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   Demandée par le propriétaire le 27/12 ; elle attend son feu vert.
   - **« Remplacer » montre les deux totaux** de grilles finies (`solved_total`, présent depuis la v0.1.0). Si le code en
     contient moins, un avertissement, et « Annuler » passe devant. Partie en cours vide : aucune question.
-  - **La partie remplacée est gardée**, les deux dernières fois. « Reprendre la partie d'avant », dans les Réglages, est un
-    échange (`save::echange`) : la partie en cours prend la place de la copie. Coupé au milieu, il se termine au
-    lancement suivant.
+  - **La partie remplacée est gardée** : la dernière, et la plus avancée de celles d'avant. Le même petit code collé
+    plusieurs fois ne la chasse pas. « Reprendre la partie d'avant », dans les Réglages, est un échange (`save::echange`) :
+    la partie en cours prend la place de la copie. Coupé au milieu, il se termine au lancement suivant.
   - **Un code refusé** s'affiche dans une carte (`src/secours.rs`), avec « Ta partie n'a pas changé ». Pareil pour un
     presse-papiers vide et pour le code d'une partie vide. « Envoyer mon code » ne donne plus de code pour une partie vide.
   - **Les codes commencent par `NOTOCA2-`** : les versions jusqu'à la 1.6.0, qui remplaçaient sans rien garder, les
@@ -530,7 +530,7 @@ puis un miroir du SDK où `platforms/android-36` pointe vers la plateforme insta
   - **« J'ai déjà une partie »**, sur le premier écran du tutoriel, seulement quand aucune partie n'existe.
   - **Aussi** : un code collé avec du texte autour est lu ; une sauvegarde abîmée ne fait plus tomber le jeu ; un geste
     interrompu par Android s'arrête là, et ses croix sont enregistrées.
-  - **Vérifié** : 219 tests en `--release`. Dans le navigateur, écrans court et long, six langues. Sur l'émulateur
+  - **Vérifié** : 220 tests en `--release`. Dans le navigateur, écrans court et long, six langues. Sur l'émulateur
     (Android 15), avec un APK d'essai en clé de debug : partie passée depuis les v1.5.0 et v1.2.0 publiées ; codes de la
     1.6.1 refusés par ces deux versions, leur partie intacte ; remplacer, reprendre, fermer de force ; mise à jour
     par-dessus une 1.6.0 en clé de debug.
