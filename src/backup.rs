@@ -119,11 +119,12 @@ pub fn to_code(json: &str) -> String {
     format!("{PREFIX}{}-{:08x}", b64(&packed), checksum(json.as_bytes()))
 }
 
-/// Relit un code de secours (les espaces et retours à la ligne ajoutés par une messagerie sont ignorés).
+/// Relit un code de secours (les espaces et retours à la ligne ajoutés par une messagerie sont ignorés, comme le texte
+/// collé avant ou après lui). Le code n'a qu'un tiret après son préfixe : ceux d'après sont dans le texte qui le suit.
 pub fn from_code(code: &str) -> Option<String> {
     let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     let body = &clean[clean.find(PREFIX)? + PREFIX.len()..];
-    let (data, sum) = body.rsplit_once('-')?;
+    let (data, sum) = body.split_once('-')?;
     let json = String::from_utf8(decompress(&unb64(data)?)?).ok()?;
     if format!("{:08x}", checksum(json.as_bytes())) != sum.get(..8)? {
         return None;
@@ -147,6 +148,16 @@ mod tests {
         assert_eq!(from_code(&format!("Voici : {wrapped}")).as_deref(), Some(json.as_str()));
         for s in ["", "a", "ab", "abc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "€ héhé 🦔"] {
             assert_eq!(from_code(&to_code(s)).as_deref(), Some(s));
+        }
+    }
+
+    /// Deux messages copiés ensemble : ce qui suit le code ne le fait plus refuser, même avec un tiret.
+    #[test]
+    fn le_texte_autour_du_code_ne_gene_pas() {
+        let json = r#"{"stars":[[3,3,3]]}"#;
+        let c = to_code(json);
+        for t in [format!("Mon code - Notoca : {c}"), format!("{c}\nbisous"), format!("{c}\nà tout-à-l'heure"), format!("[26/12 21:03] Moi : {c}\n[26/12 21:04] Moi : c'est-à-dire")] {
+            assert_eq!(from_code(&t).as_deref(), Some(json), "{t}");
         }
     }
 
