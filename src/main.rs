@@ -369,7 +369,7 @@ async fn main() {
         ctx.save.store();
     }
     // Premier lancement : le tutoriel (il reste ensuite dans les réglages).
-    let mut screen = if lecon_a_faire(&ctx.save) { Screen::Tuto(Box::new(tuto::Tuto::new(0, &ctx))) } else { Screen::Home };
+    let mut screen = if lecon_a_faire(&ctx.save) { Screen::Tuto(Box::new(tuto::Tuto::premier(&ctx))) } else { Screen::Home };
     // Après l'écran de départ : le tutoriel ouvre une grille, qui arrêterait l'aperçu.
     apercu::verification_demandee();
     let mut press_pos = Vec2::ZERO;
@@ -563,7 +563,8 @@ async fn main() {
                 let action = tu.update(&mut ctx, &inp);
                 tu.draw(&ctx, &inp, view);
                 match action {
-                    tuto::TutoAction::None => None,
+                    // « J'ai déjà une partie » : sa carte, par-dessus.
+                    tuto::TutoAction::None => secours::montrer(&mut ctx, &inp, view, &u, &mut tu.carte).then_some(Screen::Home),
                     tuto::TutoAction::Next(k) => Some(Screen::Tuto(Box::new(tuto::Tuto::new(k, &ctx)))),
                     tuto::TutoAction::Home => Some(Screen::Home),
                 }

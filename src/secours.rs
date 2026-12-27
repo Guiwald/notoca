@@ -4,7 +4,7 @@
 use macroquad::prelude::*;
 
 use crate::gfx::*;
-use crate::i18n::{tr, Lang, T};
+use crate::i18n::{fill, tr, Lang, T};
 use crate::save::{Copie, SaveData};
 use crate::sfx::Sfx;
 use crate::ui::{self, Input};
@@ -12,6 +12,8 @@ use crate::{collection, daily_screen, platform, univers, Ctx};
 
 /// La carte posée au milieu de l'écran : Android y montre son propre message (« Notoca a collé… ») tout en bas.
 pub enum Carte {
+    /// Au premier lancement : où prendre le code de sa partie, et le coller.
+    DejaUnePartie,
     /// Un titre, quelques phrases, et « Retour ».
     Message(T, Vec<T>),
     /// Remplacer la partie en cours par celle-ci ?
@@ -102,6 +104,10 @@ fn prendre(ctx: &mut Ctx, venue: &Venue) {
         Venue::Copie(c) => ctx.save.garder_a_la_place(c),
     }
     ctx.save = partie;
+    if crate::lecon_a_faire(&ctx.save) {
+        // Une partie sans grille finie (des dates à fêter, un défi commencé) : qui l'apporte a fini avec le tutoriel.
+        ctx.save.mark_tip("tuto_done");
+    }
     ctx.save.store();
     SaveData::echange_fini();
     ctx.audio.play(Sfx::Unlock);
@@ -116,9 +122,13 @@ fn prendre(ctx: &mut Ctx, venue: &Venue) {
 /// Ce qui se dessine sur une carte, de haut en bas.
 enum Bloc {
     /// Un texte, sa taille et son opacité.
-    Texte(&'static str, f32, f32),
+    Texte(std::borrow::Cow<'static, str>, f32, f32),
     /// Les grilles finies de deux parties, côte à côte : le nom de chacune et son total.
     Totaux([(&'static str, u32); 2]),
+}
+
+fn texte(t: &'static str, taille: f32, opacite: f32) -> Bloc {
+    Bloc::Texte(t.into(), taille, opacite)
 }
 
 const TOTAUX: f32 = 176.0;
@@ -180,8 +190,26 @@ fn dessiner(ctx: &Ctx, inp: &Input, view: Rect, u: &univers::Universe, blocs: &[
 pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, carte: &mut Option<Carte>) -> bool {
     let lang = ctx.lang;
     let dit = |t: T| tr(lang, t);
+    // Au premier lancement, on revient d'un refus à « J'ai déjà une partie », pas au tutoriel.
+    let premier_lancement = crate::lecon_a_faire(&ctx.save);
     match carte {
         None => false,
+        Some(Carte::DejaUnePartie) => {
+            let ou = fill(dit(T::DejaAide), &[dit(T::Settings), dit(T::BackupSave)]);
+            let blocs = [texte(dit(T::DejaUnePartie), 38.0, 1.0), Bloc::Texte(ou.into(), 28.0, 0.8)];
+            match dessiner(ctx, inp, view, u, &blocs, &[dit(T::BackupLoad), dit(T::RetourTuto)]) {
+                Some(0) => {
+                    ctx.audio.play(Sfx::Click);
+                    *carte = Some(coller(ctx));
+                }
+                Some(_) => {
+                    ctx.audio.play(Sfx::Click);
+                    *carte = None;
+                }
+                None => {}
+            }
+            false
+        }
         // Rien à perdre ici : on prend la partie sans rien demander.
         Some(Carte::Remplacer(venue)) if ctx.save.est_vide() => {
             prendre(ctx, venue);
@@ -189,11 +217,12 @@ pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, ca
             true
         }
         Some(Carte::Message(titre, phrases)) => {
-            let mut blocs = vec![Bloc::Texte(dit(*titre), 38.0, 1.0)];
-            blocs.extend(phrases.iter().map(|&t| Bloc::Texte(dit(t), 28.0, 0.8)));
+            let mut blocs = vec![texte(dit(*titre), 38.0, 1.0)];
+            // « Ta partie n'a pas changé » : ce qu'on veut savoir d'abord.
+            blocs.extend(phrases.iter().map(|&t| if t == T::PartieInchangee { texte(dit(t), 32.0, 1.0) } else { texte(dit(t), 28.0, 0.8) }));
             if dessiner(ctx, inp, view, u, &blocs, &[dit(T::Back)]).is_some() {
                 ctx.audio.play(Sfx::Click);
-                *carte = None;
+                *carte = premier_lancement.then_some(Carte::DejaUnePartie);
             }
             false
         }
@@ -203,13 +232,13 @@ pub fn montrer(ctx: &mut Ctx, inp: &Input, view: Rect, u: &univers::Universe, ca
                 Venue::Copie(_) => (T::ReprendreAvantQ, T::PartieDAvant, T::Resume),
             };
             let (ici, venue_finies) = (ctx.save.solved_total, venue.partie().solved_total);
-            let mut blocs = vec![Bloc::Texte(dit(titre), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(nom), venue_finies)])];
+            let mut blocs = vec![texte(dit(titre), 36.0, 1.0), Bloc::Totaux([(dit(T::Ici), ici), (dit(nom), venue_finies)])];
             // On y perdrait : le dire, et conseiller d'annuler.
             let moins = venue_finies < ici;
             if moins {
-                blocs.push(Bloc::Texte(dit(T::PlusIci), 32.0, 1.0));
+                blocs.push(texte(dit(T::PlusIci), 32.0, 1.0));
             }
-            blocs.push(Bloc::Texte(dit(T::GardeeIci), 26.0, 0.8));
+            blocs.push(texte(dit(T::GardeeIci), 26.0, 0.8));
             let boutons = if moins { [T::Cancel, oui] } else { [oui, T::Cancel] };
             match dessiner(ctx, inp, view, u, &blocs, &boutons.map(dit)).map(|k| boutons[k]) {
                 Some(b) if b == oui => {

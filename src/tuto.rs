@@ -16,6 +16,7 @@ use regions::rng::Rng;
 
 use crate::gfx::*;
 use crate::play::{Play, PlayAction, PlayKind};
+use crate::secours::Carte;
 use crate::i18n::{tr, T};
 use crate::sfx::Sfx;
 use crate::ui::{self, Input};
@@ -49,8 +50,15 @@ enum Goal {
     Placed(usize),
 }
 
+/// « J'ai déjà une partie », en haut à gauche, au-dessus des points : ni la grille ni la phrase n'y vont, sur aucun écran.
+const DEJA: Rect = Rect { x: 40.0, y: 36.0, w: 420.0, h: 64.0 };
+
 pub struct Tuto {
     pub step: u8,
+    /// Le tout premier écran d'un joueur sans partie : il peut dire qu'il en a une ailleurs.
+    premier: bool,
+    /// La carte qu'il ouvre alors, par-dessus le tutoriel, qui attend.
+    pub carte: Option<Carte>,
     play: Play,
     preset: (Bits, Bits),
     script: Vec<(f32, Act)>,
@@ -106,6 +114,8 @@ impl Tuto {
         let playing = script.is_empty();
         Tuto {
             step,
+            premier: false,
+            carte: None,
             play,
             preset: (stars, crosses),
             script,
@@ -122,6 +132,11 @@ impl Tuto {
         }
     }
 
+    /// Le tutoriel du premier lancement, quand aucune partie n'existe.
+    pub fn premier(ctx: &Ctx) -> Tuto {
+        Tuto { premier: true, ..Tuto::new(0, ctx) }
+    }
+
     fn reset(&mut self) {
         self.play.board.stars = self.preset.0;
         self.play.board.crosses = self.preset.1;
@@ -133,6 +148,14 @@ impl Tuto {
     }
 
     pub fn update(&mut self, ctx: &mut Ctx, inp: &Input) -> TutoAction {
+        if self.carte.is_some() {
+            return TutoAction::None;
+        }
+        if self.premier && ui::clicked(inp, DEJA) {
+            ctx.audio.play(Sfx::Click);
+            self.carte = Some(Carte::DejaUnePartie);
+            return TutoAction::None;
+        }
         // Passer le tutoriel.
         let skip = vec2(V_W - 64.0, 70.0);
         if !self.play.has_outcome() && ui::round_button_clicked(inp, skip, 40.0) {
@@ -143,7 +166,7 @@ impl Tuto {
         }
         // `down` reste vrai tant que le doigt appuie : sinon la grille croirait le geste repris par le système.
         let none = Input { pos: vec2(-1000.0, -1000.0), pressed: false, down: inp.down, released: false, press_pos: vec2(-1000.0, -1000.0), scroll: 0.0 };
-        let live = self.playing && self.success_t.is_none() && !inp.pos.abs_diff_eq(skip, 50.0);
+        let live = self.playing && self.success_t.is_none() && !inp.pos.abs_diff_eq(skip, 50.0) && !(self.premier && DEJA.contains(inp.press_pos));
         let action = self.play.update(ctx, if live { inp } else { &none });
         let t = self.play.time();
         let dt = get_frame_time().clamp(0.0, 0.1);
@@ -295,6 +318,12 @@ impl Tuto {
             }
             draw_rectangle(c.x + 10.0, c.y - 11.0, 4.0, 22.0, u.ink);
         });
+        if self.premier {
+            let p = ui::pressed_on(inp, DEJA);
+            button_face(DEJA, u.panel, p, 24.0);
+            let label = tr(ctx.lang, T::DejaUnePartie);
+            text_c(f, label, DEJA.center().x, DEJA.center().y - 3.0 + button_content_dy(p), fit_size(f, label, 30.0, DEJA.w - 40.0), u.ink);
+        }
         // La main fantôme.
         if !self.playing {
             let t = self.play.time();

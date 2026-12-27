@@ -332,6 +332,10 @@ table! {
     Replace => ["Remplacer", "Replace", "Sostituisci", "Sustituir", "Substituir", "Ionadaigh"],
     Cancel => ["Annuler", "Cancel", "Annulla", "Cancelar", "Cancel·lar", "Cealaigh"],
     // Les cartes du code de secours (`src/secours.rs`).
+    DejaUnePartie => ["J'ai déjà une partie", "I already have a game", "Ho già una partita", "Ya tengo una partida", "Ja tinc una partida", "Tá cluiche agam cheana"],
+    // Le nom des réglages, puis celui du bouton « Envoyer mon code ».
+    DejaAide => ["Dans le Notoca où se trouve ta partie : {}, tout en bas, « {} », puis « Copier ».", "In the Notoca that has your game: {}, at the very bottom, “{}”, then “Copy”.", "Nel Notoca dove si trova la tua partita: {}, in fondo, «{}», poi «Copia».", "En el Notoca donde está tu partida: {}, abajo del todo, «{}», y luego «Copiar».", "En el Notoca on està la teua partida: {}, a baix de tot, «{}», i després «Copiar».", "Sa Notoca ina bhfuil do chluiche: {}, ag an mbun ar fad, “{}”, ansin “Cóipeáil”."],
+    RetourTuto => ["Revenir au tutoriel", "Back to the tutorial", "Torna al tutorial", "Volver al tutorial", "Torna al tutorial", "Ar ais chuig an treoir"],
     GrillesFinies => ["Grilles finies", "Grids finished", "Griglie finite", "Tableros terminados", "Graelles acabades", "Greillí críochnaithe"],
     Ici => ["Ici", "Here", "Qui", "Aquí", "Ací", "Anseo"],
     DansLeCode => ["Dans le code", "In the code", "Nel codice", "En el código", "En el codi", "Sa chód"],
